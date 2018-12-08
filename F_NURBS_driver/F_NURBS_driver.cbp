@@ -82,23 +82,23 @@
 		<Unit filename="../F_NURBSlib/source/F_NURBS_precision.f90">
 			<Option weight="0" />
 		</Unit>
-		<Unit filename="./source/F_NURBS_driver.f90">
+		<Unit filename="../pyplot-fortran/src/pyplot_module.f90">
+			<Option weight="0" />
+		</Unit>
+		<Unit filename="source/F_NURBS_driver.f90">
 			<Option weight="5" />
 		</Unit>
-		<Unit filename="./source/F_NURBS_example_BSpline.f90">
+		<Unit filename="source/F_NURBS_example_BSpline.f90">
 			<Option weight="4" />
 		</Unit>
-		<Unit filename="./source/F_NURBS_example_Bezier.f90">
+		<Unit filename="source/F_NURBS_example_Bezier.f90">
 			<Option weight="4" />
 		</Unit>
-		<Unit filename="./source/F_NURBS_example_data.f90">
+		<Unit filename="source/F_NURBS_example_data.f90">
 			<Option weight="1" />
 		</Unit>
-		<Unit filename="./source/F_NURBS_plot_base_functions.f90">
+		<Unit filename="source/F_NURBS_plot_base_functions.f90">
 			<Option weight="3" />
-		</Unit>
-		<Unit filename="./source/pyplot_module.f90">
-			<Option weight="0" />
 		</Unit>
 		<Extensions>
 			<envvars />

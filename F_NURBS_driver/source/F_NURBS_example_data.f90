@@ -16,15 +16,15 @@ module example_data
   !>@brief Provides example data.
   !!@author Johannes Rieke
   !!@version 0.1
-  !!@date 16.11.2018
+  !!@date 08.12.2018
   !####################################################################################################
   subroutine get_curve_example_data(example_curve,curve_example,degree,plt_filename)
     use F_NURBS_precision, only : rk
     implicit none
-    integer              , intent(in   ) :: example_curve
-    real(rk), allocatable, intent(  out) :: curve_example(:,:)
-    character(len=*)     , intent(inout) :: plt_filename
-    integer              , intent(  out) :: degree
+    integer              , intent(in   ) :: example_curve        !< number of example curve/point
+    real(rk), allocatable, intent(  out) :: curve_example(:,:)   !< the point array
+    character(len=*)     , intent(inout) :: plt_filename         !< name of the file for pyplot-fortran
+    integer              , intent(  out) :: degree               !< desired degree of spline interpolation
 
     character(len=*), parameter :: validation_folder='./validation/'
 
