@@ -1144,7 +1144,7 @@ module F_NURBS_core
 
       ! calculate all Bernstein polynomials at parameter u
       !>@todo this will probably not work correctly for defined end derivatives, an offset have to be defined
-      matrix(i,:) = allBernstein(this%degree,this%parameter_list(i+i_offset))
+      matrix(i,k_start:) = allBernstein(this%degree,this%parameter_list(i+i_offset))
 
     end do
 
