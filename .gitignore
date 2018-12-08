@@ -1,0 +1,35 @@
+# #### this file defines all data, which should not be under source control ####
+
+# Compiled objects anywhere in the tree
+*.o
+*/obj/*
+
+# Compiled Fortran module files
+*.mod
+*.smod
+
+# Compiled Dynamic libraries
+*.so
+*.dll
+
+# Compiled Static libraries
+*.a
+*.lib
+
+# Executables
+bin/
+*/bin/*
+*.exe
+*.out
+*.app
+
+# ignore documenation
+*.html
+*/doxygen/*
+!doxyfile
+
+# IDE (Code::Blocks)
+*.depend
+
+# Validation folder
+*/validation/*

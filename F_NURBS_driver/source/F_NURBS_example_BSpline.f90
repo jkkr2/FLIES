@@ -1,0 +1,256 @@
+module example_BSpline
+  implicit none
+
+  private
+  public :: gen_BSpline_curve
+  public :: gen_BSpline_curve_deriv
+
+  contains
+
+
+  !####################################################################################################
+  !>@brief   Generates a interpolant BSpline out of given points with two different parameterization methods.
+  !!         Further, print a plot on screen.
+  !!@author  Johannes Rieke
+  !!@version 0.2
+  !!@date    15.11.2018
+  !####################################################################################################
+  subroutine gen_BSpline_curve(curve_points, degree, plot_basis, threeD, plt_filename)
+    use F_NURBS_precision, only : rk
+    use F_NURBS_core
+    use F_NURBS_core_basis_functions, only : bas_func_t, calc_all_basis_functions
+    use pyplot_module
+    use mod_plot_base_functions
+
+    implicit none
+    real(rk), allocatable, intent(in) :: curve_points(:,:) !< points for bspline interpolation
+    integer                           :: degree            !< degree of bspline
+    integer              , intent(in) :: plot_basis        !< 1 = plot basis functions, 0 = no plot
+    logical              , intent(in) :: threeD            !< 3D or 2D plot
+    character(len=100)   , intent(in) :: plt_filename
+
+    type(b_spline_curve)              :: my_bspline, my_bspline2
+    type(bas_func_t)                  :: basis_functions   !< basis functions from 1st to nth order
+    integer                           :: i
+    integer, parameter                :: nres = 201        !< resolution of discrete result points
+    real(rk), allocatable             :: res_pts(:,:), res_pts2(:,:)
+    real(rk)                          :: para
+
+    type(pyplot)                      :: plt1              !< pytplot handler
+
+    !---------------------------------------------------------------------------------
+
+    write(*,'("B-Spline test")')
+    write(*,'("-------------")')
+
+    !---------------------------------------------------------------------------------
+    ! method 2: centripetal parameterization
+    !---------------------------------------------------------------------------------
+
+    write(*,'("- Running B-Spline global interpolation on example ",a," with centripetal parameterization...",/)') plt_filename(1:len_trim(plt_filename)-4)
+
+    !
+    !> Initialize: parameterization and base parameters
+    call my_bspline%initialize(degree,rational=.false.,curve_point_list=curve_points)
+
+    !
+    !> create knots from parameters and degree/order
+    call my_bspline%create_knots(curve_point_list=curve_points, method = 2)
+    !write(*,'(*(ES16.8))') my_bspline%knot_vector
+
+    !
+    !> Calculate control points
+    call my_bspline%calculate_control_points(curve_points)
+
+    !
+    !> Calculate point on curve
+    allocate(res_pts(3,nres))
+    do i = 1, nres
+      para = real(i-1,rk)/real(nres-1,rk)
+      res_pts(1:3,i) = my_bspline%create_curve_points(para)
+    end do
+
+
+    !---------------------------------------------------------------------------------
+    ! method 1: chord length parameterization
+    !---------------------------------------------------------------------------------
+
+    write(*,'("- Running B-Spline global interpolation on example ",a," with chord length parameterization...",/)') plt_filename(1:len_trim(plt_filename)-4)
+
+    call my_bspline2%initialize(degree,rational=.false.,curve_point_list=curve_points)
+    call my_bspline2%create_knots(curve_point_list=curve_points, method = 1)
+    call my_bspline2%calculate_control_points(curve_points)
+
+  !  ! make rational
+  !  my_bspline2%rational=.true.
+  !  allocate(r_dummy(my_bspline2%dimension+1,my_bspline2%num_cpoints_u))
+  !  r_dummy(1:3,:) = my_bspline2%c_points_u
+  !  call move_alloc(from=r_dummy,to=my_bspline2%c_points_u)
+  !  my_bspline2%c_points_u(4,:)=1.0_rk
+  !  my_bspline2%c_points_u(4,3)=10000.0_rk
+
+    allocate(res_pts2(3,nres))
+    do i = 1, nres
+      para = real(i-1,rk)/real(nres-1,rk)
+      res_pts2(1:3,i) = my_bspline2%create_curve_points(para)
+    end do
+
+    !
+    !> make control plots of basis functions
+    if (plot_basis == 1) then
+      call calc_all_basis_functions(my_bspline%order, my_bspline%knot_vector, basis_functions, 400)
+      call plot_base_functions(my_bspline%order,my_bspline%knot_vector,basis_functions)
+    end if
+
+
+
+    !---------------------------------------------------------------------------------
+    ! create plots
+    !---------------------------------------------------------------------------------
+
+    write(*,'("- Plot the result data...",//)')
+  !
+  ! ### use python plotter for visualization
+  block
+    character(len=200) :: t_order
+    character(len=200) :: t_knot_vector
+    character(len=400) :: title
+
+  i = size(my_bspline%knot_vector,dim=1)
+  write(t_knot_vector,'(F6.3,*(";",F6.3))') my_bspline%knot_vector(1), my_bspline%knot_vector(2:i)
+  write(t_order,'(i0.2)') my_bspline%order
+  title = 'Plot of b-spline for knot vector$=['//trim(t_knot_vector)//']$ \n with order '//t_order
+  if (.not.threeD) then
+    call plt1%initialize(grid=.true.,xlabel='x dim',figsize=[15,10],&
+                        title=trim(title),legend=.true.,axis_equal=.true.)
+    call plt1%add_plot(curve_points       (1,:),curve_points       (2,:) ,label='input points'               ,linestyle='b-o',markersize=4,linewidth=1)
+    call plt1%add_plot(my_bspline%c_points(1,:),my_bspline%c_points(2,:) ,label='control points'             ,linestyle='g:x',markersize=4,linewidth=1)
+    call plt1%add_plot(res_pts(1,:)            ,res_pts (2,:)            ,label='spline interp. centripetal' ,linestyle='r-x',markersize=0,linewidth=1)
+    call plt1%add_plot(res_pts2(1,:)           ,res_pts2(2,:)            ,label='spline interp. chord length',linestyle='c-x',markersize=0,linewidth=1)
+  else
+    call plt1%initialize(grid=.true.,xlabel='x dim',figsize=[15,10],&
+                        title='plot spline points and control points',legend=.true.,axis_equal=.true.,mplot3d=.true.)
+    call plt1%add_3d_plot(curve_points       (1,:),curve_points       (2,:),curve_points       (3,:) ,label='spline xy'  ,linestyle='b-o',markersize=4,linewidth=1)
+    call plt1%add_3d_plot(my_bspline%c_points(1,:),my_bspline%c_points(2,:),my_bspline%c_points(3,:) ,label='control  xy',linestyle='g:x',markersize=4,linewidth=1)
+    call plt1%add_3d_plot(res_pts (1,:), res_pts (2,:), res_pts (3,:), label='3D', linestyle='r-x', markersize=0, linewidth=1)
+    call plt1%add_3d_plot(res_pts2(1,:), res_pts2(2,:), res_pts2(3,:), label='points chord length',linestyle='c-x',markersize=0,linewidth=1)
+  end if
+  call plt1%showfig(pyfile=trim(plt_filename)//'.py')
+  !call plt1%savefig(figfile=trim(plt_filename),dpi='150')
+
+  end block
+
+  !
+  ! --- clean up
+  deallocate(res_pts)
+  deallocate(res_pts2)
+
+    return
+
+  end subroutine gen_BSpline_curve
+
+
+  !####################################################################################################
+  !>@brief   Generates a interpolant BSpline out of given points with defined end derivatives.
+  !!         Further, print a plot on screen.
+  !!@author  Johannes Rieke
+  !!@version 0.1
+  !!@date    15.11.2018
+  !####################################################################################################
+  subroutine gen_BSpline_curve_deriv(curve_points, degree, threeD, plt_filename)
+    use F_NURBS_precision, only : rk
+    use F_NURBS_core
+    use pyplot_module
+
+    implicit none
+    real(rk), allocatable, intent(in) :: curve_points(:,:) !< points for bspline interpolation
+    integer                           :: degree            !< degree of bspline
+    logical              , intent(in) :: threeD            !< 3D or 2D plot
+    character(len=100)   , intent(in) :: plt_filename
+
+    type(b_spline_curve)              :: my_bspline
+    integer                           :: i
+    integer, parameter                :: nres = 201        !< resolution of discrete result points
+    real(rk), allocatable             :: res_pts(:,:)
+    real(rk)                          :: para
+    real(rk)                          :: deriv_s(3)
+    real(rk)                          :: deriv_e(3)
+    real(rk)                          :: factor
+
+    type(pyplot)                      :: plt  !! pytplot handler
+
+    !---------------------------------------------------------------------------------
+
+    write(*,'("B-Spline test end derivatives")')
+    write(*,'("-----------------------------")')
+
+    factor = 1.0_rk
+    deriv_s = factor*(curve_points(:,2)-curve_points(:,1))
+    deriv_e = factor*(curve_points(:,size(curve_points,dim=2))-curve_points(:,size(curve_points,dim=2)-1))
+
+!    deriv_s = factor*[ 0.0_rk,1.0_rk,0.0_rk]
+!    deriv_e = factor*[-1.0_rk,0.0_rk,0.0_rk]
+
+    !---------------------------------------------------------------------------------
+    ! example with defined end derivatives
+    !---------------------------------------------------------------------------------
+
+    write(*,'("- Running B-Spline global interpolation on example ",a," with centripetal parameterization...",/)') plt_filename(1:len_trim(plt_filename)-4)
+
+    !
+    !> example with end derivatives
+    call my_bspline%initialize(degree,rational=.false.,fo_end_deriv=.true.,curve_point_list=curve_points)
+    call my_bspline%create_knots(curve_point_list=curve_points, method = 2, deriv_s=deriv_s, deriv_e=deriv_e)
+    call my_bspline%calculate_control_points(curve_points)
+    allocate(res_pts(3,nres))
+    do i = 1, nres
+      para = real(i-1,rk)/real(nres-1,rk)
+      res_pts(1:3,i) = my_bspline%create_curve_points(para)
+    end do
+
+    !write(*,'(*(ES16.8))') my_bspline%knot_vector
+
+    !---------------------------------------------------------------------------------
+    ! create plots
+    !---------------------------------------------------------------------------------
+
+    write(*,'("- Plot the result data...",//)')
+
+  !
+  ! ### use python plotter for visualization
+  block
+    character(len=200) :: t_order
+    character(len=200) :: t_knot_vector
+    character(len=400) :: title
+
+    ! plot example with end derivatives
+    i = size(my_bspline%knot_vector,dim=1)
+    write(t_knot_vector,'(F6.3,*(";",F6.3))') my_bspline%knot_vector(1), my_bspline%knot_vector(2:i)
+    write(t_order,'(i0.2)') my_bspline%order
+    title = 'Plot of b-spline with fo end derivatives for knot vector$=['//trim(t_knot_vector)//']$ \n with order '//t_order
+    if(.not. threeD) then
+      call plt%initialize(grid=.true.,xlabel='x dim',figsize=[15,10],&
+                          title=trim(title),legend=.true.,axis_equal=.true.)
+      call plt%add_plot(curve_points       (1,:),curve_points       (2,:) ,label='input points'              ,linestyle='b-o',markersize=4,linewidth=1)
+      call plt%add_plot(my_bspline%c_points(1,:),my_bspline%c_points(2,:) ,label='control points'            ,linestyle='g:x',markersize=4,linewidth=1)
+      call plt%add_plot(res_pts(1,:)            ,res_pts(2,:)             ,label='spline interp. centripetal',linestyle='c-x',markersize=0,linewidth=1)
+    else
+      call plt%initialize(grid=.true.,xlabel='x dim',figsize=[15,10],&
+                          title=trim(title),legend=.true.,axis_equal=.true.,mplot3d=.true.)
+      call plt%add_3d_plot(curve_points       (1,:),curve_points       (2,:),curve_points       (3,:) ,label='input points'              ,linestyle='b-o',markersize=4,linewidth=1)
+      call plt%add_3d_plot(my_bspline%c_points(1,:),my_bspline%c_points(2,:),my_bspline%c_points(3,:) ,label='control points'            ,linestyle='g:x',markersize=4,linewidth=1)
+      call plt%add_3d_plot(res_pts(1,:)            ,res_pts(2,:)            ,res_pts(3,:)             ,label='spline interp. centripetal',linestyle='c-x',markersize=0,linewidth=1)
+    end if
+    call plt%showfig(pyfile=trim(plt_filename)//'_deriv.py')
+
+  end block
+
+  !
+  ! --- clean up
+  deallocate(res_pts)
+
+    return
+
+  end subroutine gen_BSpline_curve_deriv
+
+end module example_BSpline

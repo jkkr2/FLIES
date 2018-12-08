@@ -1,0 +1,459 @@
+!
+!####################################################################################################
+!>@brief Part of F_NURBS_core module contains the basis functions for Bezier and B-splines.
+!!@author  Johannes Rieke
+!!@version 0.2
+!!@date    02.10.2018
+!!@remark  Moved from F_NURBS_core into separate module and further changed interface to non OO, because
+!!         curve, surface and higher dimensional shapes use the same basis.
+!!@todo    Add Bernstein polynoms for Bezier shapes.
+!####################################################################################################
+module F_NURBS_core_basis_functions
+  use F_NURBS_precision, only: rk
+  implicit none
+
+  private
+
+  !> B-spline related routines
+  public :: calc_all_basis_functions
+  public :: BasisFunctionOne
+  public :: BasisFunctionAllFI
+  public :: BasisFunctionAllFO
+
+  !> Bezier related routines
+  public :: calc_all_Bernstein_functions
+  public :: Bernstein, allBernstein
+
+
+
+  !####################################################################################################
+  !>@brief This is the public type for storing all basis functions discrete values for visualization and
+  !!       control of algorithms.
+  !!@author Johannes Rieke
+  !!@version 0.2
+  !!@date 27.08.2017
+  !!@todo Should be private later, for now more easy to use like this.
+  !####################################################################################################
+  type, public :: bas_func_t                          !< basis function storage array
+    integer              , public :: resolution       !< number of parameters
+    real(rk), allocatable, public :: para_data(:)     !< the parameter values
+    real(rk), allocatable, public :: bas_func(:,:,:)  !< basis function data,
+                                                      !! first  index -> data,
+                                                      !! second index -> 1==base function N_{1,j}, 2==base function N_{2,j}
+                                                      !! third  index -> order
+  end type bas_func_t
+
+
+  contains
+
+  !####################################################################################################
+  !>@brief Calculates all basis functions from 1st to maximum order for a corresponding knot vector.
+  !!@author Johannes Rieke
+  !!@version 0.1
+  !!@date 14.10.2017
+  !####################################################################################################
+  subroutine calc_all_basis_functions(order, knot_vector, basis_functions, resolution_in)
+    use F_NURBS_precision, only: rk
+    implicit none
+    ! parameter
+    integer                      , intent(in   ) :: order             !< highest order of basis function
+    real(rk)                     , intent(in   ) :: knot_vector(:)    !< vector containing the knots
+    type(bas_func_t)             , intent(  out) :: basis_functions   !< basis functions from 1st to nth order
+    integer         , optional   , intent(in   ) :: resolution_in     !< number of parameter values, at
+                                                                      !! which the basis function are computed
+    ! locals
+    integer               :: num_knots         !< number of knots
+    integer               :: i, i_order, i_knot
+    integer               :: resolution
+    integer, parameter    :: resolution_default = 200
+    ! ----------------------------------------------------------------------------------------------
+    ! *** get number of knots
+    num_knots = size(knot_vector,dim=1)
+
+    ! *** calculate parameter data
+    if (present(resolution_in)) then
+      resolution = resolution_in
+    else
+      resolution = resolution_default
+    end if
+
+    ! *** allocate result array
+    basis_functions%resolution = resolution
+    allocate(basis_functions%para_data(resolution))
+    allocate(basis_functions%bas_func(resolution,num_knots,order))
+    basis_functions%bas_func = 0.0_rk
+
+    do i = 1, resolution
+      basis_functions%para_data(i) = real(i-1,rk)/real(resolution-1,rk)
+    end do
+
+
+    ! *** calculate the non-zero basis functions
+    do i = 1, resolution
+      do i_knot = 1, num_knots-order
+        do i_order = 1, order
+          call BasisFunctionOne(order-1, knot_vector, i_knot, basis_functions%para_data(i), i_order, basis_functions%bas_func(i,i_knot,i_order))
+        end do
+      end do
+    end do
+
+    return
+
+  end subroutine calc_all_basis_functions
+
+
+  !####################################################################################################
+  !>@brief Calculates the non-vanishing basis function \f$N_{i,j}\f$ for a given parameter at given order.
+  !!       Based on routines from Carl de Boor and Piegl @cite Piegl1997.<br>
+  !!              i = knot span index <br>
+  !!              j = order
+  !! basis function = \f$N_{i,j}\f$
+  !!
+  !!@author Johannes Rieke
+  !!@version 0.2
+  !!@date 06.01.2018
+  !####################################################################################################
+  subroutine BasisFunctionOne(degree, knot_vector, knot_index, para, order, BasFunc)
+    use F_NURBS_precision, only: rk, eps
+    implicit none
+
+    ! parameter
+    integer , intent(in)                 :: degree         !< degree = order -1
+    real(rk), intent(in)                 :: knot_vector(:) !< vector containing the knots
+    integer , intent(in)                 :: knot_index     !< index i for knot span
+    real(rk), intent(in)                 :: para           !< dimensionless parameter value [0...1]
+    integer , intent(in)                 :: order          !< order of B-spline basis function, which should be computed
+                                                           !  degree = order-1
+    real(rk), intent(out)                :: BasFunc        !< value of the basis function at para
+
+    ! locals
+    integer                              :: num_knots
+    integer                              :: j, k
+    real(rk)                             :: knv_left, knv_right
+    real(rk)                             :: BasFunc_prev, temp
+    real(rk), dimension(:), allocatable  :: BasFuncTemp
+    ! ----------------------------------------------------------------------------------------------
+    BasFunc   = 0.0_rk
+    num_knots = size(knot_vector,dim=1)
+
+    ! *** knot index have to be lower than num_knots-order
+    if (knot_index .gt. num_knots-order) then
+      BasFunc = 0.0_rk
+      return
+    end if
+
+    ! *** Special cases
+    if ( (knot_index .eq. 1                  .and. abs(para - knot_vector(1        )) .le. eps) .or. &
+    &    (knot_index .eq. num_knots-degree-1 .and. abs(para - knot_vector(num_knots)) .le. eps)      ) then
+      BasFunc = 1.0_rk
+      return
+    end if
+
+    !> *** One local property of basis functions is, that they are zero, if parameter value lies out of the interval
+    !!     of the knot vector.
+    if (para .lt. knot_vector(knot_index      ) .or. &
+    &   para .gt. knot_vector(knot_index+order)      ) then
+      BasFunc = 0.0_rk
+      return
+    end if
+
+    ! *** initialize 1st order functions -> N_{i,1}
+    allocate(BasFuncTemp(order))
+    do j = 1, order
+      if ( para .ge. knot_vector(knot_index+j-1) .and. para .lt. knot_vector(knot_index+j) ) then
+        BasFuncTemp(j) = 1.0_rk
+      else
+        BasFuncTemp(j) = 0.0_rk
+      end if
+    end do
+
+    ! *** calculate triangular table -> N_{i:i+degree,1:degree}
+    triangle: do k = 2, order
+      if (abs(BasFuncTemp(1)) .lt. eps ) then
+        BasFunc_prev = 0.0_rk
+      else
+        !if N_{i,0} > 0 -> N_{i,1} = (u-u_i)/(u_ip-u_i) * N_{i,0}
+        BasFunc_prev = ( (para                        - knot_vector(knot_index)) /  &
+        &                (knot_vector(knot_index+k-1) - knot_vector(knot_index)) )  * BasFuncTemp(1)
+      end if
+
+      do j = 1, order-k+1
+        knv_left  = knot_vector(knot_index+j    )
+        knv_right = knot_vector(knot_index+j+k-1)
+        if (abs(BasFuncTemp(j+1)) .lt. eps) then  ! if N_{i+1,degree-k} = 0 -> N_{i+1,degree-k+1} = 0
+          BasFuncTemp(j) = BasFunc_prev
+          BasFunc_prev   = 0.0_rk
+        else
+          temp           = BasFuncTemp(j+1)/ (knv_right-knv_left)
+          BasFuncTemp(j) = BasFunc_prev + (knv_right-para         ) * temp
+          BasFunc_prev   =                (          para-knv_left) * temp
+        end if
+      end do
+
+    end do triangle
+
+    ! *** save value
+    BasFunc = BasFuncTemp(1)
+
+    deallocate(BasFuncTemp)
+    return
+
+  end subroutine BasisFunctionOne
+
+
+  !####################################################################################################
+  !>@brief Calculates the non-vanishing basis functions \f$ N_{i,j}(para) \f$ for a given, fixed
+  !!       knot span index i and a given parameter para at given degree j similar to Piegl @cite Piegl1997
+  !!       algorithm A2.2 on p. 70. <br>
+  !! basis functions = \f$ N_{i,j}(para) \f$ <br>
+  !!              i = knot span index <br>
+  !!              j = degree <br>
+  !!       This version gives all basis functions for a fix span index i for order = 1 up to order: <br>
+  !!       e.g.: \f$ N_{i=4,j=1...4} \f$ for span = 4 and order = 1...4
+  !!
+  !!@author Johannes Rieke
+  !!@version 0.2
+  !!@date 06.01.2018
+  !!@remark BE CAREFUL A2.2 leaves order fixed. Here, in the inner loop N[r] has to be a copy of N[j].
+  !####################################################################################################
+  subroutine BasisFunctionAllFI(degree, knot_vector, knot_index, para, BasFuncAll)
+    use F_NURBS_precision, only: rk
+    implicit none
+    ! parameter
+    integer , intent(in)                :: degree         !< degree = order -1
+    real(rk), intent(in)                :: knot_vector(:) !< vector containing the knots
+    integer , intent(in)                :: knot_index     !< the current knot index for para
+    real(rk), intent(in)                :: para           !< the current parameter value
+    real(rk), intent(out), dimension(:) :: BasFuncAll     !< array of basis function from 1st to max order
+    ! locals
+    integer                             :: j, jj
+    real(rk)                            :: BasFunc_prev, temp
+    real(rk)                            :: knv_left(degree), knv_right(degree)
+    real(rk)                            :: BasFuncCp(size(BasFuncAll,dim=1))
+    ! ----------------------------------------------------------------------------------------------
+    BasFuncAll    = 0.0_rk
+    BasFuncAll(1) = 1.0_rk
+    BasFuncCp     = BasFuncAll
+    knv_right     = 0.0_rk
+    knv_left      = 0.0_rk
+
+    do j = 1, degree
+      knv_left (j) = para - knot_vector(knot_index+1-j)
+      knv_right(j) =        knot_vector(knot_index+j  ) - para
+      BasFunc_prev = 0.0_rk
+      do jj = 1, j
+        temp          = BasFuncCp(jj)/(knv_right(jj)+knv_left(j-jj+1))
+        BasFuncCp(jj) = BasFunc_prev + knv_right(jj)*temp
+        BasFunc_prev  = knv_left(j-jj+1)*temp
+      end do
+      BasFuncAll(j+1) = BasFunc_prev
+      BasFuncCp       = BasFuncAll
+    end do
+
+    return
+
+  end subroutine BasisFunctionAllFI
+
+
+  !####################################################################################################
+  !>@brief Calculates the non-vanishing basis functions \f$ N_{i,j}(para) \f$ for a given
+  !!       knot span index i and a given parameter para at given, fixed degree j according to Piegl @cite Piegl1997
+  !!       algorithm A2.2 on p. 70. <br>
+  !! basis functions = \f$ N_{i,j}(para) \f$ <br>
+  !!              i = knot span index <br>
+  !!              j = degree <br>
+  !!       This version gives all basis functions for a span index i-order up to i for the defined order of the
+  !!       B-spline: <br>
+  !!       e.g.: \f$ N_{i=1...4,j=4} \f$ for span = 1...4 and order = 4
+  !!
+  !!@author Johannes Rieke
+  !!@version 0.1
+  !!@date 14.10.2017
+  !!@remark BE CAREFUL A2.2 leaves order fixed.
+  !####################################################################################################
+  subroutine BasisFunctionAllFO(degree, knot_vector, knot_index, para, BasFuncAll)
+    use F_NURBS_precision, only: rk
+    implicit none
+    ! parameter
+    integer , intent(in)                :: degree         !< degree = order -1
+    real(rk), intent(in)                :: knot_vector(:) !< vector containing the knots
+    integer , intent(in)                :: knot_index     !< the current knot index for para
+    real(rk), intent(in)                :: para           !< the current parameter value
+    real(rk), intent(out), dimension(:) :: BasFuncAll     !< array of basis function from 1st to max order
+    ! locals
+    integer                             :: j, jj
+    real(rk)                            :: BasFunc_prev, temp
+    real(rk)                            :: knv_left(degree), knv_right(degree)
+    ! ----------------------------------------------------------------------------------------------
+    BasFuncAll    = 0.0_rk
+    BasFuncAll(1) = 1.0_rk
+    knv_right     = 0.0_rk
+    knv_left      = 0.0_rk
+
+    do j = 1, degree
+      knv_left (j) = para - knot_vector(knot_index+1-j)
+      knv_right(j) =        knot_vector(knot_index+j  ) - para
+      BasFunc_prev = 0.0_rk
+      do jj = 1, j
+        temp           = BasFuncAll(jj)/(knv_right(jj)+knv_left(j-jj+1))
+        BasFuncAll(jj) = BasFunc_prev + knv_right(jj)*temp
+        BasFunc_prev   = knv_left(j-jj+1)*temp
+      end do
+      BasFuncAll(j+1) = BasFunc_prev
+    end do
+
+    return
+
+  end subroutine BasisFunctionAllFO
+
+  ! ----- BEZIER -------------
+
+  !##############################################################################
+  !>@brief  Calculates the Bernstein polynomials of nth degree for parameter u [0,1],
+  !!        at corresponding i. Numerically unsave version due to integer overflow
+  !!        at factorial calculation. This version should be avoided!
+  !!@date   31.09.2018
+  !!@author JRieke
+  !##############################################################################
+  elemental function Bernstein_direct(i_index,degree,para)
+    use F_NURBS_precision, only: rk
+    use F_NURBS_aux_math , only: factorial
+    implicit none
+
+    ! parameter
+    integer , intent(in) :: i_index           !< index in interval [0,n]
+    integer , intent(in) :: degree            !< actual degree n of Bernstein polynomial
+    real(rk), intent(in) :: para              !< parameter value have to be in interval [0,1]
+    real(rk)             :: Bernstein_direct  !< the function value of the Bernstein polynomial at i and u for degree n
+
+    ! locals
+    real(rk)             :: binominal
+
+    !
+    binominal = real(factorial(degree),rk) / real((factorial(i_index)*factorial(degree-i_index)),rk)
+
+    !
+    Bernstein_direct = binominal * para**i_index * (1.0_rk-para)**(degree-i_index)
+
+    return
+
+  end function Bernstein_direct
+
+  !##############################################################################
+  !>@brief  Calculates the Bernstein polynomials of nth degree for parameter u [0,1],
+  !!        at corresponding i. Algorithm A1.2 'The NURBS Book' page 20
+  !!@date   31.09.2018
+  !!@author JRieke
+  !##############################################################################
+  pure elemental function Bernstein(i_index,degree,para)
+    use F_NURBS_precision, only: rk
+    implicit none
+
+    ! parameter
+    integer , intent(in) :: i_index    !< index in interval [0,n]
+    integer , intent(in) :: degree     !< actual degree n of Bernstein polynomial
+    real(rk), intent(in) :: para       !< parameter value have to be in interval [0,1]
+    real(rk)             :: Bernstein  !< the function value of the Bernstein polynomial at i and u for degree n
+
+    ! locals
+    integer               :: j, k
+    real(rk), allocatable :: temp(:)
+    real(rk)              :: para_1
+
+    !
+    allocate(temp(0:degree))
+    temp                 = 0.0_rk
+    temp(degree-i_index) = 1.0_rk
+
+    para_1 = 1.0_rk - para
+
+    do k = 1, degree
+        do j = degree, k, -1
+            temp(j) = para_1 * temp(j) + para * temp(j-1)
+        end do
+    end do
+
+    !
+    Bernstein = temp(degree)
+    deallocate(temp)
+
+    return
+
+  end function Bernstein
+
+  !##############################################################################
+  !>@brief  Calculates all Bernstein polynomials of nth degree for parameter u [0,1].
+  !!        Algorithm A1.3 'The NURBS Book' page 20/21
+  !!@date   04.10.2018
+  !!@author JRieke
+  !##############################################################################
+  pure function allBernstein(degree,para)
+    use F_NURBS_precision, only: rk
+    implicit none
+
+    ! parameter
+    integer , intent(in) :: degree                  !< actual degree n of Bernstein polynomial
+    real(rk), intent(in) :: para                    !< parameter value have to be in interval [0,1]
+    real(rk)             :: allBernstein(degree+1)  !< the function value of the Bernstein polynomial at i and u for degree n
+
+    ! locals
+    integer  :: j, k
+    real(rk) :: temp, saved
+    real(rk) :: para_1
+
+    allBernstein(1) = 1.0_rk
+    para_1          = 1.0_rk - para
+
+    do j = 2, degree+1
+      saved = 0.0_rk
+      do k = 1, j-1
+        temp = allBernstein(k)
+        allBernstein(k) = saved + para_1 * temp
+        saved = para * temp
+      end do
+      allBernstein(j) = saved
+    end do
+
+    return
+
+  end function allBernstein
+
+  !##############################################################################
+  !>@brief  Calculates all Bernstein polynomials of nth degree for parameter u [0,1],
+  !!        at corresponding i for control and plotting.
+  !!@date   30.09.2018
+  !!@author JRieke
+  !##############################################################################
+  subroutine calc_all_Bernstein_functions(parameter_data, control_pnt, BernsteinPolynomialData)
+    use F_NURBS_precision, only: rk
+    implicit none
+    !
+    ! --- parameter
+    real(rk)            ,intent(in)  :: parameter_data         (:)   !< parameter value u [0,1]
+    real(rk)            ,intent(in)  :: control_pnt            (:,:) !< control point array
+    real(rk),allocatable,intent(out) :: BernsteinPolynomialData(:,:) !< Bernstein polynomial
+    !
+    ! --- locals
+    integer :: i_index, i_para
+    integer :: coeff
+    integer :: degree
+
+    ! -------------------------------------------------------------
+
+    ! --- max number of coefficients -1 = max degree of spline
+    coeff  = size(control_pnt,dim=2)
+    degree = coeff-1
+
+    allocate(BernsteinPolynomialData(coeff,size(parameter_data,dim=1)))
+    BernsteinPolynomialData = 0.0_rk
+    do i_para = 1, size(parameter_data,dim=1)
+      do i_index = 0, degree
+        BernsteinPolynomialData(i_index+1,i_para) = Bernstein(i_index,degree,parameter_data(i_para))
+      end do
+    end do
+    return
+
+  end subroutine calc_all_Bernstein_functions
+
+
+end module F_NURBS_core_basis_functions

@@ -1,0 +1,1300 @@
+!
+!####################################################################################################
+!>@mainpage F_NURBS - Pure Fortran Non-Uniform Rational B-Spline Library
+!!@section Purpose
+!!KISS library in pure Fortran for B-Spline generation and interaction. <br>
+!! Based on
+!!<ul>
+!!<li> 'The NURBS Book' from Piegl and Tiller @cite Piegl1997.</li>
+!!<li> 'Shape Interrogation for Computer Aided Design and Manufacturing' from Patrikalakis and Maekawa @cite Patrikalakis2001.</li>
+!!<li> 'DT_NURBS' US Naval Surface Warfare Center.</li>
+!!<li> 'Parameterization Method on B-Spline Curve' H. Haron et. al. 2012 @cite Haron2012.</li>
+!!</ul>
+!!
+!!
+!!\section example_one Example of a b-spline interpolation
+!!According to data set one from Haron (@cite Haron2012)
+!!
+!!\htmlonly <style>div.image img[src="Haron2012_data_set_1.png"]{width:1000px;}</style> \endhtmlonly
+!!@image html "Haron2012_data_set_1.png" "Data set one of Haron"
+!!\htmlonly <style>div.image img[src="basis_func_order_01.png"]{width:1000px;}</style> \endhtmlonly
+!!@image html "basis_func_order_01.png" "Data set one of Haron: non-vanishing basis function of order 1"
+!!\htmlonly <style>div.image img[src="basis_func_order_02.png"]{width:1000px;}</style> \endhtmlonly
+!!@image html "basis_func_order_02.png" "Data set one of Haron: non-vanishing basis function of order 2"
+!!\htmlonly <style>div.image img[src="basis_func_order_03.png"]{width:1000px;}</style> \endhtmlonly
+!!@image html "basis_func_order_03.png" "Data set one of Haron: non-vanishing basis function of order 3"
+!!\htmlonly <style>div.image img[src="basis_func_order_04.png"]{width:1000px;}</style> \endhtmlonly
+!!@image html "basis_func_order_04.png" "Data set one of Haron: non-vanishing basis function of order 4"
+!!
+!<@ref todo
+!####################################################################################################
+
+
+! #############################################################################
+!###############################################################################
+!###############################################################################
+!####                               F_NURBS                                 ####
+!###           Pure Fortran Non-Uniform Rational B-Spline Library            ###
+!###                                                                         ###
+!####                                                                       ####
+!###############################################################################
+!###############################################################################
+!###############################################################################
+
+
+!####################################################################################################
+!>@author Johannes Rieke
+!!@version 0.2
+!!@date 02.10.2018
+!!@todo Add interpolation method for a rational b-spline (point computation is already done).
+!!@todo Extends base class methods for the extended type 'surface'. Only initialize is done.
+!!@todo Add Bezier curve/surface class and computation of control points. Bernstein polynomials are integrated.
+!####################################################################################################
+module F_NURBS_core
+  use F_NURBS_precision, only:rk, eps
+  implicit none
+
+  private
+
+!  type parameter_u_t
+!    real(rk), allocatable :: u(:)
+!  end type parameter_u_t
+
+  ! -------------------------------------------------------------------------------------------------
+  ! private parameter
+  character(len=*), parameter, private :: shape_type_name(2) = ['curve  ', &
+                                                                'surface']
+
+  ! -------------------------------------------------------------------------------------------------
+  ! private types for surface class
+  type, private :: parameter_uv_t
+    real(rk), allocatable :: u(:)
+    real(rk), allocatable :: v(:)
+  end type parameter_uv_t
+
+  type, private :: knot_vector_uv_t
+    real(rk), allocatable :: u(:)
+    real(rk), allocatable :: v(:)
+  end type knot_vector_uv_t
+
+  type, private :: c_points_uv_t
+    real(rk), allocatable :: u(:,:)
+    real(rk), allocatable :: v(:,:)
+  end type c_points_uv_t
+  ! -------------------------------------------------------------------------------------------------
+
+
+  !####################################################################################################
+  !>@brief This is the super class for a shape.
+  !!@author Johannes Rieke
+  !!@version 0.4
+  !!@date 16.10.2018
+  !####################################################################################################
+  type, public :: shape_class
+    integer :: shape_type    = 0        !< definition of the shape type (1 = curve, 2 = surface)
+    logical :: rational      = .false.  !< true if rational spline, false if non-rational
+    logical :: fo_end_deriv  = .false.  !< true if 1st order derivatives at end are set
+    integer :: dimension     = 0        !< 2D -> 2, 3D -> 3
+
+    contains
+    procedure, pass(this) :: type_name => get_shape_type_name !< get name of shape with type number [1...
+  end type shape_class
+
+
+  !####################################################################################################
+  !>@brief This is the base class for a b-spline shape.
+  !!@author Johannes Rieke
+  !!@version 0.4
+  !!@date 16.10.2018
+  !####################################################################################################
+  type, public, extends(shape_class) :: b_spline_class
+
+    contains
+    generic               :: initialize => initialize_b_spline_curve, initialize_b_spline_surface
+    procedure, pass(this) :: initialize_b_spline_curve
+    procedure, pass(this) :: initialize_b_spline_surface
+  end type b_spline_class
+
+  private :: initialize_b_spline_curve      ! hide this implementation
+  private :: initialize_b_spline_surface    ! hide this implementation
+
+  !####################################################################################################
+  !>@brief This is the extended class b-spline shape for curves (one independent parameter u).
+  !!@author Johannes Rieke
+  !!@version 0.4
+  !!@date 17.11.2018
+  !####################################################################################################
+  type, public, extends(b_spline_class) :: b_spline_curve
+    integer               :: degree        = 0        !< degree of b-spline
+    integer               :: order         = 0        !< order of b-spline order = degree +1
+    integer               :: num_knots     = 0        !< number of knots in the knot vector, but not the number of elements of knot vector!!
+    integer               :: num_cpoints   = 0        !< number of control points
+    real(rk), allocatable :: parameter_list(:)        !< parameters used for knot vector calculation in range of 0...1
+    real(rk), allocatable :: knot_vector(:)           !< 1D vector of knots
+    real(rk), allocatable :: c_points(:,:)            !< 2D array of 2D/3D control points including weights in rational case
+    real(rk), allocatable :: deriv_s(:)               !< optional starting point derivative
+    real(rk), allocatable :: deriv_e(:)               !< optional ending   point derivative
+
+    contains
+    procedure, pass(this), public  :: create_knots          => create_knots_from_curve_points
+    procedure, pass(this), public  :: calculate_control_points    !< calculate the control points
+    procedure, pass(this), public  :: create_curve_points         !< creates one point on the B-spline at parameter u_i
+    procedure, pass(this), private :: find_knot_span_index        !< find the corresponding knot span to a give parameter value
+    procedure, pass(this), private :: build_set_linear_equations  !< set up the system of linear equation to calculate the control points
+!    procedure, pass(this), private :: BasisFunctionAllFI          !< calculate non-vanishing basis functions at fixed index, variable order
+!    procedure, pass(this), private :: BasisFunctionAllFO          !< calculate non-vanishing basis functions at fixed order, variable index
+!    procedure, pass(this), private :: BasisFunctionOne            !< calculate one basis functions at fixed index and fixed order
+!    procedure, pass(this), private :: calc_all_basis_functions    !< calculate all basis functions for functionality tests
+    !>@todo procedure :: check_integrity ! implement as hidden utility procedure
+  end type b_spline_curve
+
+
+  !####################################################################################################
+  !>@brief This is the extended class b-spline shape for surfaces (two independent parameters u and v).
+  !!@author Johannes Rieke
+  !!@version 0.3
+  !!@date 11.01.2018
+  !!@todo b_spline_surface: Implement the same functionality as for curves.
+  !####################################################################################################
+  type, public, extends(b_spline_class) :: b_spline_surface
+    integer               :: degree(2)      = 0        !< degree of b-spline                    in u and v direction
+    integer               :: order(2)       = 0        !< order  of b-spline, order = degree+1, in u and v direction
+    integer               :: num_knots(2)   = 0        !< number of knots in the knot vector    in u and v direction
+    integer               :: num_cpoints(2) = 0        !< number of control points              in u and v direction
+    !>@todo these array must be transformed to structs to consider the unequal length in u and v direction!
+    type(parameter_uv_t)  :: parameter_list            !< parameters used for knot vector calculation in range of 0...1 for u an v direction
+    type(knot_vector_uv_t):: knot_vector               !< 2D vector of knots                    in u and v direction
+    type(c_points_uv_t)   :: c_points                  !< 3D array of 2D/3D control points including weights in rational case
+    !>@todo add implementation of procedures
+    contains
+    procedure, public  :: create_knots          => create_knots_from_grid_points
+  end type b_spline_surface
+
+
+  !
+  ! ------------- BEZIER ------------------------------------------------------------------------------
+  !
+
+
+  !####################################################################################################
+  !>@brief This is the base class for a Bezier shape.
+  !!@author Johannes Rieke
+  !!@version 0.2
+  !!@date 16.10.2018
+  !####################################################################################################
+  type, public, extends(shape_class) :: Bezier_class
+
+    contains
+    !generic               :: initialize => initialize_Bezier_curve, initialize_Bezier_surface
+    procedure, pass(this) :: initialize_Bezier_curve
+    !procedure, pass(this) :: initialize_Bezier_surface
+  end type Bezier_class
+
+  !private :: initialize_Bezier_curve      ! hide this implementation
+  !private :: initialize_Bezier_surface    ! hide this implementation
+
+  !####################################################################################################
+  !>@brief This is the extended class Bezier shape for curves (one independent parameter u).
+  !!@author Johannes Rieke
+  !!@version 0.2
+  !!@date 16.11.2018
+  !####################################################################################################
+  type, public, extends(Bezier_class) :: Bezier_curve
+    integer               :: degree        = 0        !< degree of b-spline
+    integer               :: order         = 0        !< order of b-spline order = degree +1
+    integer               :: num_cpoints   = 0        !< number of control points
+    real(rk), allocatable :: parameter_list(:)        !< parameters in range of 0...1
+    real(rk), allocatable :: c_points(:,:)            !< 2D array of 2D/3D control points including weights in rational case
+    real(rk), allocatable :: deriv_s(:)               !< optional starting point derivative
+    real(rk), allocatable :: deriv_e(:)               !< optional ending   point derivative
+
+    contains
+    !>@todo add implementations
+    procedure, pass(this) :: calculate_control_points   => calculate_control_points_Bezier_curve !< calculates the controls points by global interpolation
+    procedure, pass(this) :: build_set_linear_equations => build_set_linear_equations_Bezier_curve
+    procedure, pass(this) :: set_control_points         => set_control_points_Bezier             !< directly set the control points
+    procedure, pass(this) :: calc_point_on_curve        => calc_point_on_curve_deCasteljau       !< calculates point on Bezier curve at parameter u
+    !procedure, pass(this) :: calc_point_on_curve       => calc_point_on_curve_Bernstein         !< calculates point on Bezier curve at parameter u
+    procedure, pass(this) :: calc_1stderiv              => calc_1stderiv_on_curve_Bernstein      !< calculates the first derivative on Bezier curve
+    !>@todo procedure :: check_integrity ! implement as hidden utility procedure
+  end type Bezier_curve
+
+
+
+
+  !####################################################################################################
+  ! PROCEDURE DEFINITIONS
+  !####################################################################################################
+
+
+
+
+  contains
+
+
+  !####################################################################################################
+  !>@brief Gets the shape type name.
+  !!@author Johannes Rieke
+  !!@version 0.1
+  !!@date 16.10.2018
+  !####################################################################################################
+  function get_shape_type_name(this)
+    implicit none
+    ! parameter
+    class(shape_class), intent(in) :: this
+    character(len=:), allocatable  :: get_shape_type_name
+
+    if(this%shape_type == 0 .and. this%shape_type > 2) then
+      allocate(character(len=5) :: get_shape_type_name)
+      get_shape_type_name = 'error'
+    else
+      allocate(character(len=len_trim(shape_type_name(this%shape_type))) :: get_shape_type_name)
+      get_shape_type_name = trim(shape_type_name(this%shape_type))
+    end if
+
+    return
+
+  end function get_shape_type_name
+
+  !####################################################################################################
+  !>@brief Initializes the b-spline class with basic data. Curve version.
+  !!@author Johannes Rieke
+  !!@version 0.6
+  !!@date 17.11.2018
+  !####################################################################################################
+  subroutine initialize_b_spline_curve(this, degree, rational, fo_end_deriv, curve_point_list)
+    use F_NURBS_aux_check   , only : check_cvr_point_list
+    implicit none
+    ! parameter
+    class(b_spline_class), intent(  out)           :: this                   !< b-spline class
+    integer              , intent(in   )           :: degree                 !< desired degree of b-spline
+    logical              , intent(in   )           :: rational               !< rational or non-rational b-spline
+    logical              , intent(in   ), optional :: fo_end_deriv           !< true if first order end derivatives are defined later
+    real(rk)             , intent(in   )           :: curve_point_list(:,:)  !< index i -> coordinate, index j -> point
+
+    ! locals
+    integer :: add_c_points
+    integer :: error_code
+    ! ----------------------------------------------------------------------------------------------
+
+    ! *** set degree and order
+    this%rational = rational
+
+    select type (this)
+    type is (b_spline_curve)
+
+        !> check on demand of end first order end derivatives
+        if (present(fo_end_deriv)) then
+          this%fo_end_deriv = .true.
+          add_c_points = 2
+        else
+          this%fo_end_deriv = .false.
+          add_c_points = 0
+        end if
+
+        !> check curve_point_list on consistency
+        error_code = check_cvr_point_list(degree, curve_point_list)
+        if (error_code /= 0) then
+          write(*,'("Hit key to abort!")')
+          read(*,*)
+          stop
+        end if
+
+        !> set dimension and number of control points == number of curve points
+        this%dimension   = size(curve_point_list,1)
+        this%num_cpoints = size(curve_point_list,2)+add_c_points ! In case of first order derivatives,
+                                                                 ! two additional control points are needed.
+
+        !> check for maximum degree: max_degree = size(curve_point_list,2) - 1
+        !! For defined fo end derivatives subtract the additional points two times, because they are
+        !! already added in the definition of this%num_cpoints!
+        if(this%num_cpoints-1-(2*add_c_points) < degree .and. &
+           this%num_cpoints-1-(2*add_c_points) > 0            ) then
+          this%degree = this%num_cpoints-1-add_c_points
+          this%order  = this%degree+1
+          write(*,'("Warning from curve initialization: demanded degree higher than number of points - 1!",&
+          &         " Degree reduced to ",i4)') this%degree
+        else if(this%num_cpoints-1-(2*add_c_points) < 1) then
+          write(*,'("Error from curve initialization: number of base points to low for demanded degree of ",i2,&
+          &         " combined with first order end derivatives! At least ",i4," more base points needed! ABORT!")') degree, add_c_points
+          read(*,*)
+          stop
+        else
+          this%degree = degree
+          this%order  = degree +1
+        end if
+    class default
+      ! give error for unexpected/unsupported type
+         stop 'initialize: unexpected type for b_spline_class object!'
+    end select
+    return
+
+  end subroutine initialize_b_spline_curve
+
+  !####################################################################################################
+  !>@brief Initializes the b-spline class with basic data. Surface version.
+  !!@author Johannes Rieke
+  !!@version 0.1
+  !!@date 20.12.2017
+  !####################################################################################################
+  subroutine initialize_b_spline_surface(this, degree, rational, grid_point_list)
+    use F_NURBS_aux_check   , only : check_srf_point_list
+    implicit none
+    ! parameter
+    class(b_spline_class), intent(  out) :: this                    !< b-spline class
+    integer              , intent(in   ) :: degree(2)               !< desired degree of b-spline
+    logical              , intent(in   ) :: rational                !< rational or non-rational b-spline
+    real(rk)             , intent(in   ) :: grid_point_list(:,:,:)  !< index i -> coordinate,
+                                                                    !! index k -> point circumferential 1...m,
+                                                                    !! index l -> point longitudinal    1...n
+
+    ! locals
+    integer  :: error_code
+    ! ----------------------------------------------------------------------------------------------
+
+    ! *** set degree and order
+    this%rational = rational
+
+    select type (this)
+    type is (b_spline_surface)
+        !> check curve_point_list on consistency
+        error_code = check_srf_point_list(degree, grid_point_list)
+        if (error_code /= 0) then
+          write(*,'("Hit key to abort!")')
+          read(*,*)
+          stop
+        end if
+
+        !> set dimension and number of control points == number of curve points
+        this%dimension      = size(grid_point_list,1)
+        this%num_cpoints(1) = size(grid_point_list,2)
+        this%num_cpoints(2) = size(grid_point_list,3)
+
+        !> check for maximum degree: max_degree = size(grid_point_list,2) - 1
+        if(this%num_cpoints(1)-1 < degree(1)) then
+          this%degree(1) = this%num_cpoints(1)-1
+          this%order(1)  = this%num_cpoints(1)
+          write(*,'("Warning from curve initialization: demanded degree higher than number of points in u-direction - 1!",&
+          &         " Degree reduced to ",i4)') this%degree(1)
+        elseif(this%num_cpoints(2)-1 < degree(2)) then
+          this%degree(2) = this%num_cpoints(2)-1
+          this%order(2)  = this%num_cpoints(2)
+          write(*,'("Warning from curve initialization: demanded degree higher than number of points in v-direction - 1!",&
+          &         " Degree reduced to ",i4)') this%degree(2)
+        else
+          this%degree(1:2) = degree(1:2)
+          this%order (1:2) = degree(1:2) +1
+        end if
+    class default
+      ! give error for unexpected/unsupported type
+         stop 'initialize: unexpected type for b_spline_class object!'
+    end select
+    return
+
+  end subroutine initialize_b_spline_surface
+
+  !####################################################################################################
+  !>@brief Compute a point on the B-spline curve according to Piegl page 82, equation (3.1 and 4.1) @cite Piegl1997.
+  !!       Validated on example Ex9.1 on page 367 from Piegl. <br>
+  !!
+  !!       For non-rational b-splines: <br>
+  !!       \f$C(u)=\sum\limits_{i=1}^{n}{N_{i,p}(u) \boldsymbol{P_i}} \quad \text{ in the range of } 0\le u \le 1\f$ <br>
+  !!       <br>
+  !!       For rational b-splines: <br>
+  !!       \f$C(u)=\frac{\sum\limits_{i=1}^{n}{N_{i,p}(u) w_i \boldsymbol{P_i}}}{\sum\limits_{i=1}^{n}{N_{i,p}(u) w_i}}  \quad \text{ in the range of } 0\le u \le 1\f$
+  !!
+  !>@author Johannes Rieke
+  !!@version 0.3
+  !!@date 14.10.2017
+  !####################################################################################################
+  function create_curve_points(this, para)
+    use F_NURBS_core_basis_functions, only : BasisFunctionAllFO
+    implicit none
+    ! parameter
+    class(b_spline_curve)              , intent(inout) :: this                                !< b-spline class
+    real(rk)                           , intent(in   ) :: para                                !< a parameter value between 0...1
+    real(rk)                                           :: create_curve_points(this%dimension) !< a point on curve in 2D or 3D
+    ! locals
+    integer  :: i
+    integer  :: knot_index
+    real(rk) :: BasFuncAll(this%order)            !< array of basis function from 1st to max position at highest order
+    real(rk) :: tmp_curve_point(this%dimension+1) !< needed for rational case
+
+
+    !> check para limits
+    if(para < 0.0_rk .or. para > 1.0_rk) then
+        write(*,'("create_curve_points: parameter value is outside the limit 0...1: para = ",ES16.8)') para
+        read(*,*)
+        return
+    end if
+
+    !> find span
+    knot_index = this%find_knot_span_index(para)
+
+
+    !> get non-vanishing basis functions
+    call BasisFunctionAllFO(this%degree, this%knot_vector, knot_index, para, BasFuncAll)
+
+
+    !> Calculate point
+    associate(c_points => this%c_points, dimen => this%dimension, order => this%order)
+    if (this%rational) then
+      ! in case of a rational b-spline
+      tmp_curve_point = 0.0_rk
+      do i = 1, order
+        tmp_curve_point = tmp_curve_point + BasFuncAll(i) * &
+                          [c_points(1:dimen,knot_index-order+i) * c_points(dimen+1,knot_index-order+i), c_points(dimen+1,knot_index-order+i)]
+      end do
+      create_curve_points(1:dimen) = tmp_curve_point(1:dimen)/tmp_curve_point(dimen+1)
+    else
+      ! in case of a non-rational b-spline
+      create_curve_points = 0.0_rk
+      do i = 1, order
+        create_curve_points = create_curve_points + BasFuncAll(i) * c_points(1:dimen,knot_index-order+i)
+      end do
+    end if
+    end associate
+
+    return
+  end function create_curve_points
+
+
+  !####################################################################################################
+  !>@brief Find the index i of the 1st order basis function N_{i,1} for a given parameter according to
+  !!       Piegl @cite Piegl1997 algorithm A2.1 page 68.   <br>
+  !!                        knot_vector(knot_index) .lt.           knot_vector(knot_index+1) <br>
+  !!                   and  knot_vector(knot_index) .le. para .le. knot_vector(knot_index+1) <br>
+  !!                   and  degree+1 .le. knot_index .le. max_index=nknots-(degree+1).
+  !!@author Johannes Rieke
+  !!@version 0.2
+  !!@date 14.10.2017
+  !####################################################################################################
+  pure function find_knot_span_index(this, para) result(knot_index)
+    implicit none
+    ! parameter
+    class(b_spline_curve), intent(in)   :: this        !< b-spline base class
+    real(rk), intent(in)                :: para        !< current parameter value
+    integer                             :: knot_index  !< index corresponding to para in knot vector
+
+    ! locals
+    integer                             :: min_index, max_index
+    integer                             :: low, mid, high
+    ! ----------------------------------------------------------------------------------------------
+
+    ! *** get maximum, minimum Index
+    min_index =                (this%order)
+    max_index = this%num_knots-(this%order)
+
+    ! *** special cases
+    !if (abs(para-this%knot_vector(min_index)) .le. eps) then
+    !  knot_index = min_index
+    !  return
+    !else if (abs(para-this%knot_vector(max_index+1)) .le. eps) then
+    if (abs(para-this%knot_vector(max_index+1)) .le. eps) then
+      knot_index = max_index
+      return
+    end if
+
+    ! *** normal case: binary search
+    low  = min_index
+    high = max_index+1
+    mid  = (low+high)/2
+    do while (para .lt. this%knot_vector(mid) .or. para .ge. this%knot_vector(mid+1))
+      if( para .lt. this%knot_vector(mid) ) then
+        high = mid
+      else
+        low = mid
+      end if
+      mid = (low+high)/2
+    end do
+    knot_index = mid
+
+    return
+
+  end function find_knot_span_index
+
+  !####################################################################################################
+  !>@brief Compute 1D knot vector according to Piegl page 365, equation (9.8) from Piegl @cite Piegl1997
+  !!       and data set 1 from Haron @cite Haron2012.
+  !!       Validated on example Ex9.1 on page 367 from Piegl. <br>
+  !!       \f$u_0=...=u_p=0 \text{ with p = order}\f$ <br>
+  !!       \f$u_{m-p}=...=u_m=1 \text{ with m = number of knots}\f$ <br>
+  !!       \f$u_{j+p}=\frac{1}{p} \cdot \sum\limits_{i=j+1}^{j+p-1}{\bar{u}_i} \qquad j=1...n-p\f$ <br>
+  !!
+  !!       If 1st derivatives at end points are defined, the number of control points m is two higher than in the
+  !!       equation (9.8) (compare Piegl page 370 equation (9.19)).<br>
+  !!       \f$m=n+p+2\f$ <br> <br>
+  !!       \f$u_{j+p+1}=\frac{1}{p} \cdot \sum\limits_{i=j+1}^{j+p-1}{\bar{u}_i} \qquad j=1...n-p+2\f$ <br>
+  !>@author Johannes Rieke
+  !!@version 0.4
+  !!@date 25.01.2017
+  !####################################################################################################
+  subroutine create_knots_from_curve_points(this, curve_point_list, method, deriv_s, deriv_e)
+    use F_NURBS_parameterize, only : parameterize_curve_points
+    implicit none
+    ! parameter
+    class(b_spline_curve), intent(inout)           :: this                   !< b-spline class
+    real(rk)             , intent(in   )           :: curve_point_list(:,:)  !< index i -> coordinate, index j -> point
+    integer              , intent(in   ), optional :: method                 !< method for parameterization of curve point list
+                                                                             !! 1 = chord length, 2 = centripetal
+    real(rk)             , intent(in   ), optional :: deriv_s(:)             !< 2D or 3D vector of start point derivative
+    real(rk)             , intent(in   ), optional :: deriv_e(:)             !< 2D or 3D vector of end   point derivative
+
+    ! locals
+    integer  :: i
+    integer  :: number_of_points
+    integer  :: i_start, i_end, i_offset
+    real(rk) :: r_degree
+
+    !> check end derivative
+    if(present(deriv_s) .and. present(deriv_e)) then
+      if(this%fo_end_deriv .eqv. .false.) then
+        write(*,'("create_knots_from_curve_points: 1st derivative vectors are given, but not set in initialize step! Abort!")')
+        read(*,*)
+        stop
+      end if
+      if(size(deriv_s) == size(deriv_e)) then
+        if (this%dimension==size(deriv_s)) then
+          this%fo_end_deriv = .true.
+          allocate(this%deriv_s,source=deriv_s)
+          allocate(this%deriv_e,source=deriv_e)
+        else
+          write(*,'("create_knots_from_curve_points: 1st derivative vectors have not the same dimension as curve points!")')
+          read(*,*)
+          stop
+        end if
+      else
+        write(*,'("create_knots_from_curve_points: 1st derivative vectors have unequal length: ",i2,"/=",i2)') size(deriv_s), size(deriv_e)
+        read(*,*)
+        stop
+      end if
+    else if (present(deriv_s)) then
+      write(*,'("create_knots_from_curve_points: Only start point 1st derivative set! Ignore start point 1st derivative!")')
+      read(*,*)
+    else if (present(deriv_e)) then
+      write(*,'("create_knots_from_curve_points: Only end point 1st derivative set! Ignore end point 1st derivative!")')
+      read(*,*)
+    end if
+
+
+    !> step one parameterize the spline points
+    if(present(method)) then
+      call parameterize_curve_points(curve_point_list,this%parameter_list,method)
+    else
+      call parameterize_curve_points(curve_point_list,this%parameter_list)
+    end if
+
+    number_of_points = size(this%parameter_list,dim=1)
+
+    if(this%fo_end_deriv) then
+      this%num_knots   = number_of_points + this%order + 2! order + number of points - order + order + 2
+      i_start  = 0
+      i_end    = number_of_points-this%order+1
+      i_offset = 1
+    else
+      this%num_knots   = number_of_points + this%order    ! order + number of points - order + order
+      i_start  = 1
+      i_end    = number_of_points-this%order
+      i_offset = 0
+    end if
+
+    allocate(this%knot_vector(this%num_knots))
+
+    !> Set the values from i=1 to order of knot vector to zero.
+    this%knot_vector(1                         :this%order    )=0.0_rk
+    !> Set the last order values of knot vector to one.
+    this%knot_vector(this%num_knots-this%degree:this%num_knots)=1.0_rk
+
+    !> Calculate the averaged values in between.
+    r_degree = real(this%degree,rk)
+    do i = i_start, i_end
+      this%knot_vector(i+this%order+i_offset) = sum(this%parameter_list(i+1:i+this%degree)) / r_degree ! averaging
+    end do
+
+    return
+  end subroutine create_knots_from_curve_points
+
+
+  !####################################################################################################
+  !>@brief Set up the system of linear equations according to Piegl @cite Piegl1997 page 368/369 A9.1. <br>
+  !!       For the case of first order end derivatives present at end nodes, the parameters have to be
+  !!       shifted in regard to the index of the matrix, because 2 additional lines/rows are present.
+  !!       Line 2 and number_of_lines-1 are added for end derivatives.<br>
+  !!       \f$\left(-P_0+P_1\right)=\frac{u_{p+1}}{p}D_0\f$ where p is the degree<br>
+  !!       \f$\left(-P_{n+1}+P_{n+2}\right)=\frac{1-u_{m-p-1}}{p}D_n\f$ where \f$m=n+p+2\f$
+  !!
+  !!@author Johannes Rieke
+  !!@version 0.3
+  !!@date 10.08.2018
+  !####################################################################################################
+  subroutine build_set_linear_equations(this,matrix)
+    use F_NURBS_core_basis_functions, only : BasisFunctionAllFO
+    implicit none
+    ! parameter
+    class(b_spline_curve)                , intent(in   ) :: this            !< b-spline base class
+    real(rk), dimension(:,:), allocatable, intent(  out) :: matrix          !< coefficient matrix containing
+                                                                            !! the basis functions at parameters
+
+    ! locals
+    integer :: i
+    integer :: dim_matrix
+    integer :: knot_index
+    integer :: i_start, i_end, k_start, k_end, i_offset
+
+    ! allocate coefficient matrix
+    dim_matrix = this%num_cpoints
+    allocate(matrix(dim_matrix,dim_matrix))
+
+    ! initialize coefficient matrix
+    matrix = 0.0_rk
+
+    ! for case of derivatives present
+    if (this%fo_end_deriv) then
+      k_start  = 3
+      k_end    = dim_matrix - 2
+      i_offset = -1
+      matrix(1           ,1           ) =  1.0_rk
+      matrix(2           ,1           ) = -1.0_rk
+      matrix(2           ,2           ) =  1.0_rk
+      matrix(dim_matrix-1,dim_matrix-1) = -1.0_rk
+      matrix(dim_matrix-1,dim_matrix  ) =  1.0_rk
+      matrix(dim_matrix  ,dim_matrix  ) =  1.0_rk
+    else
+      k_start  = 1
+      k_end    = dim_matrix
+      i_offset = 0
+    end if
+
+    ! calculate basis functions for parameter values 1 to dim_matrix
+    do i = k_start, k_end
+      ! get span
+      knot_index = this%find_knot_span_index(this%parameter_list(i+i_offset))
+      ! compute basis functions of order = order in row i of coefficient matrix
+      i_start = knot_index-this%degree
+      i_end   = knot_index
+
+      ! method a: fast
+      call BasisFunctionAllFO(this%degree,this%knot_vector,knot_index,this%parameter_list(i+i_offset),matrix(i,i_start:i_end))
+
+!      ! method b: better to understand
+!      do j = i_start, i_end
+!        call this%BasisFunctionOne(j, this%parameter_list(i), this%order, matrix(i,j))
+!      end do
+
+    end do
+
+    return
+  end subroutine build_set_linear_equations
+
+
+
+  !####################################################################################################
+  !>@brief   Solve the system of linear equations and save the control points. For the case where
+  !!         first order end derivatives are defined, two additional equations have to be set up. The two
+  !!         more elements for the right hand side are defined by Equation 9.11 and 9.12 from Piegl1997 page
+  !!         371. The factor alpha and beta are based on the knot vector.<br>
+  !!         \f$\alpha=\frac{u_{p+1}}{p}\f$ where p is the order<br>
+  !!         \f$\beta=\frac{1-u_{m-p-1}}{p}\f$ where \f$m=n+p+2\f$
+  !!
+  !!
+  !!@author  Johannes Rieke
+  !!@version 0.7
+  !!@date    17.11.2018
+  !####################################################################################################
+  subroutine calculate_control_points(this, spline_points)
+    use F_NURBS_aux_solve, only : solve_linear_equation
+    implicit none
+    ! parameter
+    class(b_spline_curve)   , intent(inout) :: this            !< b-spline base class
+    real(rk), dimension(:,:), intent(in   ) :: spline_points   !< index i -> coordinate, index j -> point
+
+    ! locals
+    integer                                :: i
+    integer                                :: length_knot_vector
+    real(rk)                               :: alpha, beta
+    real(rk) , dimension(:,:), allocatable :: rhs
+    real(rk) , dimension(:,:), allocatable :: matrix
+#ifdef __debug
+    real(rk) , dimension(:,:), allocatable :: matrix_temp
+#endif
+
+    !------------------------------------------------------------------
+    length_knot_vector = size(this%knot_vector,dim=1)
+
+    ! allocate control point array
+    allocate(this%c_points(this%dimension ,this%num_cpoints))
+
+    !
+    !> build the system of linear equations, get data for each parameter
+    call this%build_set_linear_equations(matrix)
+
+    !
+    !> solve the set of linear equations with e.g. Gauss
+    associate (i_dim => this%dimension)
+    allocate(rhs(this%num_cpoints,i_dim))
+
+    if (this%fo_end_deriv) then
+      alpha =         this%knot_vector(this%order+1)                  /real(this%degree,rk)
+      beta  = (1.0_rk-this%knot_vector(length_knot_vector-this%order))/real(this%degree,rk)
+      rhs(1                 ,1:i_dim) = spline_points(1:i_dim,1)
+      rhs(2                 ,1:i_dim) = alpha * this%deriv_s
+      rhs(this%num_cpoints-1,1:i_dim) = beta  * this%deriv_e
+      rhs(this%num_cpoints  ,1:i_dim) = spline_points(1:i_dim,size(spline_points,dim=2))
+      do i = 2, size(spline_points,dim=2)-1
+        rhs(i+1,1:i_dim) = spline_points(1:i_dim,i)
+      end do
+    else
+      do i = 1, size(spline_points,dim=2)
+        rhs(i,1:i_dim) = spline_points(1:i_dim,i)
+      end do
+    end if
+
+#ifdef __debug
+    allocate(matrix_temp,source=matrix)
+    !matrix_temp = matrix ! not necessary due to source
+    call solve_linear_equation(matrix_temp,b2=rhs)
+#else
+    call solve_linear_equation(matrix,b2=rhs)
+#endif
+
+    do i = 1, this%num_cpoints
+      this%c_points(1:i_dim,i) = rhs(i,1:i_dim)
+    end do
+
+    end associate
+
+!!!!!!! TEST output
+!!      Solver works fine. Proven with Octave.
+!    block
+!        integer :: uio, i, j
+!
+!        ! output file
+!        open(newunit=uio,file='matrix.dat')
+!        j = size(matrix,dim=2)
+!        do i = 1, size(matrix,dim=1)
+!            write(uio,'(*(ES16.8))'              ,advance='no' ) matrix(i,1:j)
+!            write(uio,'("|",3ES16.8,"|",3ES16.8)',advance='yes')spline_points(1:3,i),this%c_points(1:3,i)
+!        end do
+!        close(uio)
+!
+!        ! output screen
+!!        do i = 1, size(matrix,dim=1)
+!!          write(*,'(*(F12.6))') matrix(i,1:size(matrix,2))
+!!        end do
+!    end block
+!!!!!!! END TEST output
+
+    ! clean up
+    deallocate(rhs)
+    deallocate(matrix)
+#ifdef __debug
+    deallocate(matrix_temp)
+#endif
+    return
+  end subroutine calculate_control_points
+
+
+
+  !####################################################################################################
+  !>@brief Compute 2D knot vector according to Piegl page 376, equation (9.25) from Piegl @cite Piegl1997
+  !!       and data set 1 from Haron @cite Haron2012. <br>
+  !!       The grid is parameterized in u and v direction and m parameter vectors in u direction as well
+  !!       n parameter vectors in v direction are averaged for each direction u and v by <br>
+  !!
+  !!       \f$\bar{u}_k=\frac{1}{n}\sum\limits_{l=1}^{n}(\bar{u}_k^l) \text{ with } k=1...m\f$ <br>
+  !!
+  !!       From these averaged parameters the two knot vectors in u and v direction are computed analogous
+  !!       to curves.
+  !!
+  !>@author  Johannes Rieke
+  !!@version 0.5
+  !!@date    13.01.2018
+  !####################################################################################################
+  subroutine create_knots_from_grid_points(this, grid_point_list, method)
+    use F_NURBS_parameterize, only : parameterize_curve_points
+    implicit none
+    ! parameter
+    class(b_spline_surface), intent(inout)           :: this                    !< b-spline class extended for surface
+    real(rk)               , intent(in   )           :: grid_point_list(:,:,:)  !< index i -> coordinate,
+                                                                                !! index k -> point circumferential 1...m,
+                                                                                !! index l -> point longitudinal    1...n
+    integer                , intent(in   ), optional :: method                  !< method for parameterization of curve point list
+                                                                                !! 1 = chord length, 2 = centripetal
+    ! locals
+    integer                   :: i, j
+    integer                   :: m, n
+    integer                   :: number_of_points(2)
+    real(rk)                  :: r_degree
+    type para_t
+      real(rk), allocatable   :: para(:)
+    end type
+    type(para_t), allocatable :: parameter_u(:)
+    type(para_t), allocatable :: parameter_v(:)
+
+    ! ------------------------------------------------------------------------
+
+    m = size(grid_point_list,dim=2)
+    n = size(grid_point_list,dim=3)
+    allocate(parameter_u(n))
+    allocate(parameter_v(m))
+
+    !> step one parameterize the spline points     <br>
+    !! 1st loop over all l at constant k           <br>
+    !! 2nd calculate parameters for each l         <br>
+
+    associate (i_dim => this%dimension)
+    if(present(method)) then
+      do i = 1, n
+        call parameterize_curve_points(grid_point_list(1:i_dim,:,i),parameter_u(i)%para,method)
+      end do
+      do i = 1, m
+        call parameterize_curve_points(grid_point_list(1:i_dim,i,:),parameter_v(i)%para,method)
+      end do
+    else
+      do i = 1, n
+        call parameterize_curve_points(grid_point_list(1:i_dim,:,i),parameter_u(i)%para)
+      end do
+      do i = 1, m
+        call parameterize_curve_points(grid_point_list(1:i_dim,i,:),parameter_v(i)%para)
+      end do
+    end if
+    end associate
+!    write(*,*) 'parameter u: ',parameter_u(1)%para
+!    write(*,*) 'parameter v: ',parameter_v(1)%para
+
+    !> average parameters
+    allocate(this%parameter_list%u(m))
+    allocate(this%parameter_list%v(n))
+    do i = 1, m
+      this%parameter_list%u(i) = 0.0_rk
+      do j = 1, n
+        this%parameter_list%u(i) = this%parameter_list%u(i) + parameter_u(j)%para(i)
+      end do
+      this%parameter_list%u(i) = this%parameter_list%u(i)/real(n,rk)
+!      this%parameter_list%u(i) = sum(parameter_u(1:n)%para(i))/real(n,rk)
+    end do
+    do i = 1, n
+      this%parameter_list%v(i) = 0.0_rk
+      do j = 1, m
+        this%parameter_list%v(i) = this%parameter_list%v(i) + parameter_v(j)%para(i)
+      end do
+      this%parameter_list%v(i) = this%parameter_list%v(i)/real(m,rk)
+!      this%parameter_list%v(i) = sum(parameter_u(1:m)%para(i))/real(m,rk)
+    end do
+    deallocate(parameter_u)
+    deallocate(parameter_v)
+
+
+    !> 3rd obtain knot vectors  for each l         <br>
+    !! 4th calculate median knot vector over all l <br>
+    number_of_points = [m,n]
+    this%num_knots   = number_of_points + this%order    ! order + number of points - order + order
+
+    allocate(this%knot_vector%u(this%num_knots(1)))
+    allocate(this%knot_vector%v(this%num_knots(2)))
+
+    !> Set the values from i=1 to order of knot vector to zero.
+    this%knot_vector%u(1                               :this%order(1)    )=0.0_rk
+    this%knot_vector%v(1                               :this%order(2)    )=0.0_rk
+    !> Set the last order values of knot vector to one.
+    this%knot_vector%u(this%num_knots(1)-this%degree(1):this%num_knots(1))=1.0_rk
+    this%knot_vector%v(this%num_knots(2)-this%degree(2):this%num_knots(2))=1.0_rk
+
+    !> Calculate the averaged values in between.
+    r_degree = real(this%degree(1),rk)
+    do i = 1, number_of_points(1)-this%order(1)
+      this%knot_vector%u(i+this%order(1)) = sum(this%parameter_list%u(i+1:i+this%degree(1))) / r_degree ! averaging
+    end do
+    r_degree = real(this%degree(2),rk)
+    do i = 1, number_of_points(2)-this%order(2)
+      this%knot_vector%v(i+this%order(2)) = sum(this%parameter_list%v(i+1:i+this%degree(2))) / r_degree ! averaging
+    end do
+
+!    write(*,*) 'order u, v: ', this%order
+!    write(*,*) 'number of points u, v: ', number_of_points
+!    write(*,*) 'knot u: ', this%knot_vector%u
+!    write(*,*) 'knot v: ', this%knot_vector%v
+
+    return
+  end subroutine create_knots_from_grid_points
+
+  !########## BEZIER ##################################################################################
+
+  !####################################################################################################
+  !>@brief Initializes the b-spline class with basic data. Curve version.
+  !!@author Johannes Rieke
+  !!@version 0.2
+  !!@date 16.10.2018
+  !####################################################################################################
+  subroutine initialize_Bezier_curve(this, rational, fo_end_deriv, curve_point_list)
+    use F_NURBS_aux_check   , only : check_cvr_point_list
+    implicit none
+    ! parameter
+    class(Bezier_class)  , intent(  out)           :: this                   !< Bezier class
+    logical              , intent(in   )           :: rational               !< rational or non-rational Bezier
+    logical              , intent(in   ), optional :: fo_end_deriv           !< true if first order end derivatives are defined later
+    real(rk)             , intent(in   )           :: curve_point_list(:,:)  !< index i -> coordinate, index j -> point
+
+    ! locals
+    integer :: degree
+    integer :: add_c_points
+    integer :: error_code
+    ! ----------------------------------------------------------------------------------------------
+
+    ! *** set type
+    this%rational = rational
+
+    select type (this)
+    type is (Bezier_curve)
+
+        !> set dimension and number of control points == number of curve points
+        this%dimension   = size(curve_point_list,1)
+
+        !> check on demand of end first order end derivatives
+        if (present(fo_end_deriv)) then
+          this%fo_end_deriv = .true.
+          add_c_points = 2
+
+          ! In case of first order derivatives, two additional control points are needed.
+          this%num_cpoints = size(curve_point_list,2)+add_c_points
+
+          ! set degree: for Bezier order = number of control points
+          this%degree = this%num_cpoints-1-(2*add_c_points)
+          this%order  = this%degree +1
+        else
+          this%fo_end_deriv = .false.
+          add_c_points = 0
+
+          ! In case of first order derivatives, two additional control points are needed.
+          this%num_cpoints = size(curve_point_list,2)+add_c_points
+
+          ! set degree: for Bezier order = number of control points
+          !! => degree = number of control points-1
+          this%degree = size(curve_point_list,2)-1
+          this%order  = this%degree +1
+        end if
+
+        !> set shape type name
+        this%shape_type = 1
+
+    class default
+      ! give error for unexpected/unsupported type
+         stop 'initialize: unexpected type for Bezier_class object!'
+    end select
+    return
+
+  end subroutine initialize_Bezier_curve
+
+  !####################################################################################################
+  !>@brief Calculate Bezier curve control points by global interpolation for given curve points. Optional
+  !!       take start and end derivatives into account.
+  !>@author Johannes Rieke
+  !!@version 0.1
+  !!@date 16.11.2018
+  !####################################################################################################
+  subroutine calculate_control_points_Bezier_curve(this, curve_point_list, method, deriv_s, deriv_e)
+    use F_NURBS_parameterize, only : parameterize_curve_points
+    use F_NURBS_aux_solve   , only : solve_linear_equation
+    implicit none
+    ! parameter
+    class(Bezier_curve), intent(inout)           :: this                   !< b-spline class
+    real(rk)           , intent(in   )           :: curve_point_list(:,:)  !< index i -> coordinate, index j -> point
+    integer            , intent(in   ), optional :: method                 !< method for parameterization of curve point list
+                                                                           !! 1 = chord length, 2 = centripetal
+    real(rk)           , intent(in   ), optional :: deriv_s(:)             !< 2D or 3D vector of start point derivative
+    real(rk)           , intent(in   ), optional :: deriv_e(:)             !< 2D or 3D vector of end   point derivative
+
+    ! locals
+    integer               :: i
+    real(rk), allocatable :: rhs(:,:)        !< right hand side == curve points
+    real(rk), allocatable :: matrix(:,:)     !< coefficient matrix containing
+                                             !! the basis functions at parameters
+
+    !> check end derivative
+    if(present(deriv_s) .and. present(deriv_e)) then
+      if(this%fo_end_deriv .eqv. .false.) then
+        write(*,'("calculate_control_points_Bezier_curve: 1st derivative vectors are given, but not set in initialize step! Abort!")')
+        read(*,*)
+        stop
+      end if
+      if(size(deriv_s) == size(deriv_e)) then
+        if (this%dimension==size(deriv_s)) then
+          this%fo_end_deriv = .true.
+          allocate(this%deriv_s,source=deriv_s)
+          allocate(this%deriv_e,source=deriv_e)
+        else
+          write(*,'("calculate_control_points_Bezier_curve: 1st derivative vectors have not the same dimension as curve points!")')
+          read(*,*)
+          stop
+        end if
+      else
+        write(*,'("calculate_control_points_Bezier_curve: 1st derivative vectors have unequal length: ",i2,"/=",i2)') size(deriv_s), size(deriv_e)
+        read(*,*)
+        stop
+      end if
+    else if (present(deriv_s)) then
+      write(*,'("calculate_control_points_Bezier_curve: Only start point 1st derivative set! Ignore start point 1st derivative!")')
+      read(*,*)
+    else if (present(deriv_e)) then
+      write(*,'("calculate_control_points_Bezier_curve: Only end point 1st derivative set! Ignore end point 1st derivative!")')
+      read(*,*)
+    end if
+
+
+    !> step one parameterize the spline points
+    if(present(method)) then
+      call parameterize_curve_points(curve_point_list,this%parameter_list,method)
+    else
+      call parameterize_curve_points(curve_point_list,this%parameter_list)
+    end if
+
+
+    !> set up the system matrix
+    call this%build_set_linear_equations(matrix)
+
+    !> construct the RHS
+    associate(i_dim => this%dimension)
+
+    allocate(rhs(this%num_cpoints,i_dim))
+    if(this%fo_end_deriv) then
+      ! consider the two extra points/rows
+      rhs(                 1,1:i_dim) = curve_point_list(1:i_dim,1)
+      rhs(                 2,1:i_dim) = this%deriv_s(1:i_dim)
+      rhs(this%num_cpoints-1,1:i_dim) = this%deriv_e(1:i_dim)
+      rhs(this%num_cpoints  ,1:i_dim) = curve_point_list(1:i_dim,size(curve_point_list,dim=2))
+      do i = 3, this%num_cpoints-1
+        rhs(i,1:i_dim) = curve_point_list(1:i_dim,i-1)
+      end do
+    else
+      do i = 1, this%num_cpoints
+        rhs(i,1:i_dim) = curve_point_list(1:i_dim,i)
+      end do
+    end if
+
+    !> solve the linear system
+    call solve_linear_equation(matrix,b2=rhs)
+
+    !> write the results back
+    allocate(this%c_points(this%dimension,this%num_cpoints))
+    do i = 1, this%num_cpoints
+      this%c_points(1:i_dim,i) = rhs(i,1:i_dim)
+    end do
+
+    end associate
+
+    deallocate(matrix)
+    deallocate(rhs)
+
+    return
+  end subroutine calculate_control_points_Bezier_curve
+
+  !####################################################################################################
+  !>@brief Set up the system of linear equations according to Piegl @cite Piegl1997 page 9 Eq 1.7 and
+  !!       page 22 Eq 1.9/1.10.<br>
+  !!       For the case of first order end derivatives present at end nodes, the parameters have to be
+  !!       shifted in regard to the index of the matrix, because 2 additional lines/rows are present.
+  !!       Line 2 and number_of_lines-1 are added for end derivatives.
+  !!
+  !!@author Johannes Rieke
+  !!@version 0.1
+  !!@date 16.11.2018
+  !####################################################################################################
+  subroutine build_set_linear_equations_Bezier_curve(this,matrix)
+    use F_NURBS_core_basis_functions, only : allBernstein
+    implicit none
+    ! parameter
+    class(Bezier_curve)  , intent(in   ) :: this            !< Bezier base class
+    real(rk), allocatable, intent(  out) :: matrix(:,:)     !< coefficient matrix containing
+                                                            !! the basis functions at parameters
+
+    ! locals
+    integer :: i
+    integer :: dim_matrix
+    integer :: k_start, k_end, i_offset
+
+
+    ! allocate coefficient matrix
+    dim_matrix = this%num_cpoints
+    allocate(matrix(dim_matrix,dim_matrix))
+
+    ! initialize coefficient matrix
+    matrix = 0.0_rk
+
+    !<@todo finish this routine
+
+    ! for case of derivatives present
+    if (this%fo_end_deriv) then
+      k_start  = 3
+      k_end    = dim_matrix - 2
+      i_offset = -1
+      matrix(1           ,1           ) =  1.0_rk
+      matrix(2           ,1           ) = -1.0_rk
+      matrix(2           ,2           ) =  1.0_rk
+      matrix(dim_matrix-1,dim_matrix-1) = -1.0_rk
+      matrix(dim_matrix-1,dim_matrix  ) =  1.0_rk
+      matrix(dim_matrix  ,dim_matrix  ) =  1.0_rk
+    else
+      k_start  = 1
+      k_end    = dim_matrix
+      i_offset = 0
+    end if
+
+    ! calculate basis functions for parameter values 1 to dim_matrix
+    do i = k_start, k_end
+
+      ! calculate all Bernstein polynomials at parameter u
+      !>@todo this will probably not work correctly for defined end derivatives, an offset have to be defined
+      matrix(i,:) = allBernstein(this%degree,this%parameter_list(i+i_offset))
+
+    end do
+
+    return
+  end subroutine build_set_linear_equations_Bezier_curve
+
+
+  !####################################################################################################
+  !>@brief Set control points for Bezier curve. Curve version.
+  !!@author Johannes Rieke
+  !!@version 0.1
+  !!@date 03.10.2018
+  !####################################################################################################
+  subroutine set_control_points_Bezier(this, control_point_list)
+    implicit none
+    ! parameter
+    class(Bezier_curve)  , intent(inout) :: this                     !< Bezier class
+    real(rk)             , intent(in   ) :: control_point_list(:,:)  !< index i -> coordinate, index j -> point
+
+    ! locals
+    ! ----------------------------------------------------------------------------------------------
+
+    ! *** check dimensions
+    if (this%dimension /= size(control_point_list,1)) then
+      write(*,'("Error from setting control points: ",/,"dimension of initialized data and current data does not match! Abort with key!")')
+      write(*,'("initialized dimension:",i4)') this%dimension
+      write(*,'("point list  dimension:",i4)') size(control_point_list,1)
+      stop 'non-matching dimensions'
+    end if
+    if (this%num_cpoints /= size(control_point_list,2)) then
+      write(*,'("Error from setting control points: ",/,"number of initialized points and current point list does not match! Abort with key!")')
+      stop 'non-matching number of points'
+      write(*,'("initialized number of points:",i4)') this%num_cpoints
+      write(*,'("point list  number of points:",i4)') size(control_point_list,2)
+    end if
+
+    ! *** set data
+    allocate(this%c_points(this%dimension,this%num_cpoints))
+    this%c_points(1:this%dimension,1:this%num_cpoints) = control_point_list(1:this%dimension,1:this%num_cpoints)
+
+
+    return
+
+  end subroutine set_control_points_Bezier
+
+
+  !####################################################################################################
+  !>@brief Calculate a point on the Bezier curve at a given parameter u by deCasteljau algotithm. Based
+  !!       on algorithm A1.5 page 24 of "The NURBS book".
+  !!@author Johannes Rieke
+  !!@version 0.1
+  !!@date 04.10.2018
+  !####################################################################################################
+  pure function calc_point_on_curve_deCasteljau(this, para) result(point_on_curve)
+    implicit none
+    ! parameter
+    class(Bezier_curve)  , intent(in   ) :: this                            !< Bezier class
+    real(rk)             , intent(in   ) :: para                            !< parameter u on curve
+    real(rk)                             :: point_on_curve(this%dimension)  !< point on curve
+
+    ! locals
+    integer               :: i, k
+    real(rk), allocatable :: temp_c_points(:,:)
+
+    ! temporal copy the control points
+    allocate(temp_c_points,source=this%c_points)
+
+    do k = 1, this%num_cpoints-1
+      do i = 1, this%num_cpoints-k
+        temp_c_points(:,i) = (1.0_rk-para) * temp_c_points(:,i) + para * temp_c_points(:,i+1)
+      end do
+    end do
+
+    point_on_curve = temp_c_points(:,1)
+
+    deallocate(temp_c_points)
+
+    return
+
+  end function calc_point_on_curve_deCasteljau
+
+
+  !####################################################################################################
+  !>@brief Calculate a point on the Bezier curve at a given parameter u. Based
+  !!       on algorithm A1.4 page 22 of "The NURBS book".
+  !!@author Johannes Rieke
+  !!@version 0.1
+  !!@date 04.10.2018
+  !####################################################################################################
+  function calc_point_on_curve_Bernstein(this, para) result(point_on_curve)
+    use F_NURBS_core_basis_functions, only : allBernstein
+    implicit none
+    ! parameter
+    class(Bezier_curve)  , intent(in   ) :: this                            !< Bezier class
+    real(rk)             , intent(in   ) :: para                            !< parameter u on curve
+    real(rk)                             :: point_on_curve(this%dimension)  !< point on curve
+
+    ! locals
+    integer               :: k
+    real(rk)              :: BernsteinPolinomials(this%order)
+
+    ! calculate all Bernstein polynomials at parameter u
+    BernsteinPolinomials = allBernstein(this%degree,para)
+
+    ! calculate the curve point (equation 1.7, page 9, "The NURBS Book")
+    point_on_curve = 0.0_rk
+    do k = 1, this%order
+      point_on_curve = point_on_curve + BernsteinPolinomials(k) * this%c_points(:,k)
+    end do
+
+    return
+
+  end function calc_point_on_curve_Bernstein
+
+  !####################################################################################################
+  !>@brief Calculate the first derivative on the Bezier curve at a given parameter u. Based
+  !!       on algorithm A1.4 adapted for 1st derivative page 22 of "The NURBS book".
+  !!@author Johannes Rieke
+  !!@version 0.1
+  !!@date 04.10.2018
+  !####################################################################################################
+  function calc_1stderiv_on_curve_Bernstein(this, para) result(deriv_on_curve)
+    use F_NURBS_core_basis_functions, only : Bernstein
+    implicit none
+    ! parameter
+    class(Bezier_curve)  , intent(in   ) :: this                            !< Bezier class
+    real(rk)             , intent(in   ) :: para                            !< parameter u on curve
+    real(rk)                             :: deriv_on_curve(this%dimension)  !< point on curve
+
+    ! locals
+    integer               :: k
+    real(rk)              :: BernsteinPolinomials(this%degree)
+
+    ! calculate all Bernstein polynomials at parameter u
+    do k = 1, this%degree
+      BernsteinPolinomials(k) = Bernstein(k-1,this%degree-1,para)
+    end do
+
+    ! calculate the curve point (equation 1.9, page 22, "The NURBS Book")
+    deriv_on_curve = 0.0_rk
+    do k = 1, this%degree
+      deriv_on_curve = deriv_on_curve + &
+                       BernsteinPolinomials(k) * (this%c_points(:,k+1) - this%c_points(:,k))
+    end do
+    deriv_on_curve = this%degree * deriv_on_curve
+
+    return
+
+  end function calc_1stderiv_on_curve_Bernstein
+
+  !####################################################################################################
+
+end module F_NURBS_core

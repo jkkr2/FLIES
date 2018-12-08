@@ -1,0 +1,61 @@
+module mod_plot_base_functions
+  implicit none
+
+
+  contains
+
+  subroutine plot_base_functions(order,knot_vector,basis_functions)
+    use F_NURBS_precision, only: rk
+    use F_NURBS_core_basis_functions, only : bas_func_t
+    use pyplot_module
+
+    ! parameter
+    integer         , intent(in) :: order
+    real(rk)        , intent(in) :: knot_vector(:)
+    type(bas_func_t), intent(in) :: basis_functions
+
+    ! locals
+    integer                     :: i, j
+    integer                     :: num_knots
+    type(pyplot)                :: plt   !! pytplot handler
+    character(len=2)            :: t_order
+    character(len=200)          :: title
+    character(len=100)          :: t_knot_vector
+    character(len=200)          :: filename
+    character(len=20)           :: label
+    character(len=4), parameter :: line_style(18) = ['b-o ','g-o ','r-o ','k-o ','c-o ','m-o ', &
+                                                     'b:o ','g:o ','r:o ','k:o ','c:o ','m:o ', &
+                                                     'b.-o','g.-o','r.-o','k.-o','c.-o','m.-o']
+
+    !
+    ! ### number of knots
+    num_knots = size(knot_vector,dim=1)
+
+    !
+    ! ### create title
+    write(t_knot_vector,'(F6.3,*(";",F6.3))') knot_vector(1), knot_vector(2:num_knots)
+    title = 'Plot of basis functions for knot vector$=['//trim(t_knot_vector)//']$ \n with order'
+
+
+    !
+    ! ### use python plotter for visualization
+    do i = 1, order
+      write(t_order,'(i0.2)') i
+      filename = 'basis_func_order_'//t_order//'.png'
+      call plt%initialize(grid=.true.,xlabel='x dim',figsize=[15,10],&
+                         title=trim(title)//' '//t_order,legend=.true.,axis_equal=.true.)
+      do j = order-(i-1), num_knots-order
+        write(label,'("$N_{",i0,",",i0"}$")') j, i
+        call plt%add_plot(basis_functions%para_data,basis_functions%bas_func(:,j,i),label=trim(label),linestyle=trim(line_style(j)),markersize=0,linewidth=1) ! , xlim=[0.0_rk, 1.0_rk], ylim=[0.0_rk, 1.0_rk]
+      end do
+      !call plt%showfig(pyfile='plottest.py')
+      call plt%savefig(figfile=trim(filename),dpi='150')
+
+    end do
+
+
+
+  end subroutine plot_base_functions
+
+
+end module mod_plot_base_functions
