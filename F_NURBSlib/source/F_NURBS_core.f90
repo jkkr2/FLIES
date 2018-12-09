@@ -215,6 +215,7 @@ module F_NURBS_core
     procedure, pass(this) :: set_control_points         => set_control_points_Bezier             !< directly set the control points
     procedure, pass(this) :: calc_point_on_curve        => calc_point_on_curve_deCasteljau       !< calculates point on Bezier curve at parameter u
     !procedure, pass(this) :: calc_point_on_curve       => calc_point_on_curve_Bernstein         !< calculates point on Bezier curve at parameter u
+    procedure, pass(this) :: calc_point_on_curve_Bernstein                                       !< calculates point on Bezier curve at parameter u
     procedure, pass(this) :: calc_1stderiv              => calc_1stderiv_on_curve_Bernstein      !< calculates the first derivative on Bezier curve
     !>@todo procedure :: check_integrity ! implement as hidden utility procedure
   end type Bezier_curve
@@ -1059,10 +1060,11 @@ module F_NURBS_core
     if(this%fo_end_deriv) then
       ! consider the two extra points/rows
       rhs(                 1,1:i_dim) = curve_point_list(1:i_dim,1)
-      rhs(                 2,1:i_dim) = this%deriv_s(1:i_dim)
-      rhs(this%num_cpoints-1,1:i_dim) = this%deriv_e(1:i_dim)
+      rhs(                 2,1:i_dim) = this%deriv_s(1:i_dim)/real(this%degree,rk)
+      rhs(this%num_cpoints-1,1:i_dim) = this%deriv_e(1:i_dim)/real(this%degree,rk)
       rhs(this%num_cpoints  ,1:i_dim) = curve_point_list(1:i_dim,size(curve_point_list,dim=2))
-      do i = 3, this%num_cpoints-1
+      ! loop over the remaining rows, num_cpoints is already raised by two, i.e. reduce the upper limit by 2
+      do i = 3, this%num_cpoints-2
         rhs(i,1:i_dim) = curve_point_list(1:i_dim,i-1)
       end do
     else
@@ -1093,7 +1095,9 @@ module F_NURBS_core
   !!       page 22 Eq 1.9/1.10.<br>
   !!       For the case of first order end derivatives present at end nodes, the parameters have to be
   !!       shifted in regard to the index of the matrix, because 2 additional lines/rows are present.
-  !!       Line 2 and number_of_lines-1 are added for end derivatives.
+  !!       Line 2 and number_of_lines-1 are added for end derivatives.<br>
+  !!       row 2  : \f$-P_0+P_1=\frac{C'(0)}{n}\f$ <br>
+  !!       row n-1: \f$-P_{n-1}+P_n=\frac{C'(1)}{n}\f$
   !!
   !!@author Johannes Rieke
   !!@version 0.1
@@ -1128,9 +1132,9 @@ module F_NURBS_core
       k_end    = dim_matrix - 2
       i_offset = -1
       matrix(1           ,1           ) =  1.0_rk
-      matrix(2           ,1           ) = -1.0_rk
+      matrix(2           ,1           ) = -1.0_rk  !> \f$-P_0+P_1=\frac{C'(0)}{n}\f$
       matrix(2           ,2           ) =  1.0_rk
-      matrix(dim_matrix-1,dim_matrix-1) = -1.0_rk
+      matrix(dim_matrix-1,dim_matrix-1) = -1.0_rk  !> \f$-P_{n-1}+P_n=\frac{C'(1)}{n}\f$
       matrix(dim_matrix-1,dim_matrix  ) =  1.0_rk
       matrix(dim_matrix  ,dim_matrix  ) =  1.0_rk
     else

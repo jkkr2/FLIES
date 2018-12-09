@@ -65,6 +65,16 @@ module example_Bezier
     else
       call myCurve%calculate_control_points(curve_points)
     end if
+!!!
+!    if(myCurve%fo_end_deriv) then
+!    myCurve%c_points(1:3,1) = [ 0.000000000000000_rk, 0.000000000000000_rk,0.000000000000000_rk]
+!    myCurve%c_points(1:3,2) = [ 1.000000000000000_rk, 2.000000000000000_rk,0.000000000000000_rk]
+!    myCurve%c_points(1:3,3) = [-2.000000000000000_rk, 3.000000000000000_rk,0.000000000000000_rk]
+!    myCurve%c_points(1:3,4) = [ 8.000000000000000_rk, 3.000000000000000_rk,0.000000000000000_rk]
+!    myCurve%c_points(1:3,5) = [ 5.000000000000000_rk, 2.000000000000000_rk,0.000000000000000_rk]
+!    myCurve%c_points(1:3,6) = [ 6.000000000000000_rk, 0.000000000000000_rk,0.000000000000000_rk]
+!    end if
+!!!
 
     ! this is only an intermediate test, the interpolation function has to be implemented
     !call myCurve%set_control_points(curve_points)
