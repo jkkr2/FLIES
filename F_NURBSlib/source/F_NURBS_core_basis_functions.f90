@@ -109,29 +109,29 @@ module F_NURBS_core_basis_functions
   !!              j = order
   !! basis function = \f$N_{i,j}\f$
   !!
-  !!@author Johannes Rieke
+  !!@author  Johannes Rieke
   !!@version 0.2
-  !!@date 06.01.2018
+  !!@date    18.11.2020
   !####################################################################################################
-  subroutine BasisFunctionOne(degree, knot_vector, knot_index, para, order, BasFunc)
+  pure subroutine BasisFunctionOne(degree, knot_vector, knot_index, para, order, BasFunc)
     use F_NURBS_precision, only: rk, eps
     implicit none
 
     ! parameter
-    integer , intent(in)                 :: degree         !< degree = order -1
-    real(rk), intent(in)                 :: knot_vector(:) !< vector containing the knots
-    integer , intent(in)                 :: knot_index     !< index i for knot span
-    real(rk), intent(in)                 :: para           !< dimensionless parameter value [0...1]
-    integer , intent(in)                 :: order          !< order of B-spline basis function, which should be computed
-                                                           !  degree = order-1
-    real(rk), intent(out)                :: BasFunc        !< value of the basis function at para
+    integer , intent(in)   :: degree         !< degree = order -1
+    real(rk), intent(in)   :: knot_vector(:) !< vector containing the knots
+    integer , intent(in)   :: knot_index     !< index i for knot span
+    real(rk), intent(in)   :: para           !< dimensionless parameter value [0...1]
+    integer , intent(in)   :: order          !< order of B-spline basis function, which should be computed
+                                             !  degree = order-1
+    real(rk), intent(out)  :: BasFunc        !< value of the basis function at para
 
     ! locals
-    integer                              :: num_knots
-    integer                              :: j, k
-    real(rk)                             :: knv_left, knv_right
-    real(rk)                             :: BasFunc_prev, temp
-    real(rk), dimension(:), allocatable  :: BasFuncTemp
+    integer                :: num_knots
+    integer                :: j, k
+    real(rk)               :: knv_left, knv_right
+    real(rk)               :: BasFunc_prev, temp
+    real(rk), allocatable  :: BasFuncTemp(:)
     ! ----------------------------------------------------------------------------------------------
     BasFunc   = 0.0_rk
     num_knots = size(knot_vector,dim=1)
@@ -211,25 +211,25 @@ module F_NURBS_core_basis_functions
   !!       This version gives all basis functions for a fix span index i for order = 1 up to order: <br>
   !!       e.g.: \f$ N_{i=4,j=1...4} \f$ for span = 4 and order = 1...4
   !!
-  !!@author Johannes Rieke
+  !!@author  Johannes Rieke
   !!@version 0.2
-  !!@date 06.01.2018
+  !!@date    18.11.2020
   !!@remark BE CAREFUL A2.2 leaves order fixed. Here, in the inner loop N[r] has to be a copy of N[j].
   !####################################################################################################
-  subroutine BasisFunctionAllFI(degree, knot_vector, knot_index, para, BasFuncAll)
+  pure subroutine BasisFunctionAllFI(degree, knot_vector, knot_index, para, BasFuncAll)
     use F_NURBS_precision, only: rk
     implicit none
     ! parameter
-    integer , intent(in)                :: degree         !< degree = order -1
-    real(rk), intent(in)                :: knot_vector(:) !< vector containing the knots
-    integer , intent(in)                :: knot_index     !< the current knot index for para
-    real(rk), intent(in)                :: para           !< the current parameter value
-    real(rk), intent(out), dimension(:) :: BasFuncAll     !< array of basis function from 1st to max order
+    integer , intent(in)  :: degree         !< degree = order -1
+    real(rk), intent(in)  :: knot_vector(:) !< vector containing the knots
+    integer , intent(in)  :: knot_index     !< the current knot index for para
+    real(rk), intent(in)  :: para           !< the current parameter value
+    real(rk), intent(out) :: BasFuncAll(:)  !< array of basis function from 1st to max order
     ! locals
-    integer                             :: j, jj
-    real(rk)                            :: BasFunc_prev, temp
-    real(rk)                            :: knv_left(degree), knv_right(degree)
-    real(rk)                            :: BasFuncCp(size(BasFuncAll,dim=1))
+    integer               :: j, jj
+    real(rk)              :: BasFunc_prev, temp
+    real(rk)              :: knv_left(degree), knv_right(degree)
+    real(rk)              :: BasFuncCp(size(BasFuncAll,dim=1))
     ! ----------------------------------------------------------------------------------------------
     BasFuncAll    = 0.0_rk
     BasFuncAll(1) = 1.0_rk
@@ -266,24 +266,24 @@ module F_NURBS_core_basis_functions
   !!       B-spline: <br>
   !!       e.g.: \f$ N_{i=1...4,j=4} \f$ for span = 1...4 and order = 4
   !!
-  !!@author Johannes Rieke
+  !!@author  Johannes Rieke
   !!@version 0.1
-  !!@date 14.10.2017
+  !!@date    18.11.2020
   !!@remark BE CAREFUL A2.2 leaves order fixed.
   !####################################################################################################
-  subroutine BasisFunctionAllFO(degree, knot_vector, knot_index, para, BasFuncAll)
+  pure subroutine BasisFunctionAllFO(degree, knot_vector, knot_index, para, BasFuncAll)
     use F_NURBS_precision, only: rk
     implicit none
     ! parameter
-    integer , intent(in)                :: degree         !< degree = order -1
-    real(rk), intent(in)                :: knot_vector(:) !< vector containing the knots
-    integer , intent(in)                :: knot_index     !< the current knot index for para
-    real(rk), intent(in)                :: para           !< the current parameter value
-    real(rk), intent(out), dimension(:) :: BasFuncAll     !< array of basis function from 1st to max order
+    integer , intent(in)  :: degree         !< degree = order -1
+    real(rk), intent(in)  :: knot_vector(:) !< vector containing the knots
+    integer , intent(in)  :: knot_index     !< the current knot index for para
+    real(rk), intent(in)  :: para           !< the current parameter value
+    real(rk), intent(out) :: BasFuncAll(:)  !< array of basis function from 1st to max order
     ! locals
-    integer                             :: j, jj
-    real(rk)                            :: BasFunc_prev, temp
-    real(rk)                            :: knv_left(degree), knv_right(degree)
+    integer               :: j, jj
+    real(rk)              :: BasFunc_prev, temp
+    real(rk)              :: knv_left(degree), knv_right(degree)
     ! ----------------------------------------------------------------------------------------------
     BasFuncAll    = 0.0_rk
     BasFuncAll(1) = 1.0_rk

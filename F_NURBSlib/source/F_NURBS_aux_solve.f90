@@ -195,9 +195,9 @@ module F_NURBS_aux_solve
   !>@brief Gauss solver for a system of linear equations Ax=b. From 'Guide to Fortran 2008', Walter Brainerd,
   !!       chapter 4, page 152/153. Modified for multi-column RHS.
   !!
-  !!@author Johannes Rieke
+  !!@author  Johannes Rieke
   !!@version 0.1
-  !!@date 28.12.2017
+  !!@date    18.11.2020
   !####################################################################################################
   subroutine solve_linear_equation_gauss2(a,b1,b2,err)
 
@@ -205,18 +205,18 @@ module F_NURBS_aux_solve
 
     implicit none
 
-    real(rk), dimension(:,:), intent(in   )            ::  A     !< symmetrical, quadratic matrix of coefficients n x n
-    real(rk), dimension(:  ), intent(inout), optional  ::  b1    !< single rhs at input, result at output
-    real(rk), dimension(:,:), intent(inout), optional  ::  b2    !< rhs with multiple columns
-    integer                 , intent(  out), optional  ::  err   !< error code
+    real(rk), intent(in   )            ::  A (:,:)   !< symmetrical, quadratic matrix of coefficients n x n
+    real(rk), intent(inout), optional  ::  b1(:  )   !< single rhs at input, result at output
+    real(rk), intent(inout), optional  ::  b2(:,:)   !< rhs with multiple columns
+    integer , intent(  out), optional  ::  err       !< error code
     ! erster indice = Reihen, zweiter indice = Spalten
 
-    integer                                    ::  j, k, l, n
-    integer                                    ::  max_loc
-    real(rk), dimension(:  ), allocatable      ::  temp_row
-    real(rk), dimension(:,:), allocatable      ::  b
-    real(rk), dimension(:,:), allocatable      ::  M
-    integer                                    ::  error_l
+    integer                            ::  j, k, l, n
+    integer                            ::  max_loc
+    real(rk), allocatable              ::  temp_row(:  )
+    real(rk), allocatable              ::  b(:,:)
+    real(rk), allocatable              ::  M(:,:)
+    integer                            ::  error_l
 
     !----------------------------------------------------------------------------------
 
@@ -231,9 +231,7 @@ module F_NURBS_aux_solve
     else if(present(b2))then
       n = size(b2,dim=1)
       l = size(b2,dim=2)
-      !allocate(b(n,l))
       allocate(b, source = b2)
-      b = b2
     end if
 
 

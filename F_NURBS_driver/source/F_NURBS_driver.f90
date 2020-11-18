@@ -30,7 +30,7 @@ program BSpline
   ! --- output flags
   !logical, parameter                       :: threeD = .true.
   logical, parameter                       :: threeD = .false.
-  integer, parameter                       :: example_curve   = 8
+  integer, parameter                       :: example_curve   = 9
   integer, parameter                       :: example_surface = 1
   integer, parameter                       :: plot_basis      = 0
 
@@ -61,7 +61,8 @@ program BSpline
   ! ################################################################################################
 
   call get_example_data(example_curve,curve_points,degree,plt_filename)
-  call gen_BSpline_curve(curve_points, size(curve_points,dim=2)-1, plot_basis, threeD, plt_filename)
+!  call gen_BSpline_curve(curve_points, size(curve_points,dim=2)-1, plot_basis, threeD, plt_filename)
+  call gen_BSpline_curve(curve_points, degree, plot_basis, threeD, plt_filename)
 !  call gen_BSpline_curve(curve_points, degree, plot_basis, threeD, plt_filename)
   call gen_BSpline_curve_deriv(curve_points, degree, threeD, plt_filename)
 !  call gen_BSpline_curve_deriv(curve_points, size(curve_points,dim=2)-1, threeD, plt_filename)

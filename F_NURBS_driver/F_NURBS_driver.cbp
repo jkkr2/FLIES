@@ -27,6 +27,7 @@
 					<Add option="-Wconversion" />
 					<Add option="-W" />
 					<Add option="-Wextra" />
+					<Add option="-fcheck=bounds" />
 					<Add option="-fcheck=all" />
 					<Add option="-g" />
 					<Add option="-D__debug" />
@@ -114,6 +115,7 @@
 				<doxyfile_dot />
 				<general />
 			</DoxyBlocks>
+			<fortran_project />
 		</Extensions>
 	</Project>
 </CodeBlocks_project_file>

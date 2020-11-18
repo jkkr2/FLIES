@@ -923,21 +923,20 @@ module F_NURBS_core
 
   !####################################################################################################
   !>@brief Initializes the b-spline class with basic data. Curve version.
-  !!@author Johannes Rieke
+  !!@author  Johannes Rieke
   !!@version 0.2
-  !!@date 16.10.2018
+  !!@date    18.11.2020
   !####################################################################################################
   subroutine initialize_Bezier_curve(this, rational, fo_end_deriv, curve_point_list)
-    use F_NURBS_aux_check   , only : check_cvr_point_list
+    use F_NURBS_aux_check, only : check_cvr_point_list
     implicit none
     ! parameter
-    class(Bezier_class)  , intent(  out)           :: this                   !< Bezier class
-    logical              , intent(in   )           :: rational               !< rational or non-rational Bezier
-    logical              , intent(in   ), optional :: fo_end_deriv           !< true if first order end derivatives are defined later
-    real(rk)             , intent(in   )           :: curve_point_list(:,:)  !< index i -> coordinate, index j -> point
+    class(Bezier_class), intent(  out)           :: this                   !< Bezier class
+    logical            , intent(in   )           :: rational               !< rational or non-rational Bezier
+    logical            , intent(in   ), optional :: fo_end_deriv           !< true if first order end derivatives are defined later
+    real(rk)           , intent(in   )           :: curve_point_list(:,:)  !< index i -> coordinate, index j -> point
 
     ! locals
-    integer :: degree
     integer :: add_c_points
     integer :: error_code
     ! ----------------------------------------------------------------------------------------------
