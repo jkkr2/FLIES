@@ -19,6 +19,7 @@ module example_BSpline
     use F_NURBS_precision, only : rk
     use F_NURBS_core
     use F_NURBS_core_basis_functions, only : bas_func_t, calc_all_basis_functions
+    use F_NURBS_core_fitting, only : b_spline_interpolation
     use pyplot_module
     use mod_plot_base_functions
 
@@ -29,7 +30,7 @@ module example_BSpline
     logical              , intent(in) :: threeD            !< 3D or 2D plot
     character(len=100)   , intent(in) :: plt_filename
 
-    type(b_spline_curve)              :: my_bspline, my_bspline2
+    type(b_spline_interpolation)      :: my_bspline, my_bspline2
     type(bas_func_t)                  :: basis_functions   !< basis functions from 1st to nth order
     integer                           :: i
     integer, parameter                :: nres = 201        !< resolution of discrete result points
@@ -51,23 +52,14 @@ module example_BSpline
 
     !
     !> Initialize: parameterization and base parameters
-    call my_bspline%initialize(degree,rational=.false.,curve_point_list=curve_points)
-
-    !
-    !> create knots from parameters and degree/order
-    call my_bspline%create_knots(curve_point_list=curve_points, method = 2)
-    !write(*,'(*(ES16.8))') my_bspline%knot_vector
-
-    !
-    !> Calculate control points
-    call my_bspline%calculate_control_points(curve_points)
+    call my_bspline%interpolate(curve_points, degree)
 
     !
     !> Calculate point on curve
     allocate(res_pts(3,nres))
     do i = 1, nres
       para = real(i-1,rk)/real(nres-1,rk)
-      res_pts(1:3,i) = my_bspline%create_curve_points(para)
+      res_pts(1:3,i) = my_bspline%evaluate(para)
     end do
 
 
@@ -77,9 +69,7 @@ module example_BSpline
 
     write(*,'("- Running B-Spline global interpolation on example ",a," with chord length parameterization...",/)') plt_filename(1:len_trim(plt_filename)-4)
 
-    call my_bspline2%initialize(degree,rational=.false.,curve_point_list=curve_points)
-    call my_bspline2%create_knots(curve_point_list=curve_points, method = 1)
-    call my_bspline2%calculate_control_points(curve_points)
+    call my_bspline2%interpolate(curve_points, degree, method = 'chord_length')
 
   !  ! make rational
   !  my_bspline2%rational=.true.
@@ -92,7 +82,7 @@ module example_BSpline
     allocate(res_pts2(3,nres))
     do i = 1, nres
       para = real(i-1,rk)/real(nres-1,rk)
-      res_pts2(1:3,i) = my_bspline2%create_curve_points(para)
+      res_pts2(1:3,i) = my_bspline2%evaluate(para)
     end do
 
     !
@@ -160,6 +150,7 @@ module example_BSpline
   subroutine gen_BSpline_curve_deriv(curve_points, degree, threeD, plt_filename)
     use F_NURBS_precision, only : rk
     use F_NURBS_core
+    use F_NURBS_core_fitting, only : b_spline_interpolation
     use pyplot_module
 
     implicit none
@@ -168,9 +159,9 @@ module example_BSpline
     logical              , intent(in) :: threeD            !< 3D or 2D plot
     character(len=100)   , intent(in) :: plt_filename
 
-    type(b_spline_curve)              :: my_bspline
+    type(b_spline_interpolation)      :: my_bspline
     integer                           :: i
-    integer, parameter                :: nres = 201        !< resolution of discrete result points
+    integer, parameter                :: nres = 1025 !201        !< resolution of discrete result points
     real(rk), allocatable             :: res_pts(:,:)
     real(rk)                          :: para
     real(rk)                          :: deriv_s(3)
@@ -199,13 +190,11 @@ module example_BSpline
 
     !
     !> example with end derivatives
-    call my_bspline%initialize(degree,rational=.false.,fo_end_deriv=.true.,curve_point_list=curve_points)
-    call my_bspline%create_knots(curve_point_list=curve_points, method = 2, deriv_s=deriv_s, deriv_e=deriv_e)
-    call my_bspline%calculate_control_points(curve_points)
+    call my_bspline%interpolate(curve_points, degree, deriv_s=deriv_s, deriv_e=deriv_e, method = 'centripetal')
     allocate(res_pts(3,nres))
     do i = 1, nres
       para = real(i-1,rk)/real(nres-1,rk)
-      res_pts(1:3,i) = my_bspline%create_curve_points(para)
+      res_pts(1:3,i) = my_bspline%evaluate(para)
     end do
 
     !write(*,'(*(ES16.8))') my_bspline%knot_vector

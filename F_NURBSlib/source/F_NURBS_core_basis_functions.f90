@@ -257,7 +257,7 @@ module F_NURBS_core_basis_functions
 
   !####################################################################################################
   !>@brief Calculates the non-vanishing basis functions \f$ N_{i,j}(para) \f$ for a given
-  !!       knot span index i and a given parameter para at given, fixed degree j according to Piegl @cite Piegl1997
+  !!       knot span index i and a given parameter para at given, fixed degree j (i.e. order) according to Piegl @cite Piegl1997
   !!       algorithm A2.2 on p. 70. <br>
   !! basis functions = \f$ N_{i,j}(para) \f$ <br>
   !!              i = knot span index <br>

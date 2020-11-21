@@ -77,6 +77,9 @@
 		<Unit filename="../F_NURBSlib/source/F_NURBS_core_basis_functions.f90">
 			<Option weight="2" />
 		</Unit>
+		<Unit filename="../F_NURBSlib/source/F_NURBS_core_fitting.f90">
+			<Option weight="1" />
+		</Unit>
 		<Unit filename="../F_NURBSlib/source/F_NURBS_parameterize.f90">
 			<Option weight="1" />
 		</Unit>
@@ -102,10 +105,6 @@
 			<Option weight="3" />
 		</Unit>
 		<Extensions>
-			<envvars />
-			<code_completion />
-			<debugger />
-			<lib_finder disable_auto="1" />
 			<DoxyBlocks>
 				<comment_style block="0" line="0" />
 				<doxyfile_project />
@@ -115,7 +114,7 @@
 				<doxyfile_dot />
 				<general />
 			</DoxyBlocks>
-			<fortran_project />
+			<lib_finder disable_auto="1" />
 		</Extensions>
 	</Project>
 </CodeBlocks_project_file>

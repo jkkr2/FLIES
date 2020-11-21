@@ -20,20 +20,20 @@ module F_NURBS_parameterize
   !>@brief Derive parameters from point list by chord length or centripetal method defined by optional
   !!       argument method. As default the centripetal method is defined.
   !>@author Johannes Rieke
-  !!@version 0.1
-  !!@date 03.08.2017
+  !!@version 0.2
+  !!@date 21.11.2020
   !####################################################################################################
   subroutine parameterize_curve_points(curve_point_list, parameter_list, method)
     implicit none
     ! parameter
     real(rk), dimension(:,:)             , intent(in   ) :: curve_point_list !< index i -> coordinate, index j -> point
     real(rk), dimension(:  ), allocatable, intent(  out) :: parameter_list   !< parameterized parameter
-    integer                 , optional   , intent(in   ) :: method           !< method for parameterization
-                                                                             !! 1==chord length,
-                                                                             !! 2==centripetal
+    character(len=*)        , optional   , intent(in   ) :: method           !< method for parameterization
+                                                                             !! 'chord_length',
+                                                                             !! 'centripetal'
     ! local
-    integer, parameter :: method_default = 2 ! centripetal
-    integer            :: method_actual
+    character(len=*), parameter   :: method_default = 'centripetal'
+    character(len=:), allocatable :: method_actual
 
     !>@todo check, if data contains valid points
 
@@ -43,11 +43,11 @@ module F_NURBS_parameterize
       method_actual = method_default
     end if
 
-    if (method_actual == 1) then
+    if (method_actual == 'chord_length') then
       ! chord length method
       call parameterize_curve_points_chord_length(curve_point_list, parameter_list)
-    else if (method_actual /= 1) then
-      ! centripetal method for method .ne. 1
+    else
+      ! centripetal method for all other input
       call parameterize_curve_points_centripetal(curve_point_list, parameter_list)
     end if
 

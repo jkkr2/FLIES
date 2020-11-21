@@ -61,7 +61,7 @@ module example_Bezier
 
     !> Perform global interpolation and calculate the control points
     if(calc_deriv) then
-      call myCurve%calculate_control_points(curve_points, method = 2, deriv_s=deriv_s, deriv_e=deriv_e)
+      call myCurve%calculate_control_points(curve_points, method = 'centripetal', deriv_s=deriv_s, deriv_e=deriv_e)
     else
       call myCurve%calculate_control_points(curve_points)
     end if

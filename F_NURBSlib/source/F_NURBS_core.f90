@@ -137,14 +137,10 @@ module F_NURBS_core
 
     contains
     procedure, pass(this), public  :: create_knots          => create_knots_from_curve_points
-    procedure, pass(this), public  :: calculate_control_points    !< calculate the control points
-    procedure, pass(this), public  :: create_curve_points         !< creates one point on the B-spline at parameter u_i
-    procedure, pass(this), private :: find_knot_span_index        !< find the corresponding knot span to a give parameter value
-    procedure, pass(this), private :: build_set_linear_equations  !< set up the system of linear equation to calculate the control points
-!    procedure, pass(this), private :: BasisFunctionAllFI          !< calculate non-vanishing basis functions at fixed index, variable order
-!    procedure, pass(this), private :: BasisFunctionAllFO          !< calculate non-vanishing basis functions at fixed order, variable index
-!    procedure, pass(this), private :: BasisFunctionOne            !< calculate one basis functions at fixed index and fixed order
-!    procedure, pass(this), private :: calc_all_basis_functions    !< calculate all basis functions for functionality tests
+    procedure, pass(this), public  :: calculate_control_points                               !< calculate the control points
+    procedure, pass(this), public  :: evaluate              => evaluate_at_parameter         !< evaluates B-spline at parameter u_i and gives point coordinates back
+    procedure, pass(this), private :: find_knot_span_index                                   !< find the corresponding knot span to a give parameter value
+    procedure, pass(this), private :: build_set_linear_equations                             !< set up the system of linear equation to calculate the control points
     !>@todo procedure :: check_integrity ! implement as hidden utility procedure
   end type b_spline_curve
 
@@ -282,15 +278,17 @@ module F_NURBS_core
     this%rational = rational
 
     select type (this)
-    type is (b_spline_curve)
+    !type is (b_spline_curve)
+    class is (b_spline_curve)
 
         !> check on demand of end first order end derivatives
+        this%fo_end_deriv = .false.
+        add_c_points = 0
         if (present(fo_end_deriv)) then
-          this%fo_end_deriv = .true.
-          add_c_points = 2
-        else
-          this%fo_end_deriv = .false.
-          add_c_points = 0
+          if (fo_end_deriv) then
+            this%fo_end_deriv = .true.
+            add_c_points = 2
+          end if
         end if
 
         !> check curve_point_list on consistency
@@ -405,16 +403,16 @@ module F_NURBS_core
   !!       \f$C(u)=\frac{\sum\limits_{i=1}^{n}{N_{i,p}(u) w_i \boldsymbol{P_i}}}{\sum\limits_{i=1}^{n}{N_{i,p}(u) w_i}}  \quad \text{ in the range of } 0\le u \le 1\f$
   !!
   !>@author Johannes Rieke
-  !!@version 0.3
-  !!@date 14.10.2017
+  !!@version 0.4
+  !!@date 21.11.2020
   !####################################################################################################
-  function create_curve_points(this, para)
+  function evaluate_at_parameter(this, para)
     use F_NURBS_core_basis_functions, only : BasisFunctionAllFO
     implicit none
     ! parameter
     class(b_spline_curve)              , intent(inout) :: this                                !< b-spline class
     real(rk)                           , intent(in   ) :: para                                !< a parameter value between 0...1
-    real(rk)                                           :: create_curve_points(this%dimension) !< a point on curve in 2D or 3D
+    real(rk)                                           :: evaluate_at_parameter(this%dimension) !< a point on curve in 2D or 3D
     ! locals
     integer  :: i
     integer  :: knot_index
@@ -424,7 +422,7 @@ module F_NURBS_core
 
     !> check para limits
     if(para < 0.0_rk .or. para > 1.0_rk) then
-        write(*,'("create_curve_points: parameter value is outside the limit 0...1: para = ",ES16.8)') para
+        write(*,'("evaluate_at_parameter: parameter value is outside the limit 0...1: para = ",ES16.8)') para
         read(*,*)
         return
     end if
@@ -446,18 +444,18 @@ module F_NURBS_core
         tmp_curve_point = tmp_curve_point + BasFuncAll(i) * &
                           [c_points(1:dimen,knot_index-order+i) * c_points(dimen+1,knot_index-order+i), c_points(dimen+1,knot_index-order+i)]
       end do
-      create_curve_points(1:dimen) = tmp_curve_point(1:dimen)/tmp_curve_point(dimen+1)
+      evaluate_at_parameter(1:dimen) = tmp_curve_point(1:dimen)/tmp_curve_point(dimen+1)
     else
       ! in case of a non-rational b-spline
-      create_curve_points = 0.0_rk
+      evaluate_at_parameter = 0.0_rk
       do i = 1, order
-        create_curve_points = create_curve_points + BasFuncAll(i) * c_points(1:dimen,knot_index-order+i)
+        evaluate_at_parameter = evaluate_at_parameter + BasFuncAll(i) * c_points(1:dimen,knot_index-order+i)
       end do
     end if
     end associate
 
     return
-  end function create_curve_points
+  end function evaluate_at_parameter
 
 
   !####################################################################################################
@@ -536,8 +534,8 @@ module F_NURBS_core
     ! parameter
     class(b_spline_curve), intent(inout)           :: this                   !< b-spline class
     real(rk)             , intent(in   )           :: curve_point_list(:,:)  !< index i -> coordinate, index j -> point
-    integer              , intent(in   ), optional :: method                 !< method for parameterization of curve point list
-                                                                             !! 1 = chord length, 2 = centripetal
+    character(len=*)     , intent(in   ), optional :: method                 !< method for parameterization of curve point list
+                                                                             !! 'chord_length' or 'centripetal'
     real(rk)             , intent(in   ), optional :: deriv_s(:)             !< 2D or 3D vector of start point derivative
     real(rk)             , intent(in   ), optional :: deriv_e(:)             !< 2D or 3D vector of end   point derivative
 
@@ -819,8 +817,8 @@ module F_NURBS_core
     real(rk)               , intent(in   )           :: grid_point_list(:,:,:)  !< index i -> coordinate,
                                                                                 !! index k -> point circumferential 1...m,
                                                                                 !! index l -> point longitudinal    1...n
-    integer                , intent(in   ), optional :: method                  !< method for parameterization of curve point list
-                                                                                !! 1 = chord length, 2 = centripetal
+    character(len=*)       , intent(in   ), optional :: method                  !< method for parameterization of curve point list
+                                                                                !! 'chord_length', 'centripetal'
     ! locals
     integer                   :: i, j
     integer                   :: m, n
@@ -999,8 +997,8 @@ module F_NURBS_core
     ! parameter
     class(Bezier_curve), intent(inout)           :: this                   !< b-spline class
     real(rk)           , intent(in   )           :: curve_point_list(:,:)  !< index i -> coordinate, index j -> point
-    integer            , intent(in   ), optional :: method                 !< method for parameterization of curve point list
-                                                                           !! 1 = chord length, 2 = centripetal
+    character(len=*)   , intent(in   ), optional :: method                 !< method for parameterization of curve point list
+                                                                           !! 'chord_length', 'centripetal'
     real(rk)           , intent(in   ), optional :: deriv_s(:)             !< 2D or 3D vector of start point derivative
     real(rk)           , intent(in   ), optional :: deriv_e(:)             !< 2D or 3D vector of end   point derivative
 
