@@ -26,6 +26,8 @@ bin/
 # ignore documenation
 *.html
 */doxygen/*
+*/html/*
+*.log
 !doxyfile
 
 # IDE (Code::Blocks)
