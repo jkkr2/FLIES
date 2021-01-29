@@ -2,7 +2,7 @@
 
 F_NURBS A lightweight, pure Fortran, object based, open source NURBS library without any further dependencies.
 
-It is written in standard (compliant) Fortran 2008 with easy use and extensibility as design target.
+It is written in modern Fortran (Fortran 2003/2008) with easy use and extensibility as design target.
 
 The NURBS theory is based on following literature:
 
