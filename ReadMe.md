@@ -13,30 +13,28 @@ The NURBS theory is based on following literature:
 
 For visualisation Jacob Williams' pyplot-fortran is used.
 
-## Usage
+## Getting started
 
-## Example of a b-spline interpolation
+### Get the code
 
-Visualization of an interpolating b-spline according to data set one from Haron ([Haron2012]):
+### Reqirements
 
-<img src="./doc/pics/Haron2012_data_set_01.png" alt="Data set one of Haron" width="600" />
+### Supported Compilers
+GCC Fortran 10 is tested and used mainly. Older versions (8 or 9) might work, too.
 
-<img src="./doc/pics/basis_func_order_01.png" alt="Data set one of Haron: non-vanishing basis function of order 1" width="600" />
+### Build with Code::Blocks
+A [Code::Blocks](https://cbfortran.sourceforge.io/) project file for building the basis library and the driver example is provided in the repository.
 
-<img src="./doc/pics/basis_func_order_02.png" alt="Data set one of Haron: non-vanishing basis function of order 2" width="600" />
-
-<img src="./doc/pics/basis_func_order_03.png" alt="Data set one of Haron: non-vanishing basis function of order 3" width="600" />
-
-<img src="./doc/pics/basis_func_order_04.png" alt="Data set one of Haron: non-vanishing basis function of order 4" width="600" />
-
-# Examples
+### Build with make
 todo
 
-# Compiling
-todo
+## Examples
 
-# Documentation
+- [Example of a b-spline interpolation](EX_HARON.md)
+
+
+## Documentation
 The source code is documented with Doxygen. The documentation can be build from doxyfile.
 
-# License
+## License
 The F_NURBS source code and related files and documentation are distributed under a permissive free software license (BSD-style). For details look into LICENSE.
