@@ -17,10 +17,21 @@ For visualisation Jacob Williams' [pyplot-fortran](https://github.com/jacobwilli
 
 ### Get the code
 
+```sh
+git clone https://github.com/jkkr2/F_NURBS
+cd F_NURBS
+```
+
 ### Reqirements
 
+To build the F_NURBS library you need
+
+* a Fortran 2008 or newer compliant compiler
+
+It is recommended to work with an IDE like [Code::Blocks](https://cbfortran.sourceforge.io/).
+
 ### Supported Compilers
-GCC Fortran 10 is tested and used mainly. Older versions (8 or 9) might work, too.
+GCC Fortran 10 is tested and used mainly. Older versions (of GCC Fortran 8 or 9) might work, too. Recent Intel Fortran compiler (e.g. OneAPI) are not tested but it is expected they work, too.
 
 ### Build with Code::Blocks
 A [Code::Blocks](https://cbfortran.sourceforge.io/) project file for building the basis library and the driver example is provided in the repository.
@@ -34,7 +45,7 @@ todo
 
 
 ## Documentation
-The source code is documented with Doxygen. The documentation can be build from doxyfile.
+The source code is documented with Doxygen. The documentation can be build with Doxygen with [doxyfile](./doc/doxyfile).
 
 ## License
 The F_NURBS source code and related files and documentation are distributed under a permissive free software license (BSD-style). For details look into LICENSE.

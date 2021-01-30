@@ -2,19 +2,34 @@
 <CodeBlocks_layout_file>
 	<FileVersion major="1" minor="0" />
 	<ActiveTarget name="Release" />
-	<File name="source/F_NURBS_example_data.f90" open="1" top="0" tabpos="5" split="0" active="1" splitpos="0" zoom_1="0" zoom_2="0">
+	<File name="../F_NURBSlib/source/F_NURBS_aux_math.f90" open="0" top="0" tabpos="0" split="0" active="1" splitpos="0" zoom_1="0" zoom_2="0">
 		<Cursor>
-			<Cursor1 position="77" topLine="85" />
+			<Cursor1 position="359" topLine="0" />
 		</Cursor>
 	</File>
-	<File name="../pyplot-fortran/src/pyplot_module.f90" open="0" top="0" tabpos="0" split="0" active="1" splitpos="0" zoom_1="0" zoom_2="0">
+	<File name="source/F_NURBS_example_Bezier.f90" open="1" top="0" tabpos="3" split="0" active="1" splitpos="0" zoom_1="0" zoom_2="0">
 		<Cursor>
-			<Cursor1 position="36025" topLine="733" />
+			<Cursor1 position="2722" topLine="24" />
 		</Cursor>
 	</File>
-	<File name="../F_NURBSlib/source/F_NURBS_core.f90" open="1" top="0" tabpos="3" split="0" active="1" splitpos="0" zoom_1="0" zoom_2="0">
+	<File name="source/F_NURBS_example_BSpline.f90" open="1" top="1" tabpos="2" split="0" active="1" splitpos="0" zoom_1="0" zoom_2="0">
 		<Cursor>
-			<Cursor1 position="15638" topLine="261" />
+			<Cursor1 position="2657" topLine="15" />
+		</Cursor>
+	</File>
+	<File name="../F_NURBSlib/source/F_NURBS_parameterize.f90" open="1" top="0" tabpos="5" split="0" active="1" splitpos="0" zoom_1="0" zoom_2="0">
+		<Cursor>
+			<Cursor1 position="1123" topLine="15" />
+		</Cursor>
+	</File>
+	<File name="source/F_NURBS_example_data.f90" open="0" top="0" tabpos="5" split="0" active="1" splitpos="0" zoom_1="0" zoom_2="0">
+		<Cursor>
+			<Cursor1 position="77" topLine="16" />
+		</Cursor>
+	</File>
+	<File name="../F_NURBSlib/source/F_NURBS_core_basis_functions.f90" open="1" top="0" tabpos="4" split="0" active="1" splitpos="0" zoom_1="0" zoom_2="0">
+		<Cursor>
+			<Cursor1 position="601" topLine="8" />
 		</Cursor>
 	</File>
 	<File name="../F_NURBSlib/source/F_NURBS_aux_solve.f90" open="0" top="0" tabpos="8" split="0" active="1" splitpos="0" zoom_1="0" zoom_2="0">
@@ -24,42 +39,27 @@
 	</File>
 	<File name="source/F_NURBS_driver.f90" open="1" top="0" tabpos="1" split="0" active="1" splitpos="0" zoom_1="0" zoom_2="0">
 		<Cursor>
-			<Cursor1 position="1252" topLine="44" />
+			<Cursor1 position="2457" topLine="27" />
 		</Cursor>
 	</File>
-	<File name="source/F_NURBS_example_Bezier.f90" open="1" top="0" tabpos="4" split="0" active="1" splitpos="0" zoom_1="0" zoom_2="0">
+	<File name="../F_NURBSlib/source/F_NURBS_core_fitting.f90" open="1" top="0" tabpos="6" split="0" active="1" splitpos="0" zoom_1="0" zoom_2="0">
 		<Cursor>
-			<Cursor1 position="2722" topLine="24" />
+			<Cursor1 position="2716" topLine="31" />
 		</Cursor>
 	</File>
-	<File name="../F_NURBSlib/source/F_NURBS_parameterize.f90" open="1" top="0" tabpos="7" split="0" active="1" splitpos="0" zoom_1="0" zoom_2="0">
+	<File name="../F_NURBSlib/source/F_NURBS_core.f90" open="1" top="0" tabpos="7" split="0" active="1" splitpos="0" zoom_1="0" zoom_2="0">
 		<Cursor>
-			<Cursor1 position="1123" topLine="15" />
+			<Cursor1 position="21456" topLine="389" />
 		</Cursor>
 	</File>
-	<File name="../F_NURBSlib/source/F_NURBS_core_basis_functions.f90" open="1" top="0" tabpos="6" split="0" active="1" splitpos="0" zoom_1="0" zoom_2="0">
+	<File name="../pyplot-fortran/src/pyplot_module.f90" open="0" top="0" tabpos="0" split="0" active="1" splitpos="0" zoom_1="0" zoom_2="0">
 		<Cursor>
-			<Cursor1 position="601" topLine="8" />
+			<Cursor1 position="36025" topLine="733" />
 		</Cursor>
 	</File>
 	<File name="../F_NURBSlib/source/F_NURBS_aux_check.f90" open="0" top="0" tabpos="0" split="0" active="1" splitpos="0" zoom_1="0" zoom_2="0">
 		<Cursor>
 			<Cursor1 position="438" topLine="86" />
-		</Cursor>
-	</File>
-	<File name="../F_NURBSlib/source/F_NURBS_core_fitting.f90" open="1" top="0" tabpos="8" split="0" active="1" splitpos="0" zoom_1="0" zoom_2="0">
-		<Cursor>
-			<Cursor1 position="2716" topLine="31" />
-		</Cursor>
-	</File>
-	<File name="../F_NURBSlib/source/F_NURBS_aux_math.f90" open="0" top="0" tabpos="0" split="0" active="1" splitpos="0" zoom_1="0" zoom_2="0">
-		<Cursor>
-			<Cursor1 position="359" topLine="0" />
-		</Cursor>
-	</File>
-	<File name="source/F_NURBS_example_BSpline.f90" open="1" top="1" tabpos="2" split="0" active="1" splitpos="0" zoom_1="0" zoom_2="0">
-		<Cursor>
-			<Cursor1 position="4666" topLine="105" />
 		</Cursor>
 	</File>
 </CodeBlocks_layout_file>
