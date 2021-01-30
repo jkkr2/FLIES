@@ -11,7 +11,7 @@ The NURBS theory is based on following literature:
 * 'DT_NURBS' US Naval Surface Warfare Center.
 * 'Parameterization Method on B-Spline Curve' H. Haron et. al. 2012 [Haron2012].
 
-For visualisation Jacob Williams' pyplot-fortran is used.
+For visualisation Jacob Williams' [pyplot-fortran](https://github.com/jacobwilliams/pyplot-fortran) is used.
 
 ## Getting started
 
