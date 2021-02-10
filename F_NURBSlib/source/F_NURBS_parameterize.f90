@@ -13,8 +13,39 @@ module F_NURBS_parameterize
   private
 
   public :: parameterize_curve_points
+  public :: approx_crv_length
 
   contains
+
+
+  !####################################################################################################
+  !>@brief Calculates the approximate curve arc lenght by the chord length method according to Piegl page 364/365,
+  !!       equation (9.4) @cite Piegl1997. The chord length method is using the Euclidian distance.
+  !>@author  Johannes Rieke
+  !!@version 0.1
+  !!@date    21.11.2020
+  !####################################################################################################
+  function approx_crv_length(curve_point_list)
+    implicit none
+    ! parameter
+    real(rk), intent(in) :: curve_point_list(:,:) !< index i -> coordinate, index j -> point
+    real(rk)             :: approx_crv_length
+    ! locals
+    integer                             :: i, i_dim
+    real(rk), allocatable, dimension(:) :: crv_seg_length
+
+    i_dim = size(curve_point_list,dim=2)
+    allocate(crv_seg_length(i_dim-1))
+    !$omp parallel do private(i)
+    do i = 1, i_dim-1
+      crv_seg_length(i) = norm2(curve_point_list(:,i+1)-curve_point_list(:,i))
+    end do
+    !$omp end parallel do
+    approx_crv_length = sum(crv_seg_length)
+
+    return
+
+  end function approx_crv_length
 
   !####################################################################################################
   !>@brief Derive parameters from point list by chord length or centripetal method defined by optional

@@ -52,7 +52,8 @@ module example_BSpline
 
     !
     !> Initialize: parameterization and base parameters
-    call my_bspline%interpolate(curve_points, degree)
+    !call my_bspline%interpolate(curve_points, degree)
+    call my_bspline%cubic_interpolate(curve_points) !@todo remove this it's just for testing
 
     !
     !> Calculate point on curve

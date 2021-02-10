@@ -137,7 +137,9 @@ module F_NURBS_core
 
     contains
     procedure, pass(this), public  :: create_knots          => create_knots_from_curve_points
+    procedure, pass(this), public  :: create_knots_cubic    => create_knots_from_curve_points_cubic
     procedure, pass(this), public  :: calculate_control_points                               !< calculate the control points
+    procedure, pass(this), public  :: calculate_control_points_cubic                         !< calculate the control points for cubic curves
     procedure, pass(this), public  :: evaluate              => evaluate_at_parameter         !< evaluates B-spline at parameter u_i and gives point coordinates back
     procedure, pass(this), private :: find_knot_span_index                                   !< find the corresponding knot span to a give parameter value
     procedure, pass(this), private :: build_set_linear_equations                             !< set up the system of linear equation to calculate the control points
@@ -613,6 +615,53 @@ module F_NURBS_core
     return
   end subroutine create_knots_from_curve_points
 
+  !####################################################################################################
+  !>@brief Compute 1D knot vector for cubic spline according to Piegl page 371, equation (9.13) from Piegl @cite Piegl1997.
+  !!       <br>
+  !!       \f$u_0=...=u_3=0 u_{n+3}=...=u_{p+6}=1 \text{ with p = order}\f$ <br>
+  !!       \f$u_{j+3}=\bar{u}_j \text{ with } j=1,...,n-1\f$ <br>
+  !!
+  !>@author  Johannes Rieke
+  !!@version 0.4
+  !!@date    10.02.2021
+  !####################################################################################################
+  subroutine create_knots_from_curve_points_cubic(this, curve_point_list, method)
+    use F_NURBS_parameterize, only : parameterize_curve_points, approx_crv_length
+    implicit none
+    ! parameter
+    class(b_spline_curve), intent(inout)           :: this                   !< b-spline class
+    real(rk)             , intent(in   )           :: curve_point_list(:,:)  !< index i -> coordinate, index j -> point
+    character(len=*)     , intent(in   ), optional :: method                 !< method for parameterization of curve point list
+                                                                             !! 'chord_length' or 'centripetal'
+
+    ! locals
+    integer  :: i, k
+    integer  :: number_of_points
+
+    !> step one parameterize the spline points
+    if(present(method)) then
+      call parameterize_curve_points(curve_point_list,this%parameter_list,method)
+    else
+      call parameterize_curve_points(curve_point_list,this%parameter_list)
+    end if
+
+    number_of_points = size(this%parameter_list,dim=1)
+
+    this%num_knots = number_of_points-2 + 2 * this%order
+
+    allocate(this%knot_vector(this%num_knots))
+    this%knot_vector(1                         :this%order    )=0.0_rk
+    this%knot_vector(this%num_knots-this%degree:this%num_knots)=1.0_rk
+
+    !> Set the knot onto the parameter values in between.
+    k = 2
+    do i = this%order + 1, this%num_knots - this%order
+      this%knot_vector(i) = this%parameter_list(k)
+      k = k + 1
+    end do
+
+    return
+  end subroutine create_knots_from_curve_points_cubic
 
   !####################################################################################################
   !>@brief Set up the system of linear equations according to Piegl @cite Piegl1997 page 368/369 A9.1. <br>
@@ -791,6 +840,152 @@ module F_NURBS_core
 #endif
     return
   end subroutine calculate_control_points
+
+
+
+  !####################################################################################################
+  !>@brief   Solve the system of linear equations and save the control points. For the case where
+  !!         first order end derivatives are defined, two additional equations have to be set up. The two
+  !!         more elements for the right hand side are defined by Equation 9.11 and 9.12 from Piegl1997 page
+  !!         371. The factor alpha and beta are based on the knot vector.<br>
+  !!         \f$\alpha=\frac{u_{p+1}}{p}\f$ where p is the order<br>
+  !!         \f$\beta=\frac{1-u_{m-p-1}}{p}\f$ where \f$m=n+p+2\f$
+  !!
+  !!
+  !!@author  Johannes Rieke
+  !!@version 0.7
+  !!@date    17.11.2018
+  !####################################################################################################
+  subroutine calculate_control_points_cubic(this, spline_points, alpha_1, alpha_2)
+    use F_NURBS_aux_solve, only : solve_linear_equation
+    use F_NURBS_parameterize, only : approx_crv_length
+    implicit none
+    ! parameter
+    class(b_spline_curve), intent(inout) :: this                !< b-spline base class
+    real(rk)             , intent(in   ) :: spline_points(:,:)  !< index i -> coordinate, index j -> point
+    real(rk), optional   , intent(in)    :: alpha_1             !< magnitude of starting point derivative
+    real(rk), optional   , intent(in)    :: alpha_2             !< magnitude of ending   point derivative
+
+    ! locals
+    integer               :: i
+    integer               :: num_points
+    integer               :: length_knot_vector
+    real(rk)              :: start_magnitude, end_magnitude
+    real(rk)              :: alpha, beta
+    real(rk), allocatable :: rhs(:,:)
+    real(rk), allocatable :: matrix(:,:)
+#ifdef __debug
+    real(rk), allocatable :: matrix_temp(:,:)
+#endif
+    real(rk)              :: T_start(3), T_end(3)
+    real(rk)              :: D_start(3), D_end(3)
+
+    !------------------------------------------------------------------
+
+    num_points = size(spline_points,dim=2)
+
+    ! allocate control point array
+    length_knot_vector = size(this%knot_vector,dim=1)
+    allocate(this%c_points(this%dimension ,this%num_cpoints))
+
+
+    ! consider end point derivatives
+    if (present(alpha_1)) then
+      start_magnitude = alpha_1
+    else
+      start_magnitude = approx_crv_length(spline_points)
+    end if
+
+    if (present(alpha_2)) then
+      end_magnitude = alpha_2
+    else
+      end_magnitude = approx_crv_length(spline_points)
+    end if
+
+    ! calculate the natural start and end derivative as weighted with magnitude
+    T_start = spline_points(1:3,2)-spline_points(1:3,1)
+    T_start = T_start/norm2(T_start)
+    D_start = start_magnitude * T_start
+    T_end   = spline_points(1:3,num_points-1)-spline_points(1:3,num_points)
+    T_end   = T_end/norm2(T_end)
+    D_end   = end_magnitude * T_end
+
+    ! calculate the first two and the last two control points (9.14 + 9.15, page 371)
+    this%c_points(1:3,                   1) = spline_points(1:3,1)
+    this%c_points(1:3,                   2) = this%knot_vector(5)/3.0_rk * D_start + this%c_points(1:3,1)
+    this%c_points(1:3,this%num_cpoints  ) = spline_points(1:3,num_points)
+    this%c_points(1:3,this%num_cpoints-1) = (1.0_rk -this%knot_vector(this%num_cpoints))/3.0_rk * D_end + this%c_points(1:3,this%num_cpoints)
+
+    !
+    !> build the system of linear equations, get data for each parameter
+    !! use the TriDiagonal algorithm A9.2 of Piegl1997 page 373
+    !@todo implement this
+!    call this%build_set_linear_equations(matrix)
+!
+!    !
+!    !> solve the set of linear equations with e.g. Gauss
+!    associate (i_dim => this%dimension)
+!    allocate(rhs(this%num_cpoints,i_dim))
+!
+!    if (this%fo_end_deriv) then
+!      alpha =         this%knot_vector(this%order+1)                  /real(this%degree,rk)
+!      beta  = (1.0_rk-this%knot_vector(length_knot_vector-this%order))/real(this%degree,rk)
+!      rhs(1                 ,1:i_dim) = spline_points(1:i_dim,1)
+!      rhs(2                 ,1:i_dim) = alpha * this%deriv_s
+!      rhs(this%num_cpoints-1,1:i_dim) = beta  * this%deriv_e
+!      rhs(this%num_cpoints  ,1:i_dim) = spline_points(1:i_dim,size(spline_points,dim=2))
+!      do i = 2, size(spline_points,dim=2)-1
+!        rhs(i+1,1:i_dim) = spline_points(1:i_dim,i)
+!      end do
+!    else
+!      do i = 1, size(spline_points,dim=2)
+!        rhs(i,1:i_dim) = spline_points(1:i_dim,i)
+!      end do
+!    end if
+!
+!#ifdef __debug
+!    allocate(matrix_temp,source=matrix)
+!    !matrix_temp = matrix ! not necessary due to source
+!    call solve_linear_equation(matrix_temp,b2=rhs)
+!#else
+!    call solve_linear_equation(matrix,b2=rhs)
+!#endif
+!
+!    do i = 1, this%num_cpoints
+!      this%c_points(1:i_dim,i) = rhs(i,1:i_dim)
+!    end do
+!
+!    end associate
+!
+!!!!!!!! TEST output
+!!!      Solver works fine. Proven with Octave.
+!!    block
+!!        integer :: uio, i, j
+!!
+!!        ! output file
+!!        open(newunit=uio,file='matrix.dat')
+!!        j = size(matrix,dim=2)
+!!        do i = 1, size(matrix,dim=1)
+!!            write(uio,'(*(ES16.8))'              ,advance='no' ) matrix(i,1:j)
+!!            write(uio,'("|",3ES16.8,"|",3ES16.8)',advance='yes')spline_points(1:3,i),this%c_points(1:3,i)
+!!        end do
+!!        close(uio)
+!!
+!!        ! output screen
+!!!        do i = 1, size(matrix,dim=1)
+!!!          write(*,'(*(F12.6))') matrix(i,1:size(matrix,2))
+!!!        end do
+!!    end block
+!!!!!!!! END TEST output
+!
+!    ! clean up
+!    deallocate(rhs)
+!    deallocate(matrix)
+!#ifdef __debug
+!    deallocate(matrix_temp)
+!#endif
+    return
+  end subroutine calculate_control_points_cubic
 
 
 

@@ -14,13 +14,14 @@ module F_NURBS_core_fitting
   !####################################################################################################
   !>@brief This is the extended class b-spline curves (one independent parameter u).
   !!@author  Johannes Rieke
-  !!@version 0.4
-  !!@date    21.11.2020
+  !!@version 0.5
+  !!@date    10.02.2021
   !####################################################################################################
   type, public, extends(b_spline_curve) :: b_spline_interpolation
 
     contains
     procedure, pass(this), public  :: interpolate
+    procedure, pass(this), public  :: cubic_interpolate
   end type b_spline_interpolation
 
   contains
@@ -69,6 +70,54 @@ module F_NURBS_core_fitting
     return
 
   end subroutine interpolate
+
+
+
+  !####################################################################################################
+  !>@brief Creates a cubic b-spline interpolant.
+  !!       Corresponds to Piegl1997 chapter 9.2.3
+  !!
+  !!@author  Johannes Rieke
+  !!@version 0.6
+  !!@date    10.02.2021
+  !####################################################################################################
+  subroutine cubic_interpolate(this, curve_point_list, method, alpha_1, alpha_2)
+    use F_NURBS_precision, only: rk, eps
+    use F_NURBS_core     , only: b_spline_curve
+    implicit none
+    ! parameter
+    class(b_spline_interpolation), intent(  out)           :: this                   !< b-spline curve class
+    real(rk)                     , intent(in   )           :: curve_point_list(:,:)  !< index i -> coordinate, index j -> points
+    character(len=*)             , intent(in   ), optional :: method                 !< method for parameterization of curve point list
+                                                                                     !! 'chord_length', 'centripetal'
+    real(rk)                     , intent(in   ), optional :: alpha_1                !< magnitude of derivative at starting point
+    real(rk)                     , intent(in   ), optional :: alpha_2                !< magnitude of derivative at ending point
+
+    integer, parameter  :: degree = 3    !< fixed to 3 for cubic C² b-spline interpolation
+    logical             :: fo_end_deriv  !< true if first order end derivatives are defined later
+    logical             :: rational      !< rational or non-rational b-spline
+
+    ! -------------
+
+    !
+    !> initialize the curve
+    call this%initialize(degree,rational=.false.,curve_point_list=curve_point_list)
+
+    !
+    !> calculate the knots
+    call this%create_knots_cubic(curve_point_list=curve_point_list, method=method)
+
+    !
+    !> compute the control points
+    if (present(alpha_1) .and. present(alpha_2)) then
+      call this%calculate_control_points_cubic(curve_point_list, alpha_1=alpha_1, alpha_2=alpha_2)
+    else
+      call this%calculate_control_points_cubic(curve_point_list)
+    end if
+
+    return
+
+  end subroutine cubic_interpolate
 
 
 end module F_NURBS_core_fitting
