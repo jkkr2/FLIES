@@ -12,8 +12,8 @@ module example_BSpline
   !>@brief   Generates a interpolant BSpline out of given points with two different parameterization methods.
   !!         Further, print a plot on screen.
   !!@author  Johannes Rieke
-  !!@version 0.2
-  !!@date    15.11.2018
+  !!@version 0.3
+  !!@date    12.02.2021
   !####################################################################################################
   subroutine gen_BSpline_curve(curve_points, degree, plot_basis, threeD, plt_filename)
     use F_NURBS_precision, only : rk
@@ -30,11 +30,11 @@ module example_BSpline
     logical              , intent(in) :: threeD            !< 3D or 2D plot
     character(len=100)   , intent(in) :: plt_filename
 
-    type(b_spline_interpolation)      :: my_bspline, my_bspline2
+    type(b_spline_interpolation)      :: my_bspline, my_bspline2, my_bspline3
     type(bas_func_t)                  :: basis_functions   !< basis functions from 1st to nth order
     integer                           :: i
     integer, parameter                :: nres = 201        !< resolution of discrete result points
-    real(rk), allocatable             :: res_pts(:,:), res_pts2(:,:)
+    real(rk), allocatable             :: res_pts(:,:), res_pts2(:,:), res_pts3(:,:)
     real(rk)                          :: para
 
     type(pyplot)                      :: plt1              !< pytplot handler
@@ -96,6 +96,21 @@ module example_BSpline
 
 
     !---------------------------------------------------------------------------------
+    ! cubic b-spline interpolation
+    !---------------------------------------------------------------------------------
+
+    write(*,'("- Running B-Spline global cubic interpolation on example ",a," ...",/)') plt_filename(1:len_trim(plt_filename)-4)
+
+    call my_bspline3%cubic_interpolate(curve_points)
+
+    allocate(res_pts3(3,nres))
+    do i = 1, nres
+      para = real(i-1,rk)/real(nres-1,rk)
+      res_pts3(1:3,i) = my_bspline3%evaluate(para)
+    end do
+
+
+    !---------------------------------------------------------------------------------
     ! create plots
     !---------------------------------------------------------------------------------
 
@@ -118,6 +133,7 @@ module example_BSpline
     call plt1%add_plot(my_bspline%c_points(1,:),my_bspline%c_points(2,:) ,label='control points'             ,linestyle='g:x',markersize=4,linewidth=1)
     call plt1%add_plot(res_pts(1,:)            ,res_pts (2,:)            ,label='spline interp. centripetal' ,linestyle='r-x',markersize=0,linewidth=1)
     call plt1%add_plot(res_pts2(1,:)           ,res_pts2(2,:)            ,label='spline interp. chord length',linestyle='c-x',markersize=0,linewidth=1)
+    call plt1%add_plot(res_pts3(1,:)           ,res_pts3(2,:)            ,label='cubic spline interp.'       ,linestyle='m-x',markersize=0,linewidth=1)
   else
     call plt1%initialize(grid=.true.,xlabel='x dim',figsize=[15,10],&
                         title='plot spline points and control points',legend=.true.,axis_equal=.true.,mplot3d=.true.)

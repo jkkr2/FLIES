@@ -859,6 +859,7 @@ module F_NURBS_core
   subroutine calculate_control_points_cubic(this, spline_points, alpha_1, alpha_2)
     use F_NURBS_aux_solve, only : solve_linear_equation
     use F_NURBS_parameterize, only : approx_crv_length
+    use F_NURBS_core_basis_functions, only : BasisFunctionAllFO
     implicit none
     ! parameter
     class(b_spline_curve), intent(inout) :: this                !< b-spline base class
@@ -867,18 +868,17 @@ module F_NURBS_core
     real(rk), optional   , intent(in)    :: alpha_2             !< magnitude of ending   point derivative
 
     ! locals
-    integer               :: i
+    integer               :: i, k
     integer               :: num_points
     integer               :: length_knot_vector
     real(rk)              :: start_magnitude, end_magnitude
     real(rk)              :: alpha, beta
-    real(rk), allocatable :: rhs(:,:)
-    real(rk), allocatable :: matrix(:,:)
-#ifdef __debug
-    real(rk), allocatable :: matrix_temp(:,:)
-#endif
     real(rk)              :: T_start(3), T_end(3)
     real(rk)              :: D_start(3), D_end(3)
+    real(rk), allocatable :: R(:,:)
+    real(rk), allocatable :: dd(:)
+    real(rk)              :: basisfunc(4)
+    real(rk)              :: den
 
     !------------------------------------------------------------------
 
@@ -906,84 +906,49 @@ module F_NURBS_core
     T_start = spline_points(1:3,2)-spline_points(1:3,1)
     T_start = T_start/norm2(T_start)
     D_start = start_magnitude * T_start
-    T_end   = spline_points(1:3,num_points-1)-spline_points(1:3,num_points)
+    T_end   = spline_points(1:3,num_points) - spline_points(1:3,num_points-1)
     T_end   = T_end/norm2(T_end)
     D_end   = end_magnitude * T_end
 
     ! calculate the first two and the last two control points (9.14 + 9.15, page 371)
-    this%c_points(1:3,                   1) = spline_points(1:3,1)
-    this%c_points(1:3,                   2) = this%knot_vector(5)/3.0_rk * D_start + this%c_points(1:3,1)
+    this%c_points(1:3,                 1) = spline_points(1:3,1)
+    this%c_points(1:3,                 2) = this%knot_vector(5)/3.0_rk * D_start + this%c_points(1:3,1)
     this%c_points(1:3,this%num_cpoints  ) = spline_points(1:3,num_points)
-    this%c_points(1:3,this%num_cpoints-1) = (1.0_rk -this%knot_vector(this%num_cpoints))/3.0_rk * D_end + this%c_points(1:3,this%num_cpoints)
+    this%c_points(1:3,this%num_cpoints-1) = this%c_points(1:3,this%num_cpoints) - (1.0_rk -this%knot_vector(this%num_cpoints))/3.0_rk * D_end
 
     !
-    !> build the system of linear equations, get data for each parameter
+    !> build and solve the system of linear equations,
     !! use the TriDiagonal algorithm A9.2 of Piegl1997 page 373
-    !@todo implement this
-!    call this%build_set_linear_equations(matrix)
-!
-!    !
-!    !> solve the set of linear equations with e.g. Gauss
-!    associate (i_dim => this%dimension)
-!    allocate(rhs(this%num_cpoints,i_dim))
-!
-!    if (this%fo_end_deriv) then
-!      alpha =         this%knot_vector(this%order+1)                  /real(this%degree,rk)
-!      beta  = (1.0_rk-this%knot_vector(length_knot_vector-this%order))/real(this%degree,rk)
-!      rhs(1                 ,1:i_dim) = spline_points(1:i_dim,1)
-!      rhs(2                 ,1:i_dim) = alpha * this%deriv_s
-!      rhs(this%num_cpoints-1,1:i_dim) = beta  * this%deriv_e
-!      rhs(this%num_cpoints  ,1:i_dim) = spline_points(1:i_dim,size(spline_points,dim=2))
-!      do i = 2, size(spline_points,dim=2)-1
-!        rhs(i+1,1:i_dim) = spline_points(1:i_dim,i)
-!      end do
-!    else
-!      do i = 1, size(spline_points,dim=2)
-!        rhs(i,1:i_dim) = spline_points(1:i_dim,i)
-!      end do
-!    end if
-!
-!#ifdef __debug
-!    allocate(matrix_temp,source=matrix)
-!    !matrix_temp = matrix ! not necessary due to source
-!    call solve_linear_equation(matrix_temp,b2=rhs)
-!#else
-!    call solve_linear_equation(matrix,b2=rhs)
-!#endif
-!
-!    do i = 1, this%num_cpoints
-!      this%c_points(1:i_dim,i) = rhs(i,1:i_dim)
-!    end do
-!
-!    end associate
-!
-!!!!!!!! TEST output
-!!!      Solver works fine. Proven with Octave.
-!!    block
-!!        integer :: uio, i, j
-!!
-!!        ! output file
-!!        open(newunit=uio,file='matrix.dat')
-!!        j = size(matrix,dim=2)
-!!        do i = 1, size(matrix,dim=1)
-!!            write(uio,'(*(ES16.8))'              ,advance='no' ) matrix(i,1:j)
-!!            write(uio,'("|",3ES16.8,"|",3ES16.8)',advance='yes')spline_points(1:3,i),this%c_points(1:3,i)
-!!        end do
-!!        close(uio)
-!!
-!!        ! output screen
-!!!        do i = 1, size(matrix,dim=1)
-!!!          write(*,'(*(F12.6))') matrix(i,1:size(matrix,2))
-!!!        end do
-!!    end block
-!!!!!!!! END TEST output
-!
-!    ! clean up
-!    deallocate(rhs)
-!    deallocate(matrix)
-!#ifdef __debug
-!    deallocate(matrix_temp)
-!#endif
+    allocate(R(3,num_points))
+    allocate(dd(this%num_cpoints))
+    do i = 4, num_points
+      R(1:3,i) = spline_points(1:3,i-1)
+    end do
+    !get_basis_function order 4, at index 5, knot(5), this%knot_vector(5) == this%parameter_list(2) for cubic
+    call BasisFunctionAllFO(this%degree,this%knot_vector,5,this%knot_vector(5),basisfunc)
+    den = basisfunc(2)
+    this%c_points(1:3,3) = (spline_points(1:3,2)-basisfunc(1)*this%c_points(1:3,2))/den
+
+    do i = 4, num_points-1
+      dd(i) = basisfunc(3)/den
+      call BasisFunctionAllFO(this%degree,this%knot_vector,i+2,this%knot_vector(i+2),basisfunc)
+      den = basisfunc(2) - basisfunc(1) * dd(i)
+      this%c_points(1:3,i) = (R(1:3,i) - basisfunc(1) * this%c_points(1:3,i-1))/den
+    end do
+
+    dd(num_points) = basisfunc(3)/den
+    call BasisFunctionAllFO(this%degree,this%knot_vector,this%num_cpoints,this%knot_vector(this%num_cpoints),basisfunc)
+    den = basisfunc(2) - basisfunc(1) * dd(num_points)
+    this%c_points(1:3,num_points) = (spline_points(1:3,num_points-1)-basisfunc(3)*this%c_points(1:3,num_points+1) - &
+                                       basisfunc(1) * this%c_points(1:3,num_points-1)                               )/den
+
+    do i = num_points, 3, -1
+      this%c_points(1:3,i) = this%c_points(1:3,i) - dd(i+1) * this%c_points(1:3,i+1)
+    end do
+
+    ! clean up
+    deallocate(R)
+    deallocate(dd)
     return
   end subroutine calculate_control_points_cubic
 

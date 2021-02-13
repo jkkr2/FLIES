@@ -101,7 +101,7 @@ module F_NURBS_core_fitting
 
     !
     !> initialize the curve
-    call this%initialize(degree,rational=.false.,curve_point_list=curve_point_list)
+    call this%initialize(degree,rational=.false.,curve_point_list=curve_point_list,fo_end_deriv=.true.)
 
     !
     !> calculate the knots
