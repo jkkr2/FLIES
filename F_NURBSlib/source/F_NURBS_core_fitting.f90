@@ -37,7 +37,7 @@ module F_NURBS_core_fitting
     use F_NURBS_core     , only: b_spline_curve
     implicit none
     ! parameter
-    class(b_spline_interpolation), intent(  out)           :: this                   !< b-spline curve class
+    class(b_spline_interpolation), intent(inout)           :: this                   !< b-spline curve class
     real(rk)                     , intent(in   )           :: curve_point_list(:,:)  !< index i -> coordinate, index j -> points
     integer                      , intent(in   )           :: degree                 !< desired degree of b-spline
     real(rk)                     , intent(in   ), optional :: deriv_s(3)             !< derivative at starting point
@@ -81,17 +81,19 @@ module F_NURBS_core_fitting
   !!@version 0.6
   !!@date    10.02.2021
   !####################################################################################################
-  subroutine cubic_interpolate(this, curve_point_list, method, alpha_1, alpha_2)
+  subroutine cubic_interpolate(this, curve_point_list, method, alpha_1, alpha_2, tangent_1, tangent_2)
     use F_NURBS_precision, only: rk, eps
     use F_NURBS_core     , only: b_spline_curve
     implicit none
     ! parameter
-    class(b_spline_interpolation), intent(  out)           :: this                   !< b-spline curve class
-    real(rk)                     , intent(in   )           :: curve_point_list(:,:)  !< index i -> coordinate, index j -> points
-    character(len=*)             , intent(in   ), optional :: method                 !< method for parameterization of curve point list
-                                                                                     !! 'chord_length', 'centripetal'
-    real(rk)                     , intent(in   ), optional :: alpha_1                !< magnitude of derivative at starting point
-    real(rk)                     , intent(in   ), optional :: alpha_2                !< magnitude of derivative at ending point
+    class(b_spline_interpolation), intent(inout)           :: this                      !< b-spline curve class
+    real(rk)                     , intent(in   )           :: curve_point_list(:,:)     !< index i -> coordinate, index j -> points
+    character(len=*)             , intent(in   ), optional :: method                    !< method for parameterization of curve point list
+                                                                                        !! 'chord_length', 'centripetal'
+    real(rk)                     , intent(in   ), optional :: alpha_1                   !< magnitude of natural derivative at starting point
+    real(rk)                     , intent(in   ), optional :: alpha_2                   !< magnitude of natural derivative at ending point
+    real(rk)                     , intent(in   ), optional :: tangent_1(this%dimension) !< tangent of starting point derivative
+    real(rk)                     , intent(in   ), optional :: tangent_2(this%dimension) !< tangent of ending   point derivative
 
     integer, parameter  :: degree = 3    !< fixed to 3 for cubic C² b-spline interpolation
     logical             :: fo_end_deriv  !< true if first order end derivatives are defined later
@@ -109,7 +111,9 @@ module F_NURBS_core_fitting
 
     !
     !> compute the control points
-    if (present(alpha_1) .and. present(alpha_2)) then
+    if (present(tangent_1) .and. present(tangent_2)) then
+      call this%calculate_control_points_cubic(curve_point_list, tangent_1=tangent_1, tangent_2=tangent_2)
+    elseif (present(alpha_1) .and. present(alpha_2)) then
       call this%calculate_control_points_cubic(curve_point_list, alpha_1=alpha_1, alpha_2=alpha_2)
     else
       call this%calculate_control_points_cubic(curve_point_list)

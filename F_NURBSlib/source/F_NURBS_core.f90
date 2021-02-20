@@ -143,6 +143,7 @@ module F_NURBS_core
     procedure, pass(this), public  :: evaluate              => evaluate_at_parameter         !< evaluates B-spline at parameter u_i and gives point coordinates back
     procedure, pass(this), private :: find_knot_span_index                                   !< find the corresponding knot span to a give parameter value
     procedure, pass(this), private :: build_set_linear_equations                             !< set up the system of linear equation to calculate the control points
+    procedure, pass(this), public  :: get_greville                                           !< get the Greville abscissae
     !>@todo procedure :: check_integrity ! implement as hidden utility procedure
   end type b_spline_curve
 
@@ -434,7 +435,7 @@ module F_NURBS_core
 
 
     !> get non-vanishing basis functions
-    call BasisFunctionAllFO(this%degree, this%knot_vector, knot_index, para, BasFuncAll)
+    BasFuncAll = BasisFunctionAllFO(this%degree, this%knot_vector, knot_index, para)
 
 
     !> Calculate point
@@ -580,9 +581,9 @@ module F_NURBS_core
 
     !> step one parameterize the spline points
     if(present(method)) then
-      call parameterize_curve_points(curve_point_list,this%parameter_list,method)
+      this%parameter_list = parameterize_curve_points(curve_point_list,method)
     else
-      call parameterize_curve_points(curve_point_list,this%parameter_list)
+      this%parameter_list = parameterize_curve_points(curve_point_list)
     end if
 
     number_of_points = size(this%parameter_list,dim=1)
@@ -640,9 +641,9 @@ module F_NURBS_core
 
     !> step one parameterize the spline points
     if(present(method)) then
-      call parameterize_curve_points(curve_point_list,this%parameter_list,method)
+      this%parameter_list = parameterize_curve_points(curve_point_list,method)
     else
-      call parameterize_curve_points(curve_point_list,this%parameter_list)
+      this%parameter_list = parameterize_curve_points(curve_point_list)
     end if
 
     number_of_points = size(this%parameter_list,dim=1)
@@ -722,11 +723,11 @@ module F_NURBS_core
       i_end   = knot_index
 
       ! method a: fast
-      call BasisFunctionAllFO(this%degree,this%knot_vector,knot_index,this%parameter_list(i+i_offset),matrix(i,i_start:i_end))
+      matrix(i,i_start:i_end) = BasisFunctionAllFO(this%degree,this%knot_vector,knot_index,this%parameter_list(i+i_offset))
 
 !      ! method b: better to understand
 !      do j = i_start, i_end
-!        call this%BasisFunctionOne(j, this%parameter_list(i), this%order, matrix(i,j))
+!        matrix(i,j) = BasisFunctionOne(j, this%parameter_list(i), this%order)
 !      end do
 
     end do
@@ -856,16 +857,18 @@ module F_NURBS_core
   !!@version 0.7
   !!@date    17.11.2018
   !####################################################################################################
-  subroutine calculate_control_points_cubic(this, spline_points, alpha_1, alpha_2)
+  subroutine calculate_control_points_cubic(this, spline_points, alpha_1, alpha_2, tangent_1, tangent_2)
     use F_NURBS_aux_solve, only : solve_linear_equation
     use F_NURBS_parameterize, only : approx_crv_length
     use F_NURBS_core_basis_functions, only : BasisFunctionAllFO
     implicit none
     ! parameter
-    class(b_spline_curve), intent(inout) :: this                !< b-spline base class
-    real(rk)             , intent(in   ) :: spline_points(:,:)  !< index i -> coordinate, index j -> point
-    real(rk), optional   , intent(in)    :: alpha_1             !< magnitude of starting point derivative
-    real(rk), optional   , intent(in)    :: alpha_2             !< magnitude of ending   point derivative
+    class(b_spline_curve), intent(inout) :: this                      !< b-spline base class
+    real(rk)             , intent(in   ) :: spline_points(:,:)        !< index i -> coordinate, index j -> point
+    real(rk), optional   , intent(in)    :: alpha_1                   !< magnitude of starting point natural derivative
+    real(rk), optional   , intent(in)    :: alpha_2                   !< magnitude of ending   point natural derivative
+    real(rk), optional   , intent(in)    :: tangent_1(this%dimension) !< tangent of starting point derivative
+    real(rk), optional   , intent(in)    :: tangent_2(this%dimension) !< tangent of ending   point derivative
 
     ! locals
     integer               :: i, k
@@ -873,8 +876,8 @@ module F_NURBS_core
     integer               :: length_knot_vector
     real(rk)              :: start_magnitude, end_magnitude
     real(rk)              :: alpha, beta
-    real(rk)              :: T_start(3), T_end(3)
-    real(rk)              :: D_start(3), D_end(3)
+    real(rk)              :: T_start(this%dimension), T_end(this%dimension)
+    real(rk)              :: D_start(this%dimension), D_end(this%dimension)
     real(rk), allocatable :: R(:,:)
     real(rk), allocatable :: dd(:)
     real(rk)              :: basisfunc(4)
@@ -902,57 +905,90 @@ module F_NURBS_core
       end_magnitude = approx_crv_length(spline_points)
     end if
 
-    ! calculate the natural start and end derivative as weighted with magnitude
-    T_start = spline_points(1:3,2)-spline_points(1:3,1)
-    T_start = T_start/norm2(T_start)
-    D_start = start_magnitude * T_start
-    T_end   = spline_points(1:3,num_points) - spline_points(1:3,num_points-1)
-    T_end   = T_end/norm2(T_end)
-    D_end   = end_magnitude * T_end
+    ! calculate the natural start and end derivative as weighted with magnitude,
+    ! if not given as an optional argument
+    associate(e_dim => this%dimension)
+    if (present(tangent_1)) then
+      D_start = tangent_1
+    else
+      T_start = spline_points(1:e_dim,2)-spline_points(1:e_dim,1)
+      T_start = T_start/norm2(T_start)
+      D_start = start_magnitude * T_start
+    end if
+    if (present(tangent_1)) then
+      D_end = tangent_2
+    else
+      T_end = spline_points(1:e_dim,num_points) - spline_points(1:e_dim,num_points-1)
+      T_end = T_end/norm2(T_end)
+      D_end = end_magnitude * T_end
+    end if
 
     ! calculate the first two and the last two control points (9.14 + 9.15, page 371)
-    this%c_points(1:3,                 1) = spline_points(1:3,1)
-    this%c_points(1:3,                 2) = this%knot_vector(5)/3.0_rk * D_start + this%c_points(1:3,1)
-    this%c_points(1:3,this%num_cpoints  ) = spline_points(1:3,num_points)
-    this%c_points(1:3,this%num_cpoints-1) = this%c_points(1:3,this%num_cpoints) - (1.0_rk -this%knot_vector(this%num_cpoints))/3.0_rk * D_end
+    this%c_points(1:e_dim,                 1) = spline_points(1:e_dim,1)
+    this%c_points(1:e_dim,                 2) = this%knot_vector(5)/3.0_rk * D_start + this%c_points(1:e_dim,1)
+    this%c_points(1:e_dim,this%num_cpoints  ) = spline_points(1:e_dim,num_points)
+    this%c_points(1:e_dim,this%num_cpoints-1) = this%c_points(1:e_dim,this%num_cpoints) - (1.0_rk -this%knot_vector(this%num_cpoints))/3.0_rk * D_end
 
     !
     !> build and solve the system of linear equations,
     !! use the TriDiagonal algorithm A9.2 of Piegl1997 page 373
-    allocate(R(3,num_points))
+    allocate(R(e_dim,num_points))
     allocate(dd(this%num_cpoints))
     do i = 4, num_points
-      R(1:3,i) = spline_points(1:3,i-1)
+      R(1:e_dim,i) = spline_points(1:e_dim,i-1)
     end do
     !get_basis_function order 4, at index 5, knot(5), this%knot_vector(5) == this%parameter_list(2) for cubic
-    call BasisFunctionAllFO(this%degree,this%knot_vector,5,this%knot_vector(5),basisfunc)
+    basisfunc = BasisFunctionAllFO(this%degree,this%knot_vector,5,this%knot_vector(5))
     den = basisfunc(2)
-    this%c_points(1:3,3) = (spline_points(1:3,2)-basisfunc(1)*this%c_points(1:3,2))/den
+    this%c_points(1:e_dim,3) = (spline_points(1:e_dim,2)-basisfunc(1)*this%c_points(1:e_dim,2))/den
 
     do i = 4, num_points-1
       dd(i) = basisfunc(3)/den
-      call BasisFunctionAllFO(this%degree,this%knot_vector,i+2,this%knot_vector(i+2),basisfunc)
+      basisfunc = BasisFunctionAllFO(this%degree,this%knot_vector,i+2,this%knot_vector(i+2))
       den = basisfunc(2) - basisfunc(1) * dd(i)
-      this%c_points(1:3,i) = (R(1:3,i) - basisfunc(1) * this%c_points(1:3,i-1))/den
+      this%c_points(1:e_dim,i) = (R(1:e_dim,i) - basisfunc(1) * this%c_points(1:e_dim,i-1))/den
     end do
 
     dd(num_points) = basisfunc(3)/den
-    call BasisFunctionAllFO(this%degree,this%knot_vector,this%num_cpoints,this%knot_vector(this%num_cpoints),basisfunc)
+    basisfunc = BasisFunctionAllFO(this%degree,this%knot_vector,this%num_cpoints,this%knot_vector(this%num_cpoints))
     den = basisfunc(2) - basisfunc(1) * dd(num_points)
-    this%c_points(1:3,num_points) = (spline_points(1:3,num_points-1)-basisfunc(3)*this%c_points(1:3,num_points+1) - &
-                                       basisfunc(1) * this%c_points(1:3,num_points-1)                               )/den
+    this%c_points(1:e_dim,num_points) = (spline_points(1:e_dim,num_points-1)-basisfunc(3)*this%c_points(1:e_dim,num_points+1) - &
+                                       basisfunc(1) * this%c_points(1:e_dim,num_points-1)                               )/den
 
     do i = num_points, 3, -1
-      this%c_points(1:3,i) = this%c_points(1:3,i) - dd(i+1) * this%c_points(1:3,i+1)
+      this%c_points(1:e_dim,i) = this%c_points(1:e_dim,i) - dd(i+1) * this%c_points(1:e_dim,i+1)
     end do
 
     ! clean up
     deallocate(R)
     deallocate(dd)
+    end associate
     return
   end subroutine calculate_control_points_cubic
 
+  !####################################################################################################
+  !>@brief   Returns the Greville abscissae
+  !!
+  !!
+  !!@author  Johannes Rieke
+  !!@version 0.1
+  !!@date    21.02.2021
+  !####################################################################################################
+  pure function get_greville(this)
+    implicit none
+    ! parameter
+    class(b_spline_curve), intent(in) :: this !< b-spline base class
+    real(rk)                          :: get_greville(this%num_cpoints)
 
+    integer :: i
+
+    do i = 1, this%num_cpoints
+       get_greville(i) = sum(this%knot_vector(i+1:i+this%degree))
+    end do
+    get_greville = get_greville/real(this%degree,rk)
+
+    return
+  end function get_greville
 
   !####################################################################################################
   !>@brief Compute 2D knot vector according to Piegl page 376, equation (9.25) from Piegl @cite Piegl1997
@@ -1004,17 +1040,17 @@ module F_NURBS_core
     associate (i_dim => this%dimension)
     if(present(method)) then
       do i = 1, n
-        call parameterize_curve_points(grid_point_list(1:i_dim,:,i),parameter_u(i)%para,method)
+        parameter_u(i)%para = parameterize_curve_points(grid_point_list(1:i_dim,:,i),method)
       end do
       do i = 1, m
-        call parameterize_curve_points(grid_point_list(1:i_dim,i,:),parameter_v(i)%para,method)
+        parameter_v(i)%para = parameterize_curve_points(grid_point_list(1:i_dim,i,:),method)
       end do
     else
       do i = 1, n
-        call parameterize_curve_points(grid_point_list(1:i_dim,:,i),parameter_u(i)%para)
+        parameter_u(i)%para = parameterize_curve_points(grid_point_list(1:i_dim,:,i))
       end do
       do i = 1, m
-        call parameterize_curve_points(grid_point_list(1:i_dim,i,:),parameter_v(i)%para)
+        parameter_v(i)%para = parameterize_curve_points(grid_point_list(1:i_dim,i,:))
       end do
     end if
     end associate
@@ -1201,9 +1237,9 @@ module F_NURBS_core
 
     !> step one parameterize the spline points
     if(present(method)) then
-      call parameterize_curve_points(curve_point_list,this%parameter_list,method)
+      this%parameter_list = parameterize_curve_points(curve_point_list,method)
     else
-      call parameterize_curve_points(curve_point_list,this%parameter_list)
+      this%parameter_list = parameterize_curve_points(curve_point_list)
     end if
 
 

@@ -88,7 +88,7 @@ module example_BSpline
     !
     !> make control plots of basis functions
     if (plot_basis == 1) then
-      call calc_all_basis_functions(my_bspline%order, my_bspline%knot_vector, basis_functions, 400)
+      basis_functions = calc_all_basis_functions(my_bspline%order, my_bspline%knot_vector, 400)
       call plot_base_functions(my_bspline%order,my_bspline%knot_vector,basis_functions)
     end if
 
@@ -159,7 +159,7 @@ module example_BSpline
     logical              , intent(in) :: threeD            !< 3D or 2D plot
     character(len=100)   , intent(in) :: plt_filename
 
-    type(b_spline_interpolation)      :: my_bspline, cubic_bspline
+    type(b_spline_interpolation)      :: general_bspline, cubic_bspline
     integer                           :: i
     integer, parameter                :: nres = 1025 !201        !< resolution of discrete result points
     real(rk), allocatable             :: res_pts(:,:), res_pts3(:,:)
@@ -190,14 +190,14 @@ module example_BSpline
 
     !
     !> example with end derivatives
-    call my_bspline%interpolate(curve_points, degree, deriv_s=deriv_s, deriv_e=deriv_e, method = 'centripetal')
+    call general_bspline%interpolate(curve_points, degree, deriv_s=deriv_s, deriv_e=deriv_e, method = 'centripetal')
     allocate(res_pts(3,nres))
     do i = 1, nres
       para = real(i-1,rk)/real(nres-1,rk)
-      res_pts(1:3,i) = my_bspline%evaluate(para)
+      res_pts(1:3,i) = general_bspline%evaluate(para)
     end do
 
-    !write(*,'(*(ES16.8))') my_bspline%knot_vector
+    !write(*,'(*(ES16.8))') general_bspline%knot_vector
 
 
 
@@ -207,7 +207,7 @@ module example_BSpline
 
     write(*,'("- Running B-Spline global cubic interpolation on example ",a," ...",/)') plt_filename(1:len_trim(plt_filename)-4)
 
-    call cubic_bspline%cubic_interpolate(curve_points)
+    call cubic_bspline%cubic_interpolate(curve_points, method = 'centripetal', tangent_1=deriv_s, tangent_2=deriv_e)
 
     allocate(res_pts3(3,nres))
     do i = 1, nres
@@ -229,23 +229,23 @@ module example_BSpline
     character(len=400) :: title
 
     ! plot example with end derivatives
-    i = size(my_bspline%knot_vector,dim=1)
-    write(t_knot_vector,'(F6.3,*(";",F6.3))') my_bspline%knot_vector(1), my_bspline%knot_vector(2:i)
-    write(t_order,'(i0.2)') my_bspline%order
+    i = size(general_bspline%knot_vector,dim=1)
+    write(t_knot_vector,'(F6.3,*(";",F6.3))') general_bspline%knot_vector(1), general_bspline%knot_vector(2:i)
+    write(t_order,'(i0.2)') general_bspline%order
     title = 'Plot of b-spline with fo end derivatives for knot vector$=['//trim(t_knot_vector)//']$ \n with order '//t_order
     if(.not. threeD) then
       call plt%initialize(grid=.true.,xlabel='x dim',figsize=[15,10],&
                           title=trim(title),legend=.true.,axis_equal=.true.)
       call plt%add_plot(curve_points       (1,:),curve_points       (2,:) ,label='input points'              ,linestyle='b-o' ,markersize=4,linewidth=1)
       call plt%add_plot(res_pts(1,:)            ,res_pts(2,:)             ,label='spline interp. centripetal',linestyle='C0-x',markersize=0,linewidth=1)
-      call plt%add_plot(my_bspline%c_points(1,:),my_bspline%c_points(2,:) ,label='control points centripetal',linestyle='C0:x',markersize=4,linewidth=1)
+      call plt%add_plot(general_bspline%c_points(1,:),general_bspline%c_points(2,:) ,label='control points centripetal',linestyle='C0:x',markersize=4,linewidth=1)
       call plt%add_plot(res_pts3(1,:)           ,res_pts3(2,:)            ,label='cubic spline interp.'      ,linestyle='C1-x',markersize=0,linewidth=1)
       call plt%add_plot(cubic_bspline%c_points(1,:),cubic_bspline%c_points(2,:) ,label='control points cubic',linestyle='C1:x',markersize=4,linewidth=1)
     else
       call plt%initialize(grid=.true.,xlabel='x dim',figsize=[15,10],&
                           title=trim(title),legend=.true.,axis_equal=.true.,mplot3d=.true.)
       call plt%add_3d_plot(curve_points       (1,:),curve_points       (2,:),curve_points       (3,:) ,label='input points'              ,linestyle='b-o',markersize=4,linewidth=1)
-      call plt%add_3d_plot(my_bspline%c_points(1,:),my_bspline%c_points(2,:),my_bspline%c_points(3,:) ,label='control points'            ,linestyle='g:x',markersize=4,linewidth=1)
+      call plt%add_3d_plot(general_bspline%c_points(1,:),general_bspline%c_points(2,:),general_bspline%c_points(3,:) ,label='control points'            ,linestyle='g:x',markersize=4,linewidth=1)
       call plt%add_3d_plot(res_pts(1,:)            ,res_pts(2,:)            ,res_pts(3,:)             ,label='spline interp. centripetal',linestyle='c-x',markersize=0,linewidth=1)
     end if
     call plt%showfig(pyfile=trim(plt_filename)//'_deriv.py')

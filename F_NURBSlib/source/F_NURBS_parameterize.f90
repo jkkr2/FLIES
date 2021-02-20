@@ -52,16 +52,16 @@ module F_NURBS_parameterize
   !!       argument method. As default the centripetal method is defined.
   !>@author Johannes Rieke
   !!@version 0.2
-  !!@date 21.11.2020
+  !!@date 20.02.2021
   !####################################################################################################
-  subroutine parameterize_curve_points(curve_point_list, parameter_list, method)
+  function parameterize_curve_points(curve_point_list, method) result(parameter_list)
     implicit none
     ! parameter
     real(rk), dimension(:,:)             , intent(in   ) :: curve_point_list !< index i -> coordinate, index j -> point
-    real(rk), dimension(:  ), allocatable, intent(  out) :: parameter_list   !< parameterized parameter
     character(len=*)        , optional   , intent(in   ) :: method           !< method for parameterization
                                                                              !! 'chord_length',
                                                                              !! 'centripetal'
+    real(rk), dimension(:  ), allocatable                :: parameter_list   !< parameterized parameter
     ! local
     character(len=*), parameter   :: method_default = 'centripetal'
     character(len=:), allocatable :: method_actual
@@ -76,27 +76,27 @@ module F_NURBS_parameterize
 
     if (method_actual == 'chord_length') then
       ! chord length method
-      call parameterize_curve_points_chord_length(curve_point_list, parameter_list)
+      parameter_list = parameterize_curve_points_chord_length(curve_point_list)
     else
       ! centripetal method for all other input
-      call parameterize_curve_points_centripetal(curve_point_list, parameter_list)
+      parameter_list = parameterize_curve_points_centripetal(curve_point_list)
     end if
 
     return
-  end subroutine parameterize_curve_points
+  end function parameterize_curve_points
 
   !####################################################################################################
   !>@brief Derive parameters from point list by chord length method according to Piegl page 364/365,
   !!       equation (9.4 and 9.5) @cite Piegl1997. The chord length method is using the Euclidian distance.
   !>@author Johannes Rieke
   !!@version 0.2
-  !!@date 08.01.2018
+  !!@date 20.02.2021
   !####################################################################################################
-  subroutine parameterize_curve_points_chord_length(curve_point_list, parameter_list)
+  function parameterize_curve_points_chord_length(curve_point_list) result(parameter_list)
     implicit none
     ! parameter
     real(rk), dimension(:,:)             , intent(in   ) :: curve_point_list !< index i -> coordinate, index j -> point
-    real(rk), dimension(:  ), allocatable, intent(  out) :: parameter_list   !< parameterized parameter
+    real(rk), dimension(:  ), allocatable                :: parameter_list   !< parameterized parameter
     ! locals
     integer                             :: i, i_dim
     real(rk), allocatable, dimension(:) :: crv_seg_length
@@ -123,21 +123,21 @@ module F_NURBS_parameterize
 
     deallocate(crv_seg_length)
     return
-  end subroutine parameterize_curve_points_chord_length
+  end function parameterize_curve_points_chord_length
 
   !####################################################################################################
   !>@brief Derive parameters from point list by centripetal method according to Piegl page 365,
   !!       equation (9.6) @cite Piegl1997. The centripetal method uses the square root of the Euclidian
   !!       distance.
   !>@author Johannes Rieke
-  !!@version 0.1
-  !!@date 02.07.2017
+  !!@version 0.2
+  !!@date 20.02.2021
   !####################################################################################################
-  subroutine parameterize_curve_points_centripetal(curve_point_list, parameter_list)
+  function parameterize_curve_points_centripetal(curve_point_list) result(parameter_list)
     implicit none
     ! parameter
     real(rk), dimension(:,:)             , intent(in   ) :: curve_point_list !< index i -> coordinate, index j -> point
-    real(rk), dimension(:  ), allocatable, intent(  out) :: parameter_list   !< parameterized parameter
+    real(rk), dimension(:  ), allocatable                :: parameter_list   !< parameterized parameter
     ! locals
     integer                             :: i, i_dim
     real(rk), allocatable, dimension(:) :: crv_seg_length
@@ -164,7 +164,7 @@ module F_NURBS_parameterize
 
     deallocate(crv_seg_length)
     return
-  end subroutine parameterize_curve_points_centripetal
+  end function parameterize_curve_points_centripetal
 
   !####################################################################################################
 !  !>@brief Derive parameters from point list by hybrid method according to Shamsuddin2004.

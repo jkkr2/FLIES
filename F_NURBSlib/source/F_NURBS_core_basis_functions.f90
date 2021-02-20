@@ -52,15 +52,16 @@ module F_NURBS_core_basis_functions
   !!@version 0.1
   !!@date 14.10.2017
   !####################################################################################################
-  subroutine calc_all_basis_functions(order, knot_vector, basis_functions, resolution_in)
+  function calc_all_basis_functions(order, knot_vector, resolution_in) result(basis_functions)
     use F_NURBS_precision, only: rk
     implicit none
     ! parameter
     integer                      , intent(in   ) :: order             !< highest order of basis function
     real(rk)                     , intent(in   ) :: knot_vector(:)    !< vector containing the knots
-    type(bas_func_t)             , intent(  out) :: basis_functions   !< basis functions from 1st to nth order
     integer         , optional   , intent(in   ) :: resolution_in     !< number of parameter values, at
                                                                       !! which the basis function are computed
+
+    type(bas_func_t)                             :: basis_functions   !< basis functions from 1st to nth order
     ! locals
     integer               :: num_knots         !< number of knots
     integer               :: i, i_order, i_knot
@@ -92,14 +93,14 @@ module F_NURBS_core_basis_functions
     do i = 1, resolution
       do i_knot = 1, num_knots-order
         do i_order = 1, order
-          call BasisFunctionOne(order-1, knot_vector, i_knot, basis_functions%para_data(i), i_order, basis_functions%bas_func(i,i_knot,i_order))
+          basis_functions%bas_func(i,i_knot,i_order) = BasisFunctionOne(order-1, knot_vector, i_knot, basis_functions%para_data(i), i_order)
         end do
       end do
     end do
 
     return
 
-  end subroutine calc_all_basis_functions
+  end function calc_all_basis_functions
 
 
   !####################################################################################################
@@ -113,7 +114,7 @@ module F_NURBS_core_basis_functions
   !!@version 0.2
   !!@date    18.11.2020
   !####################################################################################################
-  pure subroutine BasisFunctionOne(degree, knot_vector, knot_index, para, order, BasFunc)
+  pure function BasisFunctionOne(degree, knot_vector, knot_index, para, order) result(BasFunc)
     use F_NURBS_precision, only: rk, eps
     implicit none
 
@@ -124,7 +125,8 @@ module F_NURBS_core_basis_functions
     real(rk), intent(in)   :: para           !< dimensionless parameter value [0...1]
     integer , intent(in)   :: order          !< order of B-spline basis function, which should be computed
                                              !  degree = order-1
-    real(rk), intent(out)  :: BasFunc        !< value of the basis function at para
+
+    real(rk)               :: BasFunc        !< value of the basis function at para
 
     ! locals
     integer                :: num_knots
@@ -198,7 +200,7 @@ module F_NURBS_core_basis_functions
     deallocate(BasFuncTemp)
     return
 
-  end subroutine BasisFunctionOne
+  end function BasisFunctionOne
 
 
   !####################################################################################################
@@ -216,7 +218,7 @@ module F_NURBS_core_basis_functions
   !!@date    18.11.2020
   !!@remark BE CAREFUL A2.2 leaves order fixed. Here, in the inner loop N[r] has to be a copy of N[j].
   !####################################################################################################
-  pure subroutine BasisFunctionAllFI(degree, knot_vector, knot_index, para, BasFuncAll)
+  pure function BasisFunctionAllFI(degree, knot_vector, knot_index, para) result(BasFuncAll)
     use F_NURBS_precision, only: rk
     implicit none
     ! parameter
@@ -224,13 +226,15 @@ module F_NURBS_core_basis_functions
     real(rk), intent(in)  :: knot_vector(:) !< vector containing the knots
     integer , intent(in)  :: knot_index     !< the current knot index for para
     real(rk), intent(in)  :: para           !< the current parameter value
-    real(rk), intent(out) :: BasFuncAll(:)  !< array of basis function from 1st to max order
+
+    real(rk), allocatable :: BasFuncAll(:)  !< array of basis function from 1st to max order
     ! locals
     integer               :: j, jj
     real(rk)              :: BasFunc_prev, temp
     real(rk)              :: knv_left(degree), knv_right(degree)
-    real(rk)              :: BasFuncCp(size(BasFuncAll,dim=1))
+    real(rk)              :: BasFuncCp(degree+1)
     ! ----------------------------------------------------------------------------------------------
+    allocate(BasFuncAll(degree+1))
     BasFuncAll    = 0.0_rk
     BasFuncAll(1) = 1.0_rk
     BasFuncCp     = BasFuncAll
@@ -252,7 +256,7 @@ module F_NURBS_core_basis_functions
 
     return
 
-  end subroutine BasisFunctionAllFI
+  end function BasisFunctionAllFI
 
 
   !####################################################################################################
@@ -271,7 +275,7 @@ module F_NURBS_core_basis_functions
   !!@date    18.11.2020
   !!@remark BE CAREFUL A2.2 leaves order fixed.
   !####################################################################################################
-  pure subroutine BasisFunctionAllFO(degree, knot_vector, knot_index, para, BasFuncAll)
+  pure function BasisFunctionAllFO(degree, knot_vector, knot_index, para) result(BasFuncAll)
     use F_NURBS_precision, only: rk
     implicit none
     ! parameter
@@ -279,12 +283,14 @@ module F_NURBS_core_basis_functions
     real(rk), intent(in)  :: knot_vector(:) !< vector containing the knots
     integer , intent(in)  :: knot_index     !< the current knot index for para
     real(rk), intent(in)  :: para           !< the current parameter value
-    real(rk), intent(out) :: BasFuncAll(:)  !< array of basis function from 1st to max order
+
+    real(rk), allocatable :: BasFuncAll(:)  !< array of basis function from 1st to max order
     ! locals
     integer               :: j, jj
     real(rk)              :: BasFunc_prev, temp
     real(rk)              :: knv_left(degree), knv_right(degree)
     ! ----------------------------------------------------------------------------------------------
+    allocate(BasFuncAll(degree+1))
     BasFuncAll    = 0.0_rk
     BasFuncAll(1) = 1.0_rk
     knv_right     = 0.0_rk
@@ -304,7 +310,7 @@ module F_NURBS_core_basis_functions
 
     return
 
-  end subroutine BasisFunctionAllFO
+  end function BasisFunctionAllFO
 
   ! ----- BEZIER -------------
 
