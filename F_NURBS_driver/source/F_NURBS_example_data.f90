@@ -15,8 +15,7 @@ module example_data
   !####################################################################################################
   !>@brief Provides example data.
   !!@author Johannes Rieke
-  !!@version 0.1
-  !!@date 08.12.2018
+  !!@version 01.03.2021
   !####################################################################################################
   subroutine get_curve_example_data(example_curve,curve_example,degree,plt_filename)
     use F_NURBS_precision, only : rk
@@ -125,6 +124,18 @@ module example_data
       curve_example(1:3,6) = [13.000000000000000_rk, 5.000000000000000_rk,0.000000000000000_rk]
       curve_example(1:3,7) = [11.000000000000000_rk, 5.500000000000000_rk,0.000000000000000_rk]
       plt_filename = validation_folder//'Piegl1997_Figure9.8.png'
+    else if (example_curve == 10) then
+      ! *** arbitrary data
+      degree = 3
+      allocate(curve_example(3,7))
+      curve_example(1:3,1) = [ 0.000000000000000_rk, 0.000000000000000_rk,-5.000000000000000_rk]
+      curve_example(1:3,2) = [ 1.000000000000000_rk, 2.000000000000000_rk,0.000000000000000_rk]
+      curve_example(1:3,3) = [ 5.000000000000000_rk, 3.000000000000000_rk,7.000000000000000_rk]
+      curve_example(1:3,4) = [ 7.000000000000000_rk, 1.000000000000000_rk,0.000000000000000_rk]
+      curve_example(1:3,5) = [11.000000000000000_rk, 0.000000000000000_rk,3.000000000000000_rk]
+      curve_example(1:3,6) = [13.000000000000000_rk, 5.000000000000000_rk,0.000000000000000_rk]
+      curve_example(1:3,7) = [11.000000000000000_rk, 5.500000000000000_rk,1.000000000000000_rk]
+      plt_filename = validation_folder//'Arbitrary_data.png'
     end if
 
   end subroutine get_curve_example_data

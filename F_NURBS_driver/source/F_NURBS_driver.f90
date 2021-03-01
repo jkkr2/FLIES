@@ -30,7 +30,7 @@ program BSpline
   ! --- output flags
   !logical, parameter                       :: threeD = .true.
   logical, parameter                       :: threeD = .false.
-  integer, parameter                       :: example_curve   = 9
+  integer, parameter                       :: example_curve   = 10
   integer, parameter                       :: example_surface = 1
   integer, parameter                       :: plot_basis      = 0
 

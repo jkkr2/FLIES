@@ -13,13 +13,14 @@ module example_BSpline
   !!         Further, print a plot on screen.
   !!@author  Johannes Rieke
   !!@version 0.3
-  !!@date    12.02.2021
+  !!@date    01.03.2021
   !####################################################################################################
   subroutine gen_BSpline_curve(curve_points, degree, plot_basis, threeD, plt_filename)
     use F_NURBS_precision, only : rk
     use F_NURBS_core
     use F_NURBS_core_basis_functions, only : bas_func_t, calc_all_basis_functions
     use F_NURBS_core_fitting, only : b_spline_interpolation
+    use F_NURBS_export, only : nurbs_to_iges_curve
     use pyplot_module
     use mod_plot_base_functions
 
@@ -30,7 +31,7 @@ module example_BSpline
     logical              , intent(in) :: threeD            !< 3D or 2D plot
     character(len=100)   , intent(in) :: plt_filename
 
-    type(b_spline_interpolation)      :: my_bspline, my_bspline2
+    type(b_spline_interpolation)      :: bspline_crv(2)
     type(bas_func_t)                  :: basis_functions   !< basis functions from 1st to nth order
     integer                           :: i
     integer, parameter                :: nres = 201        !< resolution of discrete result points
@@ -52,14 +53,14 @@ module example_BSpline
 
     !
     !> Initialize: parameterization and base parameters
-    call my_bspline%interpolate(curve_points, degree)
+    call bspline_crv(1)%interpolate(curve_points, degree)
 
     !
     !> Calculate point on curve
     allocate(res_pts(3,nres))
     do i = 1, nres
       para = real(i-1,rk)/real(nres-1,rk)
-      res_pts(1:3,i) = my_bspline%evaluate(para)
+      res_pts(1:3,i) = bspline_crv(1)%evaluate(para)
     end do
 
 
@@ -69,7 +70,7 @@ module example_BSpline
 
     write(*,'("- Running B-Spline global interpolation on example ",a," with chord length parameterization...",/)') plt_filename(1:len_trim(plt_filename)-4)
 
-    call my_bspline2%interpolate(curve_points, degree, method = 'chord_length')
+    call bspline_crv(2)%interpolate(curve_points, degree, method = 'chord_length')
 
   !  ! make rational
   !  my_bspline2%rational=.true.
@@ -79,17 +80,19 @@ module example_BSpline
   !  my_bspline2%c_points_u(4,:)=1.0_rk
   !  my_bspline2%c_points_u(4,3)=10000.0_rk
 
+
+    ! create discrete points for plot
     allocate(res_pts2(3,nres))
     do i = 1, nres
       para = real(i-1,rk)/real(nres-1,rk)
-      res_pts2(1:3,i) = my_bspline2%evaluate(para)
+      res_pts2(1:3,i) = bspline_crv(2)%evaluate(para)
     end do
 
     !
     !> make control plots of basis functions
     if (plot_basis == 1) then
-      basis_functions = calc_all_basis_functions(my_bspline%order, my_bspline%knot_vector, 400)
-      call plot_base_functions(my_bspline%order,my_bspline%knot_vector,basis_functions)
+      basis_functions = calc_all_basis_functions(bspline_crv(2)%order, bspline_crv(2)%knot_vector, 400)
+      call plot_base_functions(bspline_crv(2)%order,bspline_crv(2)%knot_vector,basis_functions)
     end if
 
 
@@ -98,42 +101,47 @@ module example_BSpline
     !---------------------------------------------------------------------------------
 
     write(*,'("- Plot the result data...",//)')
-  !
-  ! ### use python plotter for visualization
-  block
-    character(len=200) :: t_order
-    character(len=200) :: t_knot_vector
-    character(len=400) :: title
+    !
+    ! ### use python plotter for visualization
+    block
+      character(len=200) :: t_order
+      character(len=200) :: t_knot_vector
+      character(len=400) :: title
 
-  i = size(my_bspline%knot_vector,dim=1)
-  write(t_knot_vector,'(F6.3,*(";",F6.3))') my_bspline%knot_vector(1), my_bspline%knot_vector(2:i)
-  write(t_order,'(i0.2)') my_bspline%order
-  title = 'Plot of b-spline for knot vector$=['//trim(t_knot_vector)//']$ \n with order '//t_order
-  if (.not.threeD) then
-    call plt1%initialize(grid=.true.,xlabel='x dim',figsize=[15,10],&
-                        title=trim(title),legend=.true.,axis_equal=.true.)
-    call plt1%add_plot(curve_points       (1,:) ,curve_points       (2,:)  ,label='input points'               ,linestyle='b-o' ,markersize=4,linewidth=1)
-    call plt1%add_plot(res_pts(1,:)             ,res_pts (2,:)             ,label='spline interp. centripetal' ,linestyle='C0-x',markersize=0,linewidth=1)
-    call plt1%add_plot(my_bspline%c_points(1,:) ,my_bspline%c_points(2,:)  ,label='control points centripetal' ,linestyle='C0:x',markersize=4,linewidth=1)
-    call plt1%add_plot(res_pts2(1,:)            ,res_pts2(2,:)             ,label='spline interp. chord length',linestyle='C1-x',markersize=0,linewidth=1)
-    call plt1%add_plot(my_bspline2%c_points(1,:),my_bspline2%c_points(2,:) ,label='control points chord length',linestyle='C1:o',markersize=4,linewidth=1)
-  else
-    call plt1%initialize(grid=.true.,xlabel='x dim',figsize=[15,10],&
-                        title='plot spline points and control points',legend=.true.,axis_equal=.true.,mplot3d=.true.)
-    call plt1%add_3d_plot(curve_points       (1,:),curve_points       (2,:),curve_points       (3,:) ,label='spline xy'  ,linestyle='b-o',markersize=4,linewidth=1)
-    call plt1%add_3d_plot(my_bspline%c_points(1,:),my_bspline%c_points(2,:),my_bspline%c_points(3,:) ,label='control  xy',linestyle='g:x',markersize=4,linewidth=1)
-    call plt1%add_3d_plot(res_pts (1,:), res_pts (2,:), res_pts (3,:), label='3D', linestyle='r-x', markersize=0, linewidth=1)
-    call plt1%add_3d_plot(res_pts2(1,:), res_pts2(2,:), res_pts2(3,:), label='points chord length',linestyle='c-x',markersize=0,linewidth=1)
-  end if
-  call plt1%showfig(pyfile=trim(plt_filename)//'.py')
-  !call plt1%savefig(figfile=trim(plt_filename),dpi='150')
+      i = size(bspline_crv(1)%knot_vector,dim=1)
+      write(t_knot_vector,'(F6.3,*(";",F6.3))') bspline_crv(1)%knot_vector(1), bspline_crv(1)%knot_vector(2:i)
+      write(t_order,'(i0.2)') bspline_crv(1)%order
+      title = 'Plot of b-spline for knot vector$=['//trim(t_knot_vector)//']$ \n with order '//t_order
+      if (.not.threeD) then
+        call plt1%initialize(grid=.true.,xlabel='x dim',figsize=[15,10],&
+                            title=trim(title),legend=.true.,axis_equal=.true.)
+        call plt1%add_plot(curve_points       (1,:) ,curve_points       (2,:)  ,label='input points'               ,linestyle='b-o' ,markersize=4,linewidth=1)
+        call plt1%add_plot(res_pts(1,:)             ,res_pts (2,:)             ,label='spline interp. centripetal' ,linestyle='C0-x',markersize=0,linewidth=1)
+        call plt1%add_plot(bspline_crv(1)%c_points(1,:) ,bspline_crv(1)%c_points(2,:)  ,label='control points centripetal' ,linestyle='C0:x',markersize=4,linewidth=1)
+        call plt1%add_plot(res_pts2(1,:)            ,res_pts2(2,:)             ,label='spline interp. chord length',linestyle='C1-x',markersize=0,linewidth=1)
+        call plt1%add_plot(bspline_crv(2)%c_points(1,:),bspline_crv(2)%c_points(2,:) ,label='control points chord length',linestyle='C1:o',markersize=4,linewidth=1)
+      else
+        call plt1%initialize(grid=.true.,xlabel='x dim',figsize=[15,10],&
+                            title='plot spline points and control points',legend=.true.,axis_equal=.true.,mplot3d=.true.)
+        call plt1%add_3d_plot(curve_points       (1,:),curve_points       (2,:),curve_points       (3,:) ,label='spline xy'  ,linestyle='b-o',markersize=4,linewidth=1)
+        call plt1%add_3d_plot(bspline_crv(1)%c_points(1,:),bspline_crv(1)%c_points(2,:),bspline_crv(1)%c_points(3,:) ,label='control  xy',linestyle='g:x',markersize=4,linewidth=1)
+        call plt1%add_3d_plot(res_pts (1,:), res_pts (2,:), res_pts (3,:), label='3D', linestyle='r-x', markersize=0, linewidth=1)
+        call plt1%add_3d_plot(res_pts2(1,:), res_pts2(2,:), res_pts2(3,:), label='points chord length',linestyle='c-x',markersize=0,linewidth=1)
+      end if
+      call plt1%showfig(pyfile=trim(plt_filename)//'.py')
+      !call plt1%savefig(figfile=trim(plt_filename),dpi='150')
 
-  end block
+    end block
 
-  !
-  ! --- clean up
-  deallocate(res_pts)
-  deallocate(res_pts2)
+    !---------------------------------------------------------------------------------
+    ! export to IGES
+    !---------------------------------------------------------------------------------
+    call nurbs_to_iges_curve(bspline_crv,'./validation/example_curve_iges')
+
+    !
+    ! --- clean up
+    deallocate(res_pts)
+    deallocate(res_pts2)
 
     return
 

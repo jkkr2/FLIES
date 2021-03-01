@@ -80,6 +80,7 @@
 		<Unit filename="../F_NURBSlib/source/F_NURBS_core_fitting.f90">
 			<Option weight="1" />
 		</Unit>
+		<Unit filename="../F_NURBSlib/source/F_NURBS_export.f90" />
 		<Unit filename="../F_NURBSlib/source/F_NURBS_parameterize.f90">
 			<Option weight="1" />
 		</Unit>
