@@ -475,7 +475,7 @@ module F_NURBS_core
     implicit none
     ! parameter
     class(b_spline_curve), intent(in)   :: this        !< b-spline base class
-    real(rk), intent(in)                :: para        !< current parameter value
+    real(rk), intent(in)                :: para        !< dimensionless parameter value [0...1]
     integer                             :: knot_index  !< index corresponding to para in knot vector
 
     ! locals

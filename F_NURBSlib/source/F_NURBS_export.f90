@@ -49,8 +49,8 @@ module F_NURBS_export
     character(len=3)              :: spec_description='1H0'     !< Descriptor indicating application protocol, application subset, Mil-specification or user-defined protocol or subset, if any.
   end type global_type
 
-  public  :: nurbs_to_iges_curve
-  !public  :: nurbs_to_brep_curve
+  public  :: export_to_iges_curve
+  public  :: export_to_brep_curve
 
 
   contains
@@ -62,7 +62,7 @@ module F_NURBS_export
   !!@version 0.1
   !!@date    28.02.2021
   !####################################################################################################
-  subroutine nurbs_to_iges_curve(curve_objects, filename)
+  subroutine export_to_iges_curve(curve_objects, filename)
     use F_NURBS_core, only : b_spline_curve
     implicit none
     ! parameter
@@ -73,7 +73,7 @@ module F_NURBS_export
     type(global_type)                     :: IGES_global
     integer                               :: i, j, k
     integer                               :: uio
-    character(len=*), parameter           :: ending = '.igs'
+    character(len=*), parameter           :: file_extension = '.igs'
     character(len=72)                     :: t_field_72
     character(len=2000)                   :: t_field_big
     character(len=*), parameter           :: Start_Section     = 'S'
@@ -108,7 +108,7 @@ module F_NURBS_export
 
 
     !>2.0 write file
-    open(newunit=uio,file=trim(filename)//ending)
+    open(newunit=uio,file=trim(filename)//file_extension)
 
     !>2.1 start section
     t_field_72 = 'IGES Export from F_NURBS'
@@ -424,7 +424,7 @@ module F_NURBS_export
     !! 10+A+4*K      Y(K)    Real
     !! 11+A+4*K      Z(K)    Real
     !! 12+A+4*K      V(0)    Real Starting parameter value
-    !! 13+A+4*K      V(1)    Real Ending parameter value
+    !! 13+A+4*K      V(1)    Real file_extension parameter value
     !! 14+A+4*K      XNORM   Real Unit normal (if curve is planar)
     !! 15+A+4*K      YNORM   Real
     !! 16+A+4*K      ZNORM   Real
@@ -498,7 +498,221 @@ module F_NURBS_export
     deallocate(IGES_global%author)
 
     return
-  end subroutine nurbs_to_iges_curve
+  end subroutine export_to_iges_curve
+
+
+
+  !####################################################################################################
+  !>@brief Converts a b-spline entity in 3D space into the BREP format.
+  !!       https://dev.opencascade.org/doc/occt-6.7.0/overview/html/occt_brep_format.html
+  !!       https://dev.opencascade.org/doc/overview/html/specification__brep_format.html
+  !!@author  J.Rieke
+  !!@version 0.1
+  !!@date    05.03.2021
+  !####################################################################################################
+  subroutine export_to_brep_curve(curve_objects, filename)
+    use F_NURBS_core, only : b_spline_curve
+    implicit none
+    ! parameter
+    class(b_spline_curve), intent(in) :: curve_objects(:) !< F_NURBS curve objects
+    character(len=*)    , intent(in)  :: filename         !< filename for iges file without file typ end
+
+    ! locals
+    integer                               :: i, j, k
+    integer                               :: uio
+    character(len=*), parameter           :: file_extension='.brep'
+    integer, parameter                    :: nmax = 2             ! number of independent variables line/curfe -> 1, plane/surface -> 2
+    integer                               :: number_indep         ! line/curfe -> 1, plane/surface -> 2
+    integer                               :: number_dep           ! 2D -> 2, 3D -> 3
+    logical                               :: rational             ! Logical flag indicating TRUE. If C(2) < 0.
+    integer                               :: order(nmax)          ! Array of spline orders for each independent variable
+    integer                               :: number_coeff(nmax)   ! Array of index bounds for the coefficient array (tensor), which are the
+                                                                  ! numbers of b-spline basis functions (by independent variable) for each
+                                                                  ! component of the tensor product basis.
+    integer                               :: max_num_coeff
+    real(rk)                              :: para_lower_bound(nmax), para_upper_bound(nmax)
+    integer                               :: low_bound, up_bound
+    integer                               :: num_curves
+    integer                               :: record_type, rational_flag, bf_degree, bf_pole_count, bf_knot_count
+    real(rk), allocatable                 :: b_coefficients(:)
+    real(rk), allocatable                 :: vertex_min(:,:), vertex_max(:,:)
+    character(len=*), parameter           :: csubr='export_to_brep_curve'
+
+    ! --------------------------------------------------------------------------------------------------
+    !>1.0 write file
+    open(newunit=uio,file=trim(filename)//file_extension)
+    !>1.1 header
+    write(uio,'("DBRep_DrawableShape")')
+    write(uio,'(" ")')
+    write(uio,'("CASCADE Topology V1, (c) Matra-Datavision")')
+    !>1.2 origin, orientation, scale
+    write(uio,'("Locations 1")')
+    write(uio,'("1")')
+    ! as is -> no transformation
+    write(uio,'(4i15)') 1,0,0,0
+    write(uio,'(4i15)') 0,1,0,0
+    write(uio,'(4i15)') 0,0,1,0
+
+    ! number of 2D curves not used, even if present
+    write(uio,'("Curve2ds",i8)') 0
+
+    num_curves = size(curve_objects,dim=1)
+
+    !>2.0 write curves
+    write(uio,'("Curves",i8)') num_curves
+
+    !>2.1 get spline information
+    allocate(vertex_min(3,num_curves))
+    allocate(vertex_max(3,num_curves))
+    vertex_min = 0.0_rk
+    vertex_max = 0.0_rk
+    do i = 1, num_curves
+
+      !>2.2 check whether it is 3D
+      if(curve_objects(i)%dimension /= 3)then
+        write(*,'(a": only 3D splines implemented!")') csubr
+        read(*,*)
+        stop
+      end if
+
+      !>2.3 B-spline definition of a curve in BREP: type 7 == B-spline curve
+      record_type = 7
+
+      !>2.4 Check whether it is rational or non-rational
+      if(curve_objects(i)%rational) then
+        !>@todo extend the capability for rational splines also
+        rational_flag = 1
+        write(*,'("Error: rational B-Splines are not supported by the current version of ",a," Use the IGS export insteat!")') csubr
+        read(*,*)
+        stop
+      else
+        rational_flag = 0
+      end if
+
+      !>2.5 write B-Spline data
+      ! header (record_type=7,rational_flag r, 0, degree m, pole count n == number control points, multiplicity knot count k == number of knots)+
+      ! if rational: control points (x, y, z, weight)
+      ! if not rational: control points (x, y, z)
+      ! knot multiplicity is only on the first and last knot with rank of order (=degree+1)
+      !
+      if (curve_objects(i)%rational) then
+        ! include weights after control points
+        !<@todo extend to rational b-splines
+!        write(uio,'(4i2,2i6,*(es20.10))') record_type,rational_flag,0,curve_objects(i)%order-1,curve_objects(i)%num_cpoints,curve_objects(i)%num_knots,b_coefficients
+      else if (.not. curve_objects(i)%rational) then
+        ! no weights only controlpoints
+        write(uio,'(4i2,2i6)',advance='NO') record_type,rational_flag,0,curve_objects(i)%order-1,curve_objects(i)%num_cpoints,curve_objects(i)%num_knots-2*(curve_objects(i)%order-1)
+        do k = 1, curve_objects(i)%num_cpoints
+          write(uio,'(*(es20.10))',advance='NO') curve_objects(i)%c_points(1:3,k)
+        end do
+        write(uio,'("")',advance='YES')
+      end if
+      write(uio,'(*(es20.10,i2))',advance='NO') 0.0_rk,curve_objects(i)%order
+      if(curve_objects(i)%num_knots.gt.2)then
+        do j = curve_objects(i)%order, curve_objects(i)%num_cpoints-1
+          write(uio,'(*(es20.10,i2))',advance='NO') curve_objects(i)%knot_vector(j),1
+        end do
+      end if
+      write(uio,'(*(es20.10,i2))',advance='YES') 1.0_rk,curve_objects(i)%order
+
+!      !>3.0 gather information for vertices and edges, which are necessary for BREP
+!      j = minloc(dtmemd(low_bound+6+bf_degree+  bf_pole_count:low_bound+6+bf_degree+2*bf_pole_count-1),dim=1)
+!      vertex_min(1,i) = dtmemd(low_bound+6+bf_degree+  bf_pole_count+j-1)
+!      vertex_min(2,i) = dtmemd(low_bound+6+bf_degree+2*bf_pole_count+j-1)
+!      vertex_min(3,i) = dtmemd(low_bound+6+bf_degree+3*bf_pole_count+j-1)
+!      j = maxloc(dtmemd(low_bound+6+bf_degree+  bf_pole_count:low_bound+6+bf_degree+2*bf_pole_count-1),dim=1)
+!      vertex_max(1,i) = dtmemd(low_bound+6+bf_degree+  bf_pole_count+j-1)
+!      vertex_max(2,i) = dtmemd(low_bound+6+bf_degree+2*bf_pole_count+j-1)
+!      vertex_max(3,i) = dtmemd(low_bound+6+bf_degree+3*bf_pole_count+j-1)
+
+    end do
+
+    write(uio,'("Polygon3D",i8)') 0
+    !<@todo polygon is needed for FreeCAD, add it
+    write(uio,'("PolygonOnTriangulations",i8)') 0
+    write(uio,'("Surfaces",i8)') 0
+    write(uio,'("Triangulations",i8)') 0
+    write(uio,'(" ")')
+!
+!    !>4.0 write BREP information for vertices and edges (very unclear for what reason OpenCascade needs these information...)
+!    write(uio,'("TShapes ",i0)') num_curves*3+2
+!    write(uio,'("Ve")')
+!    write(uio,'( ES12.4)') 1.0e-7_rk
+!    write(uio,'(3ES18.6)') vertex_min(1:3,1)
+!    write(uio,'(2(I0,X))') 0,0
+!
+!    write(uio,'(" ")')
+!    write(uio,'("0101101")')
+!    write(uio,'("*")')
+!    write(uio,'("Ve")')
+!    write(uio,'( ES12.4)') 1.0e-7_rk
+!    write(uio,'(3ES18.6)') vertex_max(1:3,1)
+!    write(uio,'(2(I0,X))') 0,0
+!
+!    write(uio,'(" ")')
+!    write(uio,'("0101101")')
+!    write(uio,'("*")')
+!    write(uio,'("Ed")')
+!    write(uio,'( ES12.4, 3I2)') 1.0e-7_rk, 1, 1, 0
+!    write(uio,'(1I1,4I)') 1,1,0,0,1
+!    write(uio,'(1I1,2I)') 5,1,0
+!    write(uio,'(1I1   )') 0
+!
+!    do i = 2, num_curves
+!      write(uio,'(" ")')
+!      write(uio,'("0101000")')
+!      write(uio,'("+",i0," 0 -",i0," 0 *")')  (num_curves*3+2)-3*(i-2),(num_curves*3+2)-3*(i-2)-1
+!      write(uio,'("Ve")')
+!      write(uio,'( ES12.4)') 1.0e-7_rk
+!      write(uio,'(3ES18.6)') vertex_min(1:3,i)
+!      write(uio,'(2(I0,X))') 0,0
+!
+!      write(uio,'(" ")')
+!      write(uio,'("0101101")')
+!      write(uio,'("*")')
+!      write(uio,'("Ve")')
+!      write(uio,'( ES12.4)') 1.0e-7_rk
+!      write(uio,'(3ES18.6)') vertex_max(1:3,i)
+!      write(uio,'(2(I0,X))') 0,0
+!
+!      write(uio,'(" ")')
+!      write(uio,'("0101101")')
+!      write(uio,'("*")')
+!      write(uio,'("Ed")')
+!      write(uio,'( ES12.4, 3I2)') 1.0e-7_rk, 1, 1, 0
+!      write(uio,'(1I1,4I)') 1,i,0,0,1
+!      write(uio,'(1I1,2I)') 5,i,0
+!      write(uio,'(1I1   )') 0
+!    end do
+!
+!    write(uio,'(" ")')
+!    write(uio,'("0101000")')
+!    write(uio,'("+5 0 -4 0 *")')
+!    write(uio,'("Co")')
+!
+!    write(uio,'(" ")')
+!    write(uio,'("0100000")')
+!    do i = 1, num_curves
+!      write(uio,'("+",I0," 0 ")',advance='NO') (num_curves-(i-1))*3
+!      if(mod(i,10).eq.0) write(uio,'(" ")',advance='YES')
+!    end do
+!    write(uio,'("*")',advance='YES')
+!    write(uio,'("Co")')
+!
+!
+!    write(uio,'(" ")')
+!    write(uio,'("1100000")')
+!    write(uio,'("+2 1 *")')
+!    write(uio,'(" ")')
+!    write(uio,'("+1 0")',advance='NO')
+
+    close(uio)
+
+!    deallocate(vertex_min)
+!    deallocate(vertex_max)
+
+    return
+  end subroutine export_to_brep_curve
 
 
 

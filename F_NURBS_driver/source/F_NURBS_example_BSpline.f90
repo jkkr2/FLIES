@@ -20,7 +20,7 @@ module example_BSpline
     use F_NURBS_core
     use F_NURBS_core_basis_functions, only : bas_func_t, calc_all_basis_functions
     use F_NURBS_core_fitting, only : b_spline_interpolation
-    use F_NURBS_export, only : nurbs_to_iges_curve
+    use F_NURBS_export, only : export_to_iges_curve, export_to_brep_curve
     use pyplot_module
     use mod_plot_base_functions
 
@@ -134,9 +134,11 @@ module example_BSpline
     end block
 
     !---------------------------------------------------------------------------------
-    ! export to IGES
+    ! export to IGES and BREP
     !---------------------------------------------------------------------------------
-    call nurbs_to_iges_curve(bspline_crv,'./validation/example_curve_iges')
+    call export_to_iges_curve(bspline_crv,'./validation/example_curve_iges')
+    call export_to_brep_curve(bspline_crv,'./validation/example_curve_brep')
+
 
     !
     ! --- clean up
