@@ -144,6 +144,7 @@ module F_NURBS_core
     procedure, pass(this), private :: find_knot_span_index                                   !< find the corresponding knot span to a give parameter value
     procedure, pass(this), private :: build_set_linear_equations                             !< set up the system of linear equation to calculate the control points
     procedure, pass(this), public  :: get_greville                                           !< get the Greville abscissae
+    procedure, pass(this), public  :: arclength                                              !< get the arclength of the curve
     !>@todo procedure :: check_integrity ! implement as hidden utility procedure
   end type b_spline_curve
 
@@ -989,6 +990,84 @@ module F_NURBS_core
 
     return
   end function get_greville
+
+
+
+  !####################################################################################################
+  !>@brief   Calculates the arc length of a curve
+  !!
+  !!         The curve arc length s is approximated by numerical integration (Gauss-Legendre quadrature) from
+  !!         the euclidian distance in geometrical space [Patrialakis2001]. <br>
+  !!         \f$s(t) = \int_{t_0}^{t_1} ds = \int_{t_0}^{t_1}\sqrt{\dot{x}(t)^2 + \dot{y}(t)^2 + \dot{z}(t)^2} dt\f$ <br>
+  !!
+  !!         The discrete equation for order n with Legendre polynimial roots \f$x_i\f$ and weights \f$w_i\f$ is: <br>
+  !!         \f$s(t) = \sum_{i=1}^{n}{w_i f(x_i)} = \boldsymbol{w} \cdot \sum_{i=1}^{n}{f(x_i)}
+  !!                 = \boldsymbol{w} \cdot \sum_{i=1}^{n}{\sqrt{\dot{x}(x_i)^2 + \dot{y}(x_i)^2 + \dot{z}(x_i)^2}}\f$
+  !!
+  !!@author  Johannes Rieke
+  !!@version 0.1
+  !!@date    08.03.2021
+  !####################################################################################################
+  impure function arclength(this, t_0_in, t_1_in)
+    use F_NURBS_aux_math, only : gaussquad
+    implicit none
+    ! parameter
+    class(b_spline_curve), intent(in)           :: this      !< b-spline base class
+    real(rk)             , intent(in), optional :: t_0_in    !< starting parameter value
+    real(rk)             , intent(in), optional :: t_1_in    !< ending parameter value
+    real(rk)                                    :: arclength !< the arc length in control point units
+
+    ! locals
+    integer :: i
+    integer :: num_unique_knots
+    real(rk)              :: t_0, t_1
+    real(rk), allocatable :: unique_knots(:)
+    real(rk), allocatable :: t_para(:)
+    real(rk), allocatable :: w_para(:)
+    real(rk), allocatable :: dx(:,:)
+    real(rk), allocatable :: roots_and_weights(:,:)
+
+    ! get start and end
+    t_0 = 0.0_rk
+    t_1 = 1.0_rk
+
+    ! get roots and weights for number of integration points == order
+    roots_and_weights = gaussquad(this%order)
+
+    ! unique knots
+    !<@todo handle special case with internal knot multiplicitiy
+    num_unique_knots = this%num_knots - (this%order-1) * 2
+    allocate(unique_knots(num_unique_knots))
+    unique_knots = this%knot_vector(this%order:this%order+num_unique_knots-1)
+
+    ! calculate the parameters from the roots by changing interval from [-1,1] to [0,1]
+    allocate(t_para(num_unique_knots-1))
+    allocate(w_para(num_unique_knots-1))
+    do i = 1, num_unique_knots-1
+      t_para(i) = (roots_and_weights(1,i)+1.0_rk)/2.0_rk * (unique_knots(i+1)-unique_knots(i)) + unique_knots(i)
+      w_para(i) = (roots_and_weights(2,i)       )/2.0_rk * (unique_knots(i+1)-unique_knots(i))
+    end do
+
+    ! get all first derivatives at the integration points t_para
+    !>@todo add first derivative calculation for b-spline curves
+    allocate(dx(this%dimension,num_unique_knots-1))
+    ! dx = this%derivative(t_para)
+    do i = 1, num_unique_knots-1
+      dx(1:3,i) = [1._rk,0._rk,0._rk] ! dummy for testing
+    end do
+
+    ! calculate finally the arc length
+    arclength = dot_product(norm2(dx,dim=1),w_para)
+
+    ! cleanup
+    deallocate(unique_knots)
+    deallocate(t_para)
+    deallocate(w_para)
+    deallocate(dx)
+    deallocate(roots_and_weights)
+
+    return
+  end function arclength
 
   !####################################################################################################
   !>@brief Compute 2D knot vector according to Piegl page 376, equation (9.25) from Piegl @cite Piegl1997

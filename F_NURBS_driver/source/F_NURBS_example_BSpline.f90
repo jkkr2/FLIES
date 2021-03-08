@@ -23,6 +23,7 @@ module example_BSpline
     use F_NURBS_export, only : export_to_iges_curve, export_to_brep_curve
     use pyplot_module
     use mod_plot_base_functions
+    use F_NURBS_aux_math, only : gaussquad
 
     implicit none
     real(rk), allocatable, intent(in) :: curve_points(:,:) !< points for bspline interpolation
@@ -138,6 +139,18 @@ module example_BSpline
     !---------------------------------------------------------------------------------
     call export_to_iges_curve(bspline_crv,'./validation/example_curve_iges')
     call export_to_brep_curve(bspline_crv,'./validation/example_curve_brep')
+
+    ! test
+    block
+!      real(rk), allocatable :: dummy(:,:)
+      real(rk)              :: arclength
+!      dummy = gaussquad(4)
+!      write(*,'(4ES16.7)') dummy(1,:)
+!      write(*,'(4ES16.7)') dummy(2,:)
+      arclength = bspline_crv(2)%arclength()
+      write(*,*) arclength
+    end block
+
 
 
     !

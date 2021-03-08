@@ -2,14 +2,15 @@
 !####################################################################################################
 !>@brief Part of F_NURBS_core module contains the auxiliary mathematical functions.
 !!@author  Johannes Rieke
-!!@version 0.1
-!!@date    31.09.2018
+!!@version 0.2
+!!@date    08.03.2021
 !####################################################################################################
 module F_NURBS_aux_math
   implicit none
 
   private
   public :: factorial
+  public :: gaussquad
 
   contains
 
@@ -40,5 +41,82 @@ module F_NURBS_aux_math
     return
 
   end function factorial
+
+
+  !##############################################################################
+  !>@brief  Calculates the x-positions and weights for Gauss-Legendre numerical
+  !!        integration.<br>
+  !!        Original code is based an Rosettacode:<br>
+  !!        (https://rosettacode.org/wiki/Numerical_integration/Gauss-Legendre_Quadrature#Fortran)<br>
+  !!        In this version the precision is given by the library precision.
+  !!
+  !!@date   08.03.2021
+  !!@author JRieke
+  !##############################################################################
+  function gaussquad(n)
+    use F_NURBS_precision, only : rk, EPS
+    implicit none
+
+    ! parameter
+    integer, intent(in)   :: n              !< number of integration points
+    real(rk), allocatable :: gaussquad(:,:) !< 2D array of n-times x-postions and weights
+
+    ! locals
+    integer               :: i,  k, iter
+    real(rk)              :: x, f, df, dx
+    integer, parameter    :: max_iter = 10          ! maximum iterations for weight calculation
+    real(rk), parameter   :: pi = 4._rk*atan(1._rk) ! pi
+    real(rk), allocatable :: p0(:), p1(:), tmp(:)   ! these are dynamically change size with automatic reallocation on lhs
+
+    allocate(gaussquad(2,n))
+
+    !~ allocate(p0 (n  ))
+    !~ allocate(p1 (n+1))
+    !~ allocate(tmp(n+1))
+
+    !>1.0 Calculate the Legendre polynomial parameters up to nth degree by recursive
+!    p0 = [1._rk]
+!    p1 = [1._rk, 0._rk]
+     allocate(p0,source=[1._rk])
+     allocate(p1,source=[1._rk, 0._rk])
+
+    do k = 2, n
+       tmp = (real(2*k-1,rk)*[p1,0._rk] - real(k-1,rk)*[0._rk, 0._rk, p0]) / real(k,rk)
+       p0  = p1
+       p1  = tmp
+    end do
+!    print '(E8.2)', p1
+
+    !>2.0 Calulate the roots x of the Legendre polynomial and weights
+    do i = 1, n
+
+      !>2.1 Start point guess x_0 for the i-th root of a n-order polynomial P_n <br>
+      !! \f$x_0 = cos\left(\pi \frac{i-0.25}{n+0.5} \right)\f$
+      !
+      x = cos(pi*(real(i,rk)-0.25_rk)/(real(n,rk)+0.5_rk))
+
+      !>2.2 Iterate with Newton-Raphson to get roots x of  P_n <br>
+      !! \f$x_{n+1} = x_n - \frac{f(x_n)}{f'(x_n)}\f$
+      do iter = 1, max_iter
+        f  = p1(1)
+        df = 0._rk
+        do k = 2, size(p1,dim=1)
+          df = f + x*df
+          f  = p1(k) + x * f
+        end do
+        dx = f / df
+        x  = x - dx
+        if (abs(dx)<EPS) exit
+      end do
+
+      ! save data, if converged or max_iter reached
+      gaussquad(1,n-i+1) = x
+      gaussquad(2,n-i+1) = 2._rk / ((1._rk-x**2) * df**2)
+    end do
+
+    !~ write(*,*) size(p0,dim=1)
+    !~ write(*,*) size(p1,dim=1)
+    !~ write(*,*) size(tmp,dim=1)
+  end function gaussquad
 
 end module F_NURBS_aux_math
