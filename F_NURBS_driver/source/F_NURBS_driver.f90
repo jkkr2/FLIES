@@ -62,7 +62,7 @@ program BSpline
 
   call get_example_data(example_curve,curve_points,degree,plt_filename)
 !  call gen_BSpline_curve(curve_points, size(curve_points,dim=2)-1, plot_basis, threeD, plt_filename)
-  call gen_BSpline_curve(curve_points, degree, plot_basis, threeD, plt_filename)
+  call gen_BSpline_curve(curve_points, degree, plot_basis=1, threeD=threeD, plt_filename=plt_filename)
 !  call gen_BSpline_curve(curve_points, degree, plot_basis, threeD, plt_filename)
   call gen_BSpline_curve_deriv(curve_points, degree, threeD, plt_filename)
 !  call gen_BSpline_curve_deriv(curve_points, size(curve_points,dim=2)-1, threeD, plt_filename)

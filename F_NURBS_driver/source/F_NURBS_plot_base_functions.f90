@@ -23,9 +23,9 @@ module mod_plot_base_functions
     character(len=100)          :: t_knot_vector
     character(len=200)          :: filename
     character(len=20)           :: label
-    character(len=4), parameter :: line_style(18) = ['b-o ','g-o ','r-o ','k-o ','c-o ','m-o ', &
-                                                     'b:o ','g:o ','r:o ','k:o ','c:o ','m:o ', &
-                                                     'b.-o','g.-o','r.-o','k.-o','c.-o','m.-o']
+    character(len=4), parameter :: line_style(18) = ['C0-o ','C1-o ','C2-o ','C3-o ','C4-o ','C5-o ', &
+                                                     'C0:o ','C1:o ','C2:o ','C3:o ','C4:o ','C5:o ', &
+                                                     'C0.-o','C1.-o','C2.-o','C3.-o','C4.-o','C5.-o']
 
     !
     ! ### number of knots

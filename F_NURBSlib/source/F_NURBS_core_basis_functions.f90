@@ -203,6 +203,144 @@ module F_NURBS_core_basis_functions
   end function BasisFunctionOne
 
 
+
+  !####################################################################################################
+  !>@brief Calculates the non-vanishing basis function \f$N_{i,j}\f$ for a given parameter at given order
+  !!       for 0th to kth derivative. Similar to algorithmus A2.5 page 76 @cite Piegl1997.<br>
+  !!              i = knot span index <br>
+  !!              j = order
+  !! basis function = \f$N^(k)_{i,j}\f$
+  !!
+  !!@author  Johannes Rieke
+  !!@version 0.1
+  !!@date    13.03.2021
+  !!@todo    Make checks and make plots analogue to calc_all_basis_functions
+  !####################################################################################################
+  pure function DerBasisFunctionOne(degree, knot_vector, knot_index, para, order, kth_deriv) result(DerBasFunc)
+    use F_NURBS_precision, only: rk, eps
+    implicit none
+
+    ! parameter
+    integer , intent(in)   :: degree         !< degree = order -1
+    real(rk), intent(in)   :: knot_vector(:) !< vector containing the knots
+    integer , intent(in)   :: knot_index     !< index i for knot span (has to be computed with find span routine)
+    real(rk), intent(in)   :: para           !< dimensionless parameter value [0...1]
+    integer , intent(in)   :: order          !< order of B-spline basis function, which should be computed
+                                             !  degree = order-1
+    integer , intent(in)   :: kth_deriv      !< highest degree of derivative to compute k = [0,...]
+
+    real(rk)               :: DerBasFunc(kth_deriv+1)  !< value of the basis functions at para from 0th to kth derivative
+
+    ! locals
+    integer                :: num_knots
+    integer                :: j, jj, k
+    real(rk)               :: knv_left, knv_right
+    real(rk)               :: BasFunc_prev, temp
+    real(rk), allocatable  :: BasFuncTemp(:,:)
+    real(rk), allocatable  :: DerBasFuncTemp(:)
+    ! ----------------------------------------------------------------------------------------------
+    DerBasFunc = 0.0_rk
+    num_knots  = size(knot_vector,dim=1)
+
+    ! *** knot index have to be lower than num_knots-order
+    if (knot_index .gt. num_knots-order) then
+      DerBasFunc = 0.0_rk
+      return
+    end if
+
+    ! *** Special cases (maybe not valid for derivatives)
+!    if ( (knot_index .eq. 1                  .and. abs(para - knot_vector(1        )) .le. eps) .or. &
+!    &    (knot_index .eq. num_knots-degree-1 .and. abs(para - knot_vector(num_knots)) .le. eps)      ) then
+!      DerBasFunc = 1.0_rk
+!      return
+!    end if
+
+    !> *** One local property of basis functions is, that they are zero, if parameter value lies out of the interval
+    !!     of the knot vector.
+    if (para .lt. knot_vector(knot_index      ) .or. &
+    &   para .gt. knot_vector(knot_index+order)      ) then
+      DerBasFunc = 0.0_rk
+      return
+    end if
+
+    ! *** initialize 1st order functions -> N_{i,1}
+    allocate(BasFuncTemp(order,order))
+    do j = 1, order
+      if ( para >= knot_vector(knot_index+j-1) .and. para < knot_vector(knot_index+j) ) then
+        BasFuncTemp(j,1) = 1.0_rk
+      else
+        BasFuncTemp(j,1) = 0.0_rk
+      end if
+    end do
+
+    ! *** calculate full triangular table -> N_{1:order,1:order}
+    triangle: do k = 2, order
+      if (abs(BasFuncTemp(1, k-1)) .lt. eps ) then
+        BasFunc_prev = 0.0_rk
+      else
+        !if N_{i,0} > 0 -> N_{i,1} = (u-u_i)/(u_ip-u_i) * N_{i,0}
+        BasFunc_prev = ( (para                        - knot_vector(knot_index)) /  &
+        &                (knot_vector(knot_index+k-1) - knot_vector(knot_index)) )  * BasFuncTemp(1, k-1)
+      end if
+
+      do j = 1, order-k+1
+        knv_left  = knot_vector(knot_index+j    )
+        knv_right = knot_vector(knot_index+j+k-1)
+        if (abs(BasFuncTemp(j+1,k-1)) .lt. eps) then  ! if N_{i+1,degree-k} == 0 -> N_{i+1,degree-k+1} = 0
+          BasFuncTemp(j,k) = BasFunc_prev
+          BasFunc_prev     = 0.0_rk
+        else
+          temp             = BasFuncTemp(j+1,k-1)/ (knv_right-knv_left)
+          BasFuncTemp(j,k) = BasFunc_prev + (knv_right-para         ) * temp
+          BasFunc_prev     =                (          para-knv_left) * temp
+        end if
+      end do
+
+    end do triangle
+
+    ! *** save value
+    DerBasFunc(1) = BasFuncTemp(1,order)
+
+    ! *** now compute the derivatives of the basis functions
+    ! k == 2 is the 1th derivative
+    allocate(DerBasFuncTemp(kth_deriv+1))
+    derivatives: do k = 2, kth_deriv+1
+      ! get the appropriate column in the basis function triangle
+      DerBasFuncTemp(1:k) = BasFuncTemp(1:k,order-k+1)
+
+      ! compute the derivative of the remaining triangle to tip
+      do jj = 2, k
+        if (abs(DerBasFuncTemp(1)) < eps) then
+          BasFunc_prev = 0.0_rk
+        else                                          !knot_index+order-k+1+jj-1
+          BasFunc_prev = DerBasFuncTemp(1)/ (knot_vector(knot_index+order-k+jj) - knot_vector(knot_index))
+        end if
+
+        do j = 1, k-jj
+          knv_left  = knot_vector(knot_index+j           )
+          knv_right = knot_vector(knot_index+j+order+jj-1)
+          if (abs(DerBasFuncTemp(j+1)) .lt. eps) then
+            DerBasFuncTemp(j) = real(order-k+jj,rk) * BasFunc_prev
+            BasFunc_prev      = 0.0_rk
+          else
+            temp              = DerBasFuncTemp(j+1)/ (knv_right-knv_left)
+            DerBasFuncTemp(j) = real(order-k+jj,rk) * (BasFunc_prev-temp)
+            BasFunc_prev      = temp
+          end if
+        end do
+
+      end do
+
+      ! save tip of the triangular aka derivative of needed order
+      DerBasFunc(k) = DerBasFuncTemp(1)
+
+    end do derivatives
+
+    deallocate(BasFuncTemp)
+    return
+
+  end function DerBasisFunctionOne
+
   !####################################################################################################
   !>@brief Calculates the non-vanishing basis functions \f$ N_{i,j}(para) \f$ for a given, fixed
   !!       knot span index i and a given parameter para at given degree j similar to Piegl @cite Piegl1997
