@@ -18,7 +18,7 @@ module example_BSpline
   subroutine gen_BSpline_curve(curve_points, degree, plot_basis, threeD, plt_filename)
     use F_NURBS_precision, only : rk
     use F_NURBS_core
-    use F_NURBS_core_basis_functions, only : bas_func_t, calc_all_basis_functions
+    use F_NURBS_core_basis_functions, only : bas_func_t, calc_all_basis_functions, calc_all_basis_functions_der
     use F_NURBS_core_fitting, only : b_spline_interpolation
     use F_NURBS_export, only : export_to_iges_curve, export_to_brep_curve
     use pyplot_module
@@ -34,6 +34,7 @@ module example_BSpline
 
     type(b_spline_interpolation)      :: bspline_crv(2)
     type(bas_func_t)                  :: basis_functions   !< basis functions from 1st to nth order
+    type(bas_func_t)                  :: basis_functions_der!< basis functions from 1st to nth derivativ at highest order
     integer                           :: i
     integer, parameter                :: nres = 201        !< resolution of discrete result points
     real(rk), allocatable             :: res_pts(:,:), res_pts2(:,:)
@@ -94,6 +95,8 @@ module example_BSpline
     if (plot_basis == 1) then
       basis_functions = calc_all_basis_functions(bspline_crv(2)%order, bspline_crv(2)%knot_vector, 400)
       call plot_base_functions(bspline_crv(2)%order,bspline_crv(2)%knot_vector,basis_functions)
+      basis_functions_der = calc_all_basis_functions_der(bspline_crv(2)%order, bspline_crv(2)%knot_vector, 2, 400)
+      call plot_base_functions_der(bspline_crv(2)%order,2,bspline_crv(2)%knot_vector,basis_functions_der)
     end if
 
 

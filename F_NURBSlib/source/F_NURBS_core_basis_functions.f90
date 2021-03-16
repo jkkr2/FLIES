@@ -16,7 +16,8 @@ module F_NURBS_core_basis_functions
 
   !> B-spline related routines
   public :: calc_all_basis_functions
-  public :: BasisFunctionOne
+  public :: calc_all_basis_functions_der
+  !public :: BasisFunctionOne
   public :: BasisFunctionAllFI
   public :: BasisFunctionAllFO
 
@@ -40,7 +41,7 @@ module F_NURBS_core_basis_functions
     real(rk), allocatable, public :: bas_func(:,:,:)  !< basis function data,
                                                       !! first  index -> data,
                                                       !! second index -> 1==base function N_{1,j}, 2==base function N_{2,j}
-                                                      !! third  index -> order
+                                                      !! third  index -> order or nth derivative
   end type bas_func_t
 
 
@@ -84,6 +85,7 @@ module F_NURBS_core_basis_functions
     allocate(basis_functions%bas_func(resolution,num_knots,order))
     basis_functions%bas_func = 0.0_rk
 
+    ! *** calculate equidistant parameter values [0...1]
     do i = 1, resolution
       basis_functions%para_data(i) = real(i-1,rk)/real(resolution-1,rk)
     end do
@@ -93,7 +95,7 @@ module F_NURBS_core_basis_functions
     do i = 1, resolution
       do i_knot = 1, num_knots-order
         do i_order = 1, order
-          basis_functions%bas_func(i,i_knot,i_order) = BasisFunctionOne(order-1, knot_vector, i_knot, basis_functions%para_data(i), i_order)
+          basis_functions%bas_func(i,i_knot,i_order) = BasisFunctionOne(i_order-1, knot_vector, i_knot, basis_functions%para_data(i))
         end do
       end do
     end do
@@ -101,6 +103,62 @@ module F_NURBS_core_basis_functions
     return
 
   end function calc_all_basis_functions
+
+  !####################################################################################################
+  !>@brief Calculates all basis functions at highest order and the nth derivatives for a corresponding knot vector.
+  !!@author  Johannes Rieke
+  !!@version 0.1
+  !!@date    16.03.2021
+  !####################################################################################################
+  function calc_all_basis_functions_der(order, knot_vector, kth_deriv, resolution_in) result(basis_functions)
+    use F_NURBS_precision, only: rk
+    implicit none
+    ! parameter
+    integer                      , intent(in   ) :: order             !< highest order of basis function
+    real(rk)                     , intent(in   ) :: knot_vector(:)    !< vector containing the knots
+    integer                      , intent(in   ) :: kth_deriv         !< number of derivatives [0,n]
+    integer         , optional   , intent(in   ) :: resolution_in     !< number of parameter values, at
+                                                                      !! which the basis function are computed
+
+    type(bas_func_t)                             :: basis_functions   !< basis functions from 1st to nth order
+    ! locals
+    integer               :: num_knots         !< number of knots
+    integer               :: i, i_order, i_knot
+    integer               :: resolution
+    integer, parameter    :: resolution_default = 200
+    ! ----------------------------------------------------------------------------------------------
+    ! *** get number of knots
+    num_knots = size(knot_vector,dim=1)
+
+    ! *** calculate parameter data
+    if (present(resolution_in)) then
+      resolution = resolution_in
+    else
+      resolution = resolution_default
+    end if
+
+    ! *** allocate result array
+    basis_functions%resolution = resolution
+    allocate(basis_functions%para_data(resolution))
+    allocate(basis_functions%bas_func(resolution,num_knots,kth_deriv+1))
+    basis_functions%bas_func = 0.0_rk
+
+    ! *** calculate equidistant parameter values [0...1]
+    do i = 1, resolution
+      basis_functions%para_data(i) = real(i-1,rk)/real(resolution-1,rk)
+    end do
+
+
+    ! *** calculate the non-zero basis functions
+    do i = 1, resolution
+      do i_knot = 1, num_knots-order
+        basis_functions%bas_func(i,i_knot,1:kth_deriv+1) = DerBasisFunctionOne(order-1, knot_vector, i_knot, basis_functions%para_data(i), kth_deriv)
+      end do
+    end do
+
+    return
+
+  end function calc_all_basis_functions_der
 
 
   !####################################################################################################
@@ -111,36 +169,35 @@ module F_NURBS_core_basis_functions
   !! basis function = \f$N_{i,j}\f$
   !!
   !!@author  Johannes Rieke
-  !!@version 0.2
-  !!@date    18.11.2020
+  !!@version 0.3
+  !!@date    16.03.2021
   !####################################################################################################
-  pure function BasisFunctionOne(degree, knot_vector, knot_index, para, order) result(BasFunc)
+  pure function BasisFunctionOne(degree, knot_vector, knot_index, para) result(BasFunc)
     use F_NURBS_precision, only: rk, eps
     implicit none
 
     ! parameter
-    integer , intent(in)   :: degree         !< degree = order -1
+    integer , intent(in)   :: degree         !< degree = order -1 of B-spline basis function, which should be computed
     real(rk), intent(in)   :: knot_vector(:) !< vector containing the knots
     integer , intent(in)   :: knot_index     !< index i for knot span
     real(rk), intent(in)   :: para           !< dimensionless parameter value [0...1]
-    integer , intent(in)   :: order          !< order of B-spline basis function, which should be computed
-                                             !  degree = order-1
 
     real(rk)               :: BasFunc        !< value of the basis function at para
 
     ! locals
     integer                :: num_knots
     integer                :: j, k
+    integer                :: order          ! degree = order-1
     real(rk)               :: knv_left, knv_right
     real(rk)               :: BasFunc_prev, temp
     real(rk), allocatable  :: BasFuncTemp(:)
     ! ----------------------------------------------------------------------------------------------
+    order     = degree + 1
     BasFunc   = 0.0_rk
     num_knots = size(knot_vector,dim=1)
 
     ! *** knot index have to be lower than num_knots-order
     if (knot_index .gt. num_knots-order) then
-      BasFunc = 0.0_rk
       return
     end if
 
@@ -155,7 +212,6 @@ module F_NURBS_core_basis_functions
     !!     of the knot vector.
     if (para .lt. knot_vector(knot_index      ) .or. &
     &   para .gt. knot_vector(knot_index+order)      ) then
-      BasFunc = 0.0_rk
       return
     end if
 
@@ -163,6 +219,8 @@ module F_NURBS_core_basis_functions
     allocate(BasFuncTemp(order))
     do j = 1, order
       if ( para .ge. knot_vector(knot_index+j-1) .and. para .lt. knot_vector(knot_index+j) ) then
+        BasFuncTemp(j) = 1.0_rk
+      else if ( abs(para - knot_vector(knot_index+j)) <= eps .and.  knot_index == num_knots-order .and. j == 1) then
         BasFuncTemp(j) = 1.0_rk
       else
         BasFuncTemp(j) = 0.0_rk
@@ -216,17 +274,16 @@ module F_NURBS_core_basis_functions
   !!@date    13.03.2021
   !!@todo    Make checks and make plots analogue to calc_all_basis_functions
   !####################################################################################################
-  pure function DerBasisFunctionOne(degree, knot_vector, knot_index, para, order, kth_deriv) result(DerBasFunc)
+  function DerBasisFunctionOne(degree, knot_vector, knot_index, para, kth_deriv) result(DerBasFunc)
+  !pure function DerBasisFunctionOne(degree, knot_vector, knot_index, para, kth_deriv) result(DerBasFunc)
     use F_NURBS_precision, only: rk, eps
     implicit none
 
     ! parameter
-    integer , intent(in)   :: degree         !< degree = order -1
+    integer , intent(in)   :: degree         !< degree = order -1 order of B-spline basis function, which should be computed
     real(rk), intent(in)   :: knot_vector(:) !< vector containing the knots
     integer , intent(in)   :: knot_index     !< index i for knot span (has to be computed with find span routine)
     real(rk), intent(in)   :: para           !< dimensionless parameter value [0...1]
-    integer , intent(in)   :: order          !< order of B-spline basis function, which should be computed
-                                             !  degree = order-1
     integer , intent(in)   :: kth_deriv      !< highest degree of derivative to compute k = [0,...]
 
     real(rk)               :: DerBasFunc(kth_deriv+1)  !< value of the basis functions at para from 0th to kth derivative
@@ -234,18 +291,24 @@ module F_NURBS_core_basis_functions
     ! locals
     integer                :: num_knots
     integer                :: j, jj, k
+    integer                :: order  ! degree = order-1
     real(rk)               :: knv_left, knv_right
     real(rk)               :: BasFunc_prev, temp
     real(rk), allocatable  :: BasFuncTemp(:,:)
     real(rk), allocatable  :: DerBasFuncTemp(:)
     ! ----------------------------------------------------------------------------------------------
+    order      = degree + 1
     DerBasFunc = 0.0_rk
     num_knots  = size(knot_vector,dim=1)
 
     ! *** knot index have to be lower than num_knots-order
     if (knot_index .gt. num_knots-order) then
-      DerBasFunc = 0.0_rk
       return
+    end if
+
+    if (abs(para-1.0_rk) <= eps .and. knot_index == 7) then
+      write(*,*) para
+      continue
     end if
 
     ! *** Special cases (maybe not valid for derivatives)
@@ -259,7 +322,6 @@ module F_NURBS_core_basis_functions
     !!     of the knot vector.
     if (para .lt. knot_vector(knot_index      ) .or. &
     &   para .gt. knot_vector(knot_index+order)      ) then
-      DerBasFunc = 0.0_rk
       return
     end if
 
@@ -267,6 +329,8 @@ module F_NURBS_core_basis_functions
     allocate(BasFuncTemp(order,order))
     do j = 1, order
       if ( para >= knot_vector(knot_index+j-1) .and. para < knot_vector(knot_index+j) ) then
+        BasFuncTemp(j,1) = 1.0_rk
+      else if ( abs(para - knot_vector(knot_index+j)) <= eps .and.  knot_index == num_knots-order .and. j == 1) then
         BasFuncTemp(j,1) = 1.0_rk
       else
         BasFuncTemp(j,1) = 0.0_rk
@@ -316,7 +380,8 @@ module F_NURBS_core_basis_functions
           BasFunc_prev = DerBasFuncTemp(1)/ (knot_vector(knot_index+order-k+jj) - knot_vector(knot_index))
         end if
 
-        do j = 1, k-jj
+        !do j = 1, k-jj
+        do j = 1, k-jj-1
           knv_left  = knot_vector(knot_index+j           )
           knv_right = knot_vector(knot_index+j+order+jj-1)
           if (abs(DerBasFuncTemp(j+1)) .lt. eps) then
@@ -337,6 +402,7 @@ module F_NURBS_core_basis_functions
     end do derivatives
 
     deallocate(BasFuncTemp)
+    deallocate(DerBasFuncTemp)
     return
 
   end function DerBasisFunctionOne
