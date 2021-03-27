@@ -234,6 +234,8 @@ module example_BSpline
     write(*,'("- Running B-Spline global cubic interpolation on example ",a," ...",/)') plt_filename(1:len_trim(plt_filename)-4)
 
     call cubic_bspline%cubic_interpolate(curve_points, method = 'centripetal', tangent_1=deriv_s, tangent_2=deriv_e)
+!    call cubic_bspline%cubic_interpolate(curve_points, method = 'centripetal', alpha_1=50._rk, alpha_2=50._rk)
+!    call cubic_bspline%cubic_interpolate(curve_points, method = 'centripetal')
 
     allocate(res_pts3(3,nres))
     do i = 1, nres

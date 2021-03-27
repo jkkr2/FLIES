@@ -104,6 +104,7 @@ module F_NURBS_core_basis_functions
 
   end function calc_all_basis_functions
 
+
   !####################################################################################################
   !>@brief Calculates all basis functions at highest order and the nth derivatives for a corresponding knot vector.
   !!@author  Johannes Rieke
@@ -259,7 +260,6 @@ module F_NURBS_core_basis_functions
     return
 
   end function BasisFunctionOne
-
 
 
   !####################################################################################################

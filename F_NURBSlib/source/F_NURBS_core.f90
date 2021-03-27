@@ -406,17 +406,17 @@ module F_NURBS_core
   !!       For rational b-splines: <br>
   !!       \f$C(u)=\frac{\sum\limits_{i=1}^{n}{N_{i,p}(u) w_i \boldsymbol{P_i}}}{\sum\limits_{i=1}^{n}{N_{i,p}(u) w_i}}  \quad \text{ in the range of } 0\le u \le 1\f$
   !!
-  !>@author Johannes Rieke
-  !!@version 0.4
-  !!@date 21.11.2020
+  !>@author  Johannes Rieke
+  !!@version 0.5
+  !!@date    16.03.2021
   !####################################################################################################
   function evaluate_at_parameter(this, para)
     use F_NURBS_core_basis_functions, only : BasisFunctionAllFO
     implicit none
     ! parameter
-    class(b_spline_curve)              , intent(inout) :: this                                !< b-spline class
-    real(rk)                           , intent(in   ) :: para                                !< a parameter value between 0...1
-    real(rk)                                           :: evaluate_at_parameter(this%dimension) !< a point on curve in 2D or 3D
+    class(b_spline_curve)              , intent(in) :: this                                  !< b-spline class
+    real(rk)                           , intent(in) :: para                                  !< a parameter value between 0...1
+    real(rk)                                        :: evaluate_at_parameter(this%dimension) !< a point on curve in 2D or 3D
     ! locals
     integer  :: i
     integer  :: knot_index
@@ -476,7 +476,7 @@ module F_NURBS_core
     implicit none
     ! parameter
     class(b_spline_curve), intent(in)   :: this        !< b-spline base class
-    real(rk), intent(in)                :: para        !< dimensionless parameter value [0...1]
+    real(rk)             , intent(in)   :: para        !< dimensionless parameter value [0...1]
     integer                             :: knot_index  !< index corresponding to para in knot vector
 
     ! locals
@@ -856,7 +856,7 @@ module F_NURBS_core
   !!
   !!@author  Johannes Rieke
   !!@version 0.7
-  !!@date    17.11.2018
+  !!@date    28.03.2021
   !####################################################################################################
   subroutine calculate_control_points_cubic(this, spline_points, alpha_1, alpha_2, tangent_1, tangent_2)
     use F_NURBS_aux_solve, only : solve_linear_equation
@@ -954,9 +954,9 @@ module F_NURBS_core
     basisfunc = BasisFunctionAllFO(this%degree,this%knot_vector,this%num_cpoints,this%knot_vector(this%num_cpoints))
     den = basisfunc(2) - basisfunc(1) * dd(num_points)
     this%c_points(1:e_dim,num_points) = (spline_points(1:e_dim,num_points-1)-basisfunc(3)*this%c_points(1:e_dim,num_points+1) - &
-                                       basisfunc(1) * this%c_points(1:e_dim,num_points-1)                               )/den
+                                         basisfunc(1) * this%c_points(1:e_dim,num_points-1)                                     )/den
 
-    do i = num_points, 3, -1
+    do i = num_points-1, 3, -1
       this%c_points(1:e_dim,i) = this%c_points(1:e_dim,i) - dd(i+1) * this%c_points(1:e_dim,i+1)
     end do
 
