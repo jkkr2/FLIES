@@ -854,10 +854,6 @@
 
         !write to the file:
         write(iunit, '(A)') me%str
-! JRI
-        !dummy = me%str
-        !write(iunit, '(A)') dummy
-! JRI
 
         !to ensure that the file is there for the next command line call:
         flush(iunit)
