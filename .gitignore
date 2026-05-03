@@ -22,6 +22,8 @@ bin/
 *.exe
 *.out
 *.app
+**/.build
+**/build
 
 # ignore documenation
 *.html

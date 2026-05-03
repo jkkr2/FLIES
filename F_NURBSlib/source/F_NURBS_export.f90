@@ -570,7 +570,7 @@ module F_NURBS_export
 
       !>2.2 check whether it is 3D
       if(curve_objects(i)%dimension /= 3)then
-        write(*,'(a": only 3D splines implemented!")') csubr
+        write(*,'(a,": only 3D splines implemented!")') csubr
         read(*,*)
         stop
       end if

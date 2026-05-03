@@ -58,7 +58,7 @@ module mod_plot_base_functions
       call plt%initialize(grid=.true.,xlabel='x dim',figsize=[15,10],&
                          title=trim(title)//' '//t_order,legend=.true.,axis_equal=.true.)
       do j = order-(i-1), num_knots-order
-        write(label,'("$N_{",i0,",",i0"}$")') j, i
+        write(label,'("$N_{",i0,",",i0,"}$")') j, i
         call plt%add_plot(basis_functions%para_data,basis_functions%bas_func(:,j,i),label=trim(label),linestyle=trim(line_style(j)),markersize=0,linewidth=1) ! , xlim=[0.0_rk, 1.0_rk], ylim=[0.0_rk, 1.0_rk]
       end do
       !call plt%showfig(pyfile='plottest.py')
@@ -123,7 +123,7 @@ module mod_plot_base_functions
       call plt%initialize(grid=.true.,xlabel='x dim',figsize=[15,10],&
                          title=trim(title)//' '//t_order//' derivative '//t_deriv,legend=.true.,axis_equal=.true.)
       do j = 1, num_knots-order
-        write(label,'("$N_{",i0,",",i0"}^{("i0")}$")') j, order, (i-1)
+        write(label,'("$N_{",i0,",",i0,"}^{(",i0,")}$")') j, order, (i-1)
         call plt%add_plot(basis_functions%para_data,basis_functions%bas_func(:,j,i),label=trim(label),linestyle=trim(line_style(j)),markersize=0,linewidth=1) ! , xlim=[0.0_rk, 1.0_rk], ylim=[0.0_rk, 1.0_rk]
       end do
       !call plt%showfig(pyfile='plottest.py')
