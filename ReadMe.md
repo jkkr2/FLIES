@@ -22,22 +22,31 @@ git clone https://github.com/jkkr2/F_NURBS
 cd F_NURBS
 ```
 
-### Reqirements
+### Requirements
 
 To build the F_NURBS library you need
 
 * a Fortran 2008 or newer compliant compiler
 
-It is recommended to work with an IDE like [Code::Blocks](https://cbfortran.sourceforge.io/).
-
 ### Supported Compilers
 GCC Fortran 10 is tested and used mainly. Older versions (of GCC Fortran 8 or 9) might work, too. Recent Intel Fortran compiler (e.g. OneAPI) are not tested but it is expected they work, too.
 
-### Build with Code::Blocks
-A [Code::Blocks](https://cbfortran.sourceforge.io/) project file for building the basis library and the driver example is provided in the repository.
+### Build with CMake (Recommended)
 
-### Build with make
-todo
+A modern CMake-based build system is now available. This is the recommended approach for building on GNU/Linux and other platforms:
+
+```sh
+mkdir build
+cd build
+cmake ..
+make
+```
+
+For detailed instructions, see [README_CMAKE.md](README_CMAKE.md).
+
+### Build with Code::Blocks
+
+A [Code::Blocks](https://cbfortran.sourceforge.io/) project file for building the basis library and the driver example is provided in the repository.
 
 ## Examples
 
