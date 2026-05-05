@@ -24,9 +24,9 @@ module example_Bezier
     type(Bezier_curve)                :: myCurve
     real(rk), allocatable             :: res_pts(:,:)
     real(rk)                          :: para
-    real(rk)                          :: res_deriv(3,2)
+    real(rk)                          :: res_deriv(3,4)
     integer                           :: i
-    integer, parameter                :: nres = 200        !< resolution of plot
+    integer, parameter                :: nres = 500        !< resolution of plot
     character(len=200)                :: title
     type(pyplot)                      :: plt
     real(rk)                          :: deriv_s(3)
@@ -41,11 +41,6 @@ module example_Bezier
 
     write(*,'("- Running Bezier global interpolation on example ",a," with centripetal parameterization...",/)') plt_filename(1:len_trim(plt_filename)-4)
 
-    !----------------------------------------------------------------------------------------
-    factor = 1.0_rk
-    deriv_s = factor*(curve_points(:,2)-curve_points(:,1))
-    deriv_e = factor*(curve_points(:,size(curve_points,dim=2))-curve_points(:,size(curve_points,dim=2)-1))
-
     !> Initialize Bezier curve
     calc_deriv = .false.
     if(present(deriv)) then
@@ -58,6 +53,13 @@ module example_Bezier
       call myCurve%initialize_Bezier_curve(rational=.False.,curve_point_list=curve_points)
     end if
 !
+
+    !----------------------------------------------------------------------------------------
+    if(calc_deriv) then
+      factor = real(myCurve%degree,rk)
+      deriv_s = factor * (curve_points(:,2) - curve_points(:,1))
+      deriv_e = factor * (curve_points(:,size(curve_points,dim=2)) - curve_points(:,size(curve_points,dim=2)-1))
+    end if
 
     !> Perform global interpolation and calculate the control points
     if(calc_deriv) then
@@ -87,9 +89,19 @@ module example_Bezier
     end do
 
     ! calculate 1st derivative at para
-    res_deriv(:,1) = myCurve%calc_point_on_curve(para=0.5_rk)
-    res_deriv(:,2) = myCurve%calc_1stderiv(para=0.5_rk)
-    res_deriv(:,2) = res_deriv(:,1) + res_deriv(:,2)/norm2(res_deriv(:,2))
+    if(calc_deriv) then
+      res_deriv(:,1) = myCurve%calc_point_on_curve(para=0.0_rk)
+      res_deriv(:,2) = myCurve%calc_1stderiv(para=0.0_rk)
+      res_deriv(:,2) = res_deriv(:,1) + res_deriv(:,2)/norm2(res_deriv(:,2))
+      res_deriv(:,3) = myCurve%calc_point_on_curve(para=1.0_rk)
+      res_deriv(:,4) = myCurve%calc_1stderiv(para=1.0_rk)
+      res_deriv(:,4) = res_deriv(:,3) + res_deriv(:,4)/norm2(res_deriv(:,4))
+    else
+      res_deriv(:,1) = myCurve%calc_point_on_curve(para=0.5_rk)
+      res_deriv(:,2) = myCurve%calc_1stderiv(para=0.5_rk)
+      res_deriv(:,2) = res_deriv(:,1) + res_deriv(:,2)/norm2(res_deriv(:,2))
+      res_deriv(:,3:4) = 0.0_rk
+    end if
 
     ! plot
     write(*,'("- Plot the result data...",//)')
@@ -99,7 +111,12 @@ module example_Bezier
     call plt%add_plot(curve_points    (1,:),curve_points    (2,:) ,label='input points'   ,linestyle='b-o',markersize=4,linewidth=1)
     call plt%add_plot(myCurve%c_points(1,:),myCurve%c_points(2,:) ,label='control  points',linestyle='g:x',markersize=4,linewidth=1)
     call plt%add_plot(res_pts(1,:)         ,res_pts (2,:)         ,label='Bezier curve'   ,linestyle='r-x',markersize=0,linewidth=1)
-    call plt%add_plot(res_deriv(1,:)       ,res_deriv (2,:)       ,label='1st derivative' ,linestyle='b-o',markersize=0,linewidth=1)
+    if(calc_deriv) then
+      call plt%add_plot(res_deriv(1,1:2),res_deriv(2,1:2),label='start derivative',linestyle='k-o',markersize=0,linewidth=2)
+      call plt%add_plot(res_deriv(1,3:4),res_deriv(2,3:4),label='end derivative'  ,linestyle='m-o',markersize=0,linewidth=2)
+    else
+      call plt%add_plot(res_deriv(1,1:2),res_deriv(2,1:2),label='1st derivative'  ,linestyle='k-o',markersize=0,linewidth=2)
+    end if
     call plt%showfig(pyfile=trim(plt_filename)//'_Bezier.py')
 !    call plt%savefig(figfile=trim(plt_filename)//'_Bezier.png',dpi='150')
 

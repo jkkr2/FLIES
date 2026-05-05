@@ -134,13 +134,13 @@ contains
     call create_knot_vector_v(surface%num_knots(2), v_deg, surface%knot_vector%v)
 
     ! allocate control points
-    allocate(surface%c_points%u(dimension, num_cpoints_u, num_curves))
-    allocate(surface%c_points%v(dimension, num_cpoints_u, num_curves))
+    allocate(surface%c_points(dimension, num_cpoints_u, num_curves))
+    allocate(surface%c_points(dimension, num_cpoints_u, num_curves))
 
     ! copy control points from curves into surface
     do i = 1, num_curves
       do j = 1, num_cpoints_u
-        surface%c_points%u(1:dimension, j, i) = curves(i)%c_points(1:dimension, j)
+        surface%c_points(1:dimension, j, i) = curves(i)%c_points(1:dimension, j)
       end do
     end do
 
