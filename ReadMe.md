@@ -1,6 +1,8 @@
-# F_NURBS
+# SNIFF
 
-F_NURBS A lightweight, pure Fortran, object based, open source NURBS library without any further dependencies.
+Spline Numerical Implementation Framework in Fortran
+
+A lightweight, pure Fortran, object based, open source spline library without any further dependencies.
 
 It is written in modern Fortran (Fortran 2003/2008) with easy use and extensibility as design target.
 
@@ -10,6 +12,8 @@ The NURBS theory is based on following literature:
 * 'Shape Interrogation for Computer Aided Design and Manufacturing' from Patrikalakis and Maekawa [Patrikalakis2001].
 * 'DT_NURBS' US Naval Surface Warfare Center.
 * 'Parameterization Method on B-Spline Curve' H. Haron et. al. 2012 [Haron2012].
+
+An example of a natrual spline interpolation is shown in [Example of a b-spline interpolation](EX_HARON.md).
 
 For visualisation Jacob Williams' [pyplot-fortran](https://github.com/jacobwilliams/pyplot-fortran) is used.
 
