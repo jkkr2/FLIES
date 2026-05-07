@@ -2,11 +2,11 @@
 !>@brief Auxiliary routine for solving equations.
 !!
 !!@author Johannes Rieke
-!!@version 0.1
+!!@version 0.1
 !!@date 28.12.2017
 !!@todo add bindings for DGESV or DPOSV from LAPACK
 !####################################################################################################
-module F_NURBS_aux_solve
+module SNIFF_aux_solve
 
   private
   public :: solve_linear_equation
@@ -23,12 +23,12 @@ module F_NURBS_aux_solve
   !!       chapter 2.1 Gauss-Jordan-Elimination.
   !!
   !!@author Johannes Rieke
-  !!@version 0.2
+  !!@version 0.2
   !!@date 16.11.2018
   !####################################################################################################
   subroutine solve_linear_equation_gaussj(a,b1,b2,err)
   !
-  use F_NURBS_precision, only : rk, eps
+  use SNIFF_precision, only : rk, eps
   !
   implicit none
   !
@@ -182,7 +182,7 @@ module F_NURBS_aux_solve
   return  !and we are done.
   !
   ! ------------------------------------------------------------------------
-  9900 format('solve_linear_equation_gaussj: Fehler! Singuläre Matrix ',  &
+  9900 format('solve_linear_equation_gaussj: Error! Singular Matrix ',  &
       &      /'bei der Pivot-Suche. Abbruch mit beliebiger Taste!')
   9905 format('solve_linear_equation_gaussj: Fehler! Pivot-Element ',i4,  &
       &      /'ist fast Null. Abbruch mit beliebiger Taste!')
@@ -196,12 +196,12 @@ module F_NURBS_aux_solve
   !!       chapter 4, page 152/153. Modified for multi-column RHS.
   !!
   !!@author  Johannes Rieke
-  !!@version 0.1
+  !!@version 0.1
   !!@date    18.11.2020
   !####################################################################################################
   subroutine solve_linear_equation_gauss2(a,b1,b2,err)
 
-    use F_NURBS_precision, only : rk, eps
+    use SNIFF_precision, only : rk, eps
 
     implicit none
 
@@ -316,4 +316,4 @@ module F_NURBS_aux_solve
 
   end subroutine solve_linear_equation_gauss2
   !
-end module F_NURBS_aux_solve
+end module SNIFF_aux_solve

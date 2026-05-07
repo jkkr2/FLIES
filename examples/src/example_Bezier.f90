@@ -13,8 +13,8 @@ module example_Bezier
   !!@date 10.11.2018
   !####################################################################################################
   subroutine gen_Bezier_curve(curve_points, plt_filename, deriv)
-    use F_NURBS_precision, only : rk
-    use F_NURBS_core     , only : Bezier_curve
+    use SNIFF_precision, only : rk
+    use SNIFF_core     , only : Bezier_curve
     use pyplot_module
     implicit none
     real(rk), allocatable, intent(in) :: curve_points(:,:) !< control points of Bezier curve

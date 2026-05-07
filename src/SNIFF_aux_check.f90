@@ -6,8 +6,8 @@
 !!@date 10.12.2017
 !!@remark initial ugly version
 !####################################################################################################
-module F_NURBS_aux_check
-  use F_NURBS_precision, only : rk
+module SNIFF_aux_check
+  use SNIFF_precision, only : rk
   implicit none
 
   private
@@ -131,4 +131,4 @@ module F_NURBS_aux_check
   end function check_srf_point_list
 
 
-end module F_NURBS_aux_check
+end module SNIFF_aux_check

@@ -1,10 +1,10 @@
 !####################################################################################################
 !>@brief Precision module.
 !>@author Johannes Rieke
-!!@version 0.1
+!!@version 0.1
 !!@date 31.09.2018
 !####################################################################################################
-module F_NURBS_precision
+module SNIFF_precision
   implicit none
 
   public
@@ -20,4 +20,4 @@ module F_NURBS_precision
 
   real(rk), parameter :: EPS = 1.0e-12_rk                     !< GLOBAL parameter for epsilon
 
-end module F_NURBS_precision
+end module SNIFF_precision

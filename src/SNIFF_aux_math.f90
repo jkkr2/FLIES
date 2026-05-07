@@ -1,11 +1,11 @@
 !
 !####################################################################################################
-!>@brief Part of F_NURBS_core module contains the auxiliary mathematical functions.
+!>@brief Part of SNIFF_core module contains the auxiliary mathematical functions.
 !!@author  Johannes Rieke
 !!@version 0.2
 !!@date    08.03.2021
 !####################################################################################################
-module F_NURBS_aux_math
+module SNIFF_aux_math
   implicit none
 
   private
@@ -20,7 +20,7 @@ module F_NURBS_aux_math
   !!@author JRieke
   !##############################################################################
   pure elemental function factorial(n)
-    use F_NURBS_precision, only: i64
+    use SNIFF_precision, only: i64
     implicit none
     ! parameter
     integer, intent(in)  :: n          !< integer number, which is factorized
@@ -54,7 +54,7 @@ module F_NURBS_aux_math
   !!@author JRieke
   !##############################################################################
   function gaussquad(n)
-    use F_NURBS_precision, only : rk, EPS
+    use SNIFF_precision, only : rk, EPS
     implicit none
 
     ! parameter
@@ -119,4 +119,4 @@ module F_NURBS_aux_math
     !~ write(*,*) size(tmp,dim=1)
   end function gaussquad
 
-end module F_NURBS_aux_math
+end module SNIFF_aux_math

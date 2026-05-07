@@ -18,8 +18,8 @@ module mod_plot_base_functions
   !!@date    16.03.2021
   !####################################################################################################
   subroutine plot_base_functions(order,knot_vector,basis_functions)
-    use F_NURBS_precision, only: rk
-    use F_NURBS_core_basis_functions, only : bas_func_t
+    use SNIFF_precision, only: rk
+    use SNIFF_core_basis_functions, only : bas_func_t
     use pyplot_module
 
     ! parameter
@@ -80,8 +80,8 @@ module mod_plot_base_functions
   !!@date    16.03.2021
   !####################################################################################################
   subroutine plot_base_functions_der(order,kth_deriv,knot_vector,basis_functions)
-    use F_NURBS_precision, only: rk
-    use F_NURBS_core_basis_functions, only : bas_func_t
+    use SNIFF_precision, only: rk
+    use SNIFF_core_basis_functions, only : bas_func_t
     use pyplot_module
 
     ! parameter

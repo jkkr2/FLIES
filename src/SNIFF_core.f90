@@ -1,6 +1,6 @@
 !
 !####################################################################################################
-!>@mainpage F_NURBS - Pure Fortran Non-Uniform Rational B-Spline Library
+!>@mainpage SNIFF - Pure Fortran Non-Uniform Rational B-Spline Library
 !!@section Purpose
 !!KISS library in pure Fortran for B-Spline generation and interaction. <br>
 !! Based on
@@ -33,7 +33,7 @@
 ! #############################################################################
 !###############################################################################
 !###############################################################################
-!####                               F_NURBS                                 ####
+!####                               SNIFF                                 ####
 !###           Pure Fortran Non-Uniform Rational B-Spline Library            ###
 !###                                                                         ###
 !####                                                                       ####
@@ -47,8 +47,8 @@
 !!@version 0.2
 !!@date 02.10.2018
 !####################################################################################################
-module F_NURBS_core
-  use F_NURBS_precision, only:rk, eps
+module SNIFF_core
+  use SNIFF_precision, only:rk, eps
   implicit none
 
   private
@@ -269,7 +269,7 @@ module F_NURBS_core
   !!@date 17.11.2018
   !####################################################################################################
   subroutine initialize_b_spline_curve(this, degree, rational, fo_end_deriv, curve_point_list)
-    use F_NURBS_aux_check   , only : check_cvr_point_list
+    use SNIFF_aux_check   , only : check_cvr_point_list
     implicit none
     ! parameter
     class(b_spline_class), intent(  out)           :: this                   !< b-spline class
@@ -346,7 +346,7 @@ module F_NURBS_core
   !!@date 20.12.2017
   !####################################################################################################
   subroutine initialize_b_spline_surface(this, degree, rational, grid_points)
-    use F_NURBS_aux_check   , only : check_srf_point_list
+    use SNIFF_aux_check   , only : check_srf_point_list
     implicit none
     ! parameter
     class(b_spline_class), intent(  out) :: this                !< b-spline class
@@ -416,7 +416,7 @@ module F_NURBS_core
   !!@date    16.03.2021
   !####################################################################################################
   pure function evaluate_at_parameter(this, para)
-    use F_NURBS_core_basis_functions, only : BasisFunctionAllFO
+    use SNIFF_core_basis_functions, only : BasisFunctionAllFO
     implicit none
     ! parameter
     class(b_spline_curve)              , intent(in) :: this                                  !< b-spline class
@@ -731,7 +731,7 @@ module F_NURBS_core
   !!@date 25.01.2017
   !####################################################################################################
   subroutine create_knots_from_curve_points(this, curve_point_list, method, deriv_s, deriv_e)
-    use F_NURBS_parameterize, only : parameterize_curve_points
+    use SNIFF_parameterize, only : parameterize_curve_points
     implicit none
     ! parameter
     class(b_spline_curve), intent(inout)           :: this                   !< b-spline class
@@ -826,7 +826,7 @@ module F_NURBS_core
   !!@date    10.02.2021
   !####################################################################################################
   subroutine create_knots_from_curve_points_cubic(this, curve_point_list, method)
-    use F_NURBS_parameterize, only : parameterize_curve_points, approx_crv_length
+    use SNIFF_parameterize, only : parameterize_curve_points, approx_crv_length
     implicit none
     ! parameter
     class(b_spline_curve), intent(inout)           :: this                   !< b-spline class
@@ -876,7 +876,7 @@ module F_NURBS_core
   !!@date 10.08.2018
   !####################################################################################################
   subroutine build_set_linear_equations(this,matrix)
-    use F_NURBS_core_basis_functions, only : BasisFunctionAllFO
+    use SNIFF_core_basis_functions, only : BasisFunctionAllFO
     implicit none
     ! parameter
     class(b_spline_curve)                , intent(in   ) :: this            !< b-spline base class
@@ -950,7 +950,7 @@ module F_NURBS_core
   !!@date    17.11.2018
   !####################################################################################################
   subroutine calculate_control_points(this, grid_points)
-    use F_NURBS_aux_solve, only : solve_linear_equation
+    use SNIFF_aux_solve, only : solve_linear_equation
     implicit none
     ! parameter
     class(b_spline_curve)   , intent(inout) :: this          !< b-spline base class
@@ -1056,9 +1056,9 @@ module F_NURBS_core
   !!@date    28.03.2021
   !####################################################################################################
   subroutine calculate_control_points_cubic(this, grid_points, alpha_1, alpha_2, tangent_1, tangent_2)
-    use F_NURBS_aux_solve, only : solve_linear_equation
-    use F_NURBS_parameterize, only : approx_crv_length
-    use F_NURBS_core_basis_functions, only : BasisFunctionAllFO
+    use SNIFF_aux_solve, only : solve_linear_equation
+    use SNIFF_parameterize, only : approx_crv_length
+    use SNIFF_core_basis_functions, only : BasisFunctionAllFO
     implicit none
     ! parameter
     class(b_spline_curve), intent(inout) :: this                      !< b-spline base class
@@ -1230,7 +1230,7 @@ module F_NURBS_core
   !!@date    08.03.2021
   !####################################################################################################
   impure function arclength(this, t_0_in, t_1_in)
-    use F_NURBS_aux_math, only : gaussquad
+    use SNIFF_aux_math, only : gaussquad
     implicit none
     ! parameter
     class(b_spline_curve), intent(in)           :: this      !< b-spline base class
@@ -1489,7 +1489,7 @@ module F_NURBS_core
   !!@date    13.01.2018
   !####################################################################################################
   subroutine create_knots_from_grid_points(this, grid_points, method)
-    use F_NURBS_parameterize, only : parameterize_curve_points
+    use SNIFF_parameterize, only : parameterize_curve_points
     implicit none
     ! parameter
     class(b_spline_surface), intent(inout)           :: this                    !< b-spline class extended for surface
@@ -1617,7 +1617,7 @@ module F_NURBS_core
   !!@date    04.05.2026
   !####################################################################################################
   subroutine calculate_control_points_surface(this, grid_points)
-    use F_NURBS_aux_solve, only : solve_linear_equation
+    use SNIFF_aux_solve, only : solve_linear_equation
     implicit none
     ! parameter
     class(b_spline_surface), intent(inout) :: this               !< b-spline surface class
@@ -1744,7 +1744,7 @@ module F_NURBS_core
   !!@date 04.05.2026
   !####################################################################################################
   function evaluate_surface_at_parameter(this, para_u, para_v)
-    use F_NURBS_core_basis_functions, only : BasisFunctionAllFO
+    use SNIFF_core_basis_functions, only : BasisFunctionAllFO
     implicit none
     ! parameter
     class(b_spline_surface), intent(in) :: this
@@ -1885,7 +1885,7 @@ module F_NURBS_core
   !!@date    04.05.2026
   !####################################################################################################
   function extract_curve_from_surface(this, para, direction) result(curve)
-    use F_NURBS_core_basis_functions, only : BasisFunctionAllFO
+    use SNIFF_core_basis_functions, only : BasisFunctionAllFO
     implicit none
 
     class(b_spline_surface), intent(in) :: this
@@ -2340,8 +2340,8 @@ module F_NURBS_core
   !!@date    2025
   !####################################################################################################
   impure function calc_surface_area(this) result(area)
-    use F_NURBS_aux_math            , only : gaussquad
-    use F_NURBS_core_basis_functions, only : BasisFunctionAllFO, BasisFunctionDerAllFO
+    use SNIFF_aux_math            , only : gaussquad
+    use SNIFF_core_basis_functions, only : BasisFunctionAllFO, BasisFunctionDerAllFO
     implicit none
     ! parameter
     class(b_spline_surface), intent(in) :: this   !< b-spline surface class
@@ -2500,7 +2500,7 @@ module F_NURBS_core
   !!@date 18.11.2020
   !####################################################################################################
   subroutine initialize_Bezier_curve(this, rational, fo_end_deriv, curve_point_list)
-    use F_NURBS_aux_check, only : check_cvr_point_list
+    use SNIFF_aux_check, only : check_cvr_point_list
     implicit none
     ! parameter
     class(Bezier_class), intent(  out)           :: this                   !< Bezier class
@@ -2559,8 +2559,8 @@ module F_NURBS_core
   !!@date 16.11.2018
   !####################################################################################################
   subroutine calculate_control_points_Bezier_curve(this, curve_point_list, method, deriv_s, deriv_e)
-    use F_NURBS_parameterize, only : parameterize_curve_points
-    use F_NURBS_aux_solve   , only : solve_linear_equation
+    use SNIFF_parameterize, only : parameterize_curve_points
+    use SNIFF_aux_solve   , only : solve_linear_equation
     implicit none
     ! parameter
     class(Bezier_curve), intent(inout)           :: this                   !< b-spline class
@@ -2669,7 +2669,7 @@ module F_NURBS_core
   !!@date 16.11.2018
   !####################################################################################################
   subroutine build_set_linear_equations_Bezier_curve(this,matrix)
-    use F_NURBS_core_basis_functions, only : allBernstein
+    use SNIFF_core_basis_functions, only : allBernstein
     implicit none
     ! parameter
     class(Bezier_curve)  , intent(in   ) :: this            !< Bezier base class
@@ -2803,7 +2803,7 @@ module F_NURBS_core
   !!@date 04.10.2018
   !####################################################################################################
   function calc_point_on_curve_Bernstein(this, para) result(point_on_curve)
-    use F_NURBS_core_basis_functions, only : allBernstein
+    use SNIFF_core_basis_functions, only : allBernstein
     implicit none
     ! parameter
     class(Bezier_curve)  , intent(in   ) :: this                            !< Bezier class
@@ -2835,7 +2835,7 @@ module F_NURBS_core
   !!@date 04.10.2018
   !####################################################################################################
   function calc_1stderiv_on_curve_Bernstein(this, para) result(deriv_on_curve)
-    use F_NURBS_core_basis_functions, only : Bernstein
+    use SNIFF_core_basis_functions, only : Bernstein
     implicit none
     ! parameter
     class(Bezier_curve)  , intent(in   ) :: this                            !< Bezier class
@@ -2865,4 +2865,4 @@ module F_NURBS_core
 
   !####################################################################################################
 
-end module F_NURBS_core
+end module SNIFF_core

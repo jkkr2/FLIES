@@ -6,8 +6,8 @@
 !!@date 14.10.2017
 !!@remark Found useful source of inspiration here: https://www.cs.mtu.edu/~shene/COURSES/cs3621/NOTES/
 !####################################################################################################
-module F_NURBS_parameterize
-  use F_NURBS_precision, only : rk
+module SNIFF_parameterize
+  use SNIFF_precision, only : rk
   implicit none
 
   private
@@ -209,4 +209,4 @@ module F_NURBS_parameterize
 !  end subroutine parameterize_curve_points_hybrid
 
 
-end module F_NURBS_parameterize
+end module SNIFF_parameterize

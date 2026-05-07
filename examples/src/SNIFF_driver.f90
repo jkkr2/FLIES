@@ -5,15 +5,15 @@
 !!@date 11.11.2018
 !####################################################################################################
 program BSpline
-  use F_NURBS_precision, only : rk
+  use SNIFF_precision, only : rk
   !use mod_check_Basisfunc
-  use example_data            , only : get_example_data
-  use pyplot_module           , only : pyplot
-  use example_BSpline         , only : gen_BSpline_curve, gen_BSpline_curve_deriv
-  use example_Bezier          , only : gen_Bezier_curve
-  use F_NURBS_core            , only : b_spline_curve
-  use F_NURBS_core            , only : b_spline_surface
-  use F_NURBS_export          , only : export_to_iges_curve, export_to_iges_surface
+  use example_data          , only : get_example_data
+  use pyplot_module         , only : pyplot
+  use example_BSpline       , only : gen_BSpline_curve, gen_BSpline_curve_deriv
+  use example_Bezier        , only : gen_Bezier_curve
+  use SNIFF_core            , only : b_spline_curve
+  use SNIFF_core            , only : b_spline_surface
+  use SNIFF_export          , only : export_to_iges_curve, export_to_iges_surface
 
   implicit none
 
@@ -85,6 +85,7 @@ program BSpline
   my_u_curve = my_surface%extract_curve(para=0.2_rk, direction='v')
   call my_u_curve%split(para=0.2_rk, curve_left = curve_1, curve_right = curve_2)
   call export_to_iges_curve([my_u_curve, curve_1, curve_2], 'my_test_curves')
+  call export_to_iges_curve([my_u_curve], 'my_test_curves')
   point = my_surface%evaluate(para_u = 0.2_rk, para_v = 0.5_rk)
   eval_points = my_surface%evaluate(para_u = [0.2_rk, 0.3_rk], para_v = [0.5_rk, 0.6_rk])
   write(*,*) 'surface area: ', my_surface%area()
