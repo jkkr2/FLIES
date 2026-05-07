@@ -20,6 +20,7 @@ module F_NURBS_core_basis_functions
   !public :: BasisFunctionOne
   public :: BasisFunctionAllFI
   public :: BasisFunctionAllFO
+  public :: BasisFunctionDerAllFO
 
   !> Bezier related routines
   public :: calc_all_Bernstein_functions
@@ -515,6 +516,72 @@ module F_NURBS_core_basis_functions
     return
 
   end function BasisFunctionAllFO
+
+
+  !####################################################################################################
+  !>@brief Calculates the first derivatives of the non-vanishing basis functions
+  !!       \f$ \frac{d}{du} N_{i,p}(para) \f$ at a given knot span index and parameter
+  !!       according to the B-spline recurrence derivative formula (Piegl @cite Piegl1997 Eq. A2.3):<br>
+  !!       \f$ N'_{i,p}(u) = \frac{p}{u_{i+p}-u_i} N_{i,p-1}(u) - \frac{p}{u_{i+p+1}-u_{i+1}} N_{i+1,p-1}(u) \f$
+  !!
+  !! Returns the \f$p+1\f$ non-vanishing first derivatives at span \c knot_index:<br>
+  !! \f$ \frac{d}{du} N_{knot\_index-degree+l-1,\,degree} \f$ for \f$ l = 1,\ldots,degree+1 \f$
+  !!
+  !!@author  Johannes Rieke
+  !!@version 0.1
+  !!@date    2025
+  !####################################################################################################
+  pure function BasisFunctionDerAllFO(degree, knot_vector, knot_index, para) result(BasFuncDerAll)
+    use F_NURBS_precision, only: rk, eps
+    implicit none
+    ! parameter
+    integer , intent(in)  :: degree          !< degree p of the B-spline
+    real(rk), intent(in)  :: knot_vector(:)  !< knot vector
+    integer , intent(in)  :: knot_index      !< current knot span index
+    real(rk), intent(in)  :: para            !< parameter value
+
+    real(rk), allocatable :: BasFuncDerAll(:) !< first derivatives of non-vanishing basis functions, size = degree+1
+
+    ! locals
+    integer  :: l
+    real(rk) :: BasFuncLower(max(degree,1))  !< N_{knot_index-degree+l, degree-1} for l=1..degree
+    real(rk) :: denom
+    ! ----------------------------------------------------------------------------------------------
+    allocate(BasFuncDerAll(degree+1))
+    BasFuncDerAll = 0.0_rk
+
+    if (degree == 0) return
+
+    !> Evaluate the degree-1 non-vanishing basis functions at same span.
+    !! BasisFunctionAllFO(degree-1,...) gives:
+    !! BasFuncLower(l) = N_{knot_index-degree+l, degree-1}  for l = 1..degree
+    BasFuncLower(1:degree) = BasisFunctionAllFO(degree-1, knot_vector, knot_index, para)
+
+    !> Apply derivative recurrence for l = 1..degree+1.
+    !! N'_{knot_index-degree+l-1, degree} =
+    !!     degree / (u_{knot_index+l-1} - u_{knot_index-degree+l-1}) * N_{knot_index-degree+l-1, degree-1}
+    !!   - degree / (u_{knot_index+l}   - u_{knot_index-degree+l}  ) * N_{knot_index-degree+l,   degree-1}
+    !! where N_{knot_index-degree, degree-1} = 0  (l=1, left term)
+    !!   and N_{knot_index+1,      degree-1} = 0  (l=degree+1, right term)
+    do l = 1, degree+1
+      ! left term: p/(u_{k+l-1} - u_{k-p+l-1}) * N_{k-p+l-1, p-1}
+      if (l > 1) then
+        denom = knot_vector(knot_index+l-1) - knot_vector(knot_index-degree+l-1)
+        if (abs(denom) > eps) &
+          BasFuncDerAll(l) = BasFuncDerAll(l) + real(degree,rk)/denom * BasFuncLower(l-1)
+      end if
+      ! right term: -p/(u_{k+l} - u_{k-p+l}) * N_{k-p+l, p-1}
+      if (l <= degree) then
+        denom = knot_vector(knot_index+l) - knot_vector(knot_index-degree+l)
+        if (abs(denom) > eps) &
+          BasFuncDerAll(l) = BasFuncDerAll(l) - real(degree,rk)/denom * BasFuncLower(l)
+      end if
+    end do
+
+    return
+
+  end function BasisFunctionDerAllFO
+
 
   ! ----- BEZIER -------------
 

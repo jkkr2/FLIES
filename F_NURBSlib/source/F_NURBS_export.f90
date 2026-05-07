@@ -50,6 +50,7 @@ module F_NURBS_export
   end type global_type
 
   public  :: export_to_iges_curve
+  public  :: export_to_iges_surface
   public  :: export_to_brep_curve
 
 
@@ -499,6 +500,454 @@ module F_NURBS_export
 
     return
   end subroutine export_to_iges_curve
+
+
+
+  !####################################################################################################
+  !>@brief Converts a b-spline surface entity in 3D space into the IGES format.
+  !!@author  J.Rieke
+  !!@version 0.1
+  !!@date    06.05.2026
+  !####################################################################################################
+  subroutine export_to_iges_surface(surface_objects, filename)
+    use F_NURBS_core, only : b_spline_surface
+    implicit none
+    ! parameter
+    class(b_spline_surface), intent(in) :: surface_objects(:) !< F_NURBS surface objects
+    character(len=*)      , intent(in)  :: filename           !< filename for iges file without file typ end
+
+    ! locals
+    type(global_type)                     :: IGES_global
+    integer                               :: i, j, k, l
+    integer                               :: uio
+    character(len=*), parameter           :: file_extension = '.igs'
+    character(len=72)                     :: t_field_72
+    character(len=2000)                   :: t_field_big
+    character(len=*), parameter           :: Start_Section     = 'S'
+    character(len=*), parameter           :: Global_Section    = 'G'
+    character(len=*), parameter           :: Directory_Section = 'D'
+    character(len=*), parameter           :: Parameter_Section = 'P'
+    integer, parameter                    :: IGES_surface_entity = 128 !< Rational B-Spline Surface
+
+    integer                               :: i_rational
+    integer                               :: num_entities, num_para
+    integer                               :: IGES_start, IGES_end
+
+    integer, dimension(2000)              :: comma_index
+    integer, dimension(0:20)              :: g_linebreaks
+    integer                               :: min_pos, max_pos
+    integer                               :: s_count, g_count, d_count, p_count
+    integer                               :: remainder
+
+    character(len=8)                      :: t0date
+    character(len=10)                     :: t0time
+    character(len=80)                     :: t0user, tdummy
+    integer                               :: ilen, istatus
+    integer                               :: num_p_lines_entity
+    real(rk), dimension(:), allocatable   :: r1dummy
+
+    character(len=*), parameter           :: csubr='nurbs_to_iges_surface'
+
+    ! --------------------------------------------------------------------------------------------------
+    num_entities = size(surface_objects,dim=1)
+
+
+    !>2.0 write file
+    open(newunit=uio,file=trim(filename)//file_extension)
+
+    !>2.1 start section
+    t_field_72 = 'IGES Export from F_NURBS'
+    write(uio,'(a,i0.7)') t_field_72//Start_Section, 1
+    s_count = 1
+
+    !----------------------------------------------------------------------------------------------
+    !>2.2 global section
+    ! date and time
+    call DATE_AND_TIME(t0date,t0time)
+    IGES_global%date_time='15H'//t0date(1:8)//'.'//t0time(1:6)
+    IGES_global%date_time_creation = IGES_global%date_time
+    ! user name
+    call get_environment_variable('USERNAME', t0user, ilen, istatus)
+    write(tdummy,'(i0)') ilen
+    allocate(character(len=ilen+len_trim(tdummy)+1)::IGES_global%author)
+    write(IGES_global%author(1:ilen+len_trim(tdummy)+1),'(a)') trim(tdummy)//'H'//t0user(1:ilen)
+    ! filename: limit to maximum of 60 letters
+    i = len_trim(filename)
+    if(i.gt.len_trim(t_field_72)) then
+      t_field_72 = filename(i-len_trim(t_field_72):i)
+      t_field_72 = adjustl(t_field_72)
+      i = len_trim(t_field_72)
+    else
+      t_field_72 = adjustl(filename)
+    end if
+    if (i.gt.9) then
+      ilen = i+3
+    else
+      ilen = i+2
+    end if
+    allocate(character(len=ilen)::IGES_global%filename)
+    write(IGES_global%filename(1:ilen),'(i0,a)') i,'H'//trim(t_field_72)
+
+    ! write data into text string
+    t_field_big = ' '
+    j = 1
+    i=len_trim(IGES_global%para_delimiter_char)
+    k = j+i-1
+    write(t_field_big(j:k),'(a)') IGES_global%para_delimiter_char
+    j = k + 1
+    t_field_big(j:j)=','
+    j = j + 1
+
+    i=len_trim(IGES_global%rec_delimiter_char)
+    k = j+i-1
+    write(t_field_big(j:k),'(a)') IGES_global%rec_delimiter_char
+    j = k + 1
+    t_field_big(j:j)=','
+    j = j + 1
+
+    i=len_trim(IGES_global%product_ID_send)
+    k = j+i-1
+    write(t_field_big(j:k),'(a)') IGES_global%product_ID_send
+    j = k + 1
+    t_field_big(j:j)=','
+    j = j + 1
+
+    i=len_trim(IGES_global%filename)
+    k = j+i-1
+    write(t_field_big(j:k),'(a)') IGES_global%filename
+    j = k + 1
+    t_field_big(j:j)=','
+    j = j + 1
+
+    i=len_trim(IGES_global%sys_ID)
+    k = j+i-1
+    write(t_field_big(j:k),'(a)') IGES_global%sys_ID
+    j = k + 1
+    t_field_big(j:j)=','
+    j = j + 1
+
+    i=len_trim(IGES_global%prep_vers)
+    k = j+i-1
+    write(t_field_big(j:k),'(a)') IGES_global%prep_vers
+    j = k + 1
+    t_field_big(j:j)=','
+    j = j + 1
+
+    write(tdummy,'(i0)') IGES_global%int_bin_bits
+    i=len_trim(tdummy)
+    k = j+i-1
+    write(t_field_big(j:k),'(i0)') IGES_global%int_bin_bits
+    j = k + 1
+    t_field_big(j:j)=','
+    j = j + 1
+
+    write(tdummy,'(i0)') IGES_global%max_power_sp
+    i=len_trim(tdummy)
+    k = j+i-1
+    write(t_field_big(j:k),'(i0)') IGES_global%max_power_sp
+    j = k + 1
+    t_field_big(j:j)=','
+    j = j + 1
+
+    write(tdummy,'(i0)') IGES_global%max_digits_sp
+    i=len_trim(tdummy)
+    k = j+i-1
+    write(t_field_big(j:k),'(i0)') IGES_global%max_digits_sp
+    j = k + 1
+    t_field_big(j:j)=','
+    j = j + 1
+
+    write(tdummy,'(i0)') IGES_global%max_power_dp
+    i=len_trim(tdummy)
+    k = j+i-1
+    write(t_field_big(j:k),'(i0)') IGES_global%max_power_dp
+    j = k + 1
+    t_field_big(j:j)=','
+    j = j + 1
+
+    write(tdummy,'(i0)') IGES_global%max_digits_dp
+    i=len_trim(tdummy)
+    k = j+i-1
+    write(t_field_big(j:k),'(i0)') IGES_global%max_digits_dp
+    j = k + 1
+    t_field_big(j:j)=','
+    j = j + 1
+
+    i=len_trim(IGES_global%product_ID_rec)
+    k = j+i-1
+    write(t_field_big(j:k),'(a)') IGES_global%product_ID_rec
+    j = k + 1
+    t_field_big(j:j)=','
+    j = j + 1
+
+    write(tdummy,'(ES14.4)') IGES_global%scale
+    tdummy = adjustl(tdummy)
+    i=len_trim(tdummy)
+    k = j+i-1
+    write(t_field_big(j:k),'(a)') trim(tdummy)
+    j = k + 1
+    t_field_big(j:j)=','
+    j = j + 1
+
+    write(tdummy,'(i0)') IGES_global%unit_flag
+    i=len_trim(tdummy)
+    k = j+i-1
+    write(t_field_big(j:k),'(i0)') IGES_global%unit_flag
+    j = k + 1
+    t_field_big(j:j)=','
+    j = j + 1
+
+    i=len_trim(IGES_global%unit_name)
+    k = j+i-1
+    write(t_field_big(j:k),'(a)') IGES_global%unit_name
+    j = k + 1
+    t_field_big(j:j)=','
+    j = j + 1
+
+    write(tdummy,'(i0)') IGES_global%max_num_lineweights
+    i=len_trim(tdummy)
+    k = j+i-1
+    write(t_field_big(j:k),'(i0)') IGES_global%max_num_lineweights
+    j = k + 1
+    t_field_big(j:j)=','
+    j = j + 1
+
+    write(tdummy,'(ES14.4)') IGES_global%line_width
+    tdummy = adjustl(tdummy)
+    i=len_trim(tdummy)
+    k = j+i-1
+    write(t_field_big(j:k),'(a)') trim(tdummy)
+    j = k + 1
+    t_field_big(j:j)=','
+    j = j + 1
+
+    i=len_trim(IGES_global%date_time)
+    k = j+i-1
+    write(t_field_big(j:k),'(a)') IGES_global%date_time
+    j = k + 1
+    t_field_big(j:j)=','
+    j = j + 1
+
+    write(tdummy,'(ES14.4)') IGES_global%precision
+    tdummy = adjustl(tdummy)
+    i=len_trim(tdummy)
+    k = j+i-1
+    write(t_field_big(j:k),'(a)') trim(tdummy)
+    j = k + 1
+    t_field_big(j:j)=','
+    j = j + 1
+
+    write(tdummy,'(ES14.4)') IGES_global%max_model_dimension
+    tdummy = adjustl(tdummy)
+    i=len_trim(tdummy)
+    k = j+i-1
+    write(t_field_big(j:k),'(a)') trim(tdummy)
+    j = k + 1
+    t_field_big(j:j)=','
+    j = j + 1
+
+    i=len_trim(IGES_global%author)
+    k = j+i-1
+    write(t_field_big(j:k),'(a)') IGES_global%author
+    j = k + 1
+    t_field_big(j:j)=','
+    j = j + 1
+
+    i=len_trim(IGES_global%orga_name)
+    k = j+i-1
+    write(t_field_big(j:k),'(a)') IGES_global%orga_name
+    j = k + 1
+    t_field_big(j:j)=','
+    j = j + 1
+
+    write(tdummy,'(i0)') IGES_global%flag_spec
+    i=len_trim(tdummy)
+    k = j+i-1
+    write(t_field_big(j:k),'(i0)') IGES_global%flag_spec
+    j = k + 1
+    t_field_big(j:j)=','
+    j = j + 1
+
+    write(tdummy,'(i0)') IGES_global%flag_draft
+    i=len_trim(tdummy)
+    k = j+i-1
+    write(t_field_big(j:k),'(i0)') IGES_global%flag_draft
+    j = k + 1
+    t_field_big(j:j)=','
+    j = j + 1
+
+    i=len_trim(IGES_global%date_time_creation)
+    k = j+i-1
+    write(t_field_big(j:k),'(a)') IGES_global%date_time_creation
+    j = k + 1
+    t_field_big(j:j)=','
+    j = j + 1
+
+    i=len_trim(IGES_global%spec_description)
+    k = j+i-1
+    write(t_field_big(j:k),'(a)') IGES_global%spec_description
+    j = k + 1
+    t_field_big(j:j)=';'
+
+    ! cut big field into 72 character length
+    k = 0
+    do i = 1, len_trim(t_field_big)
+      if(t_field_big(i:i).eq.',')then
+        k = k + 1
+        comma_index(k) = i
+      end if
+    end do
+    j = 0
+    min_pos = 72
+    max_pos = min_pos + 72
+    do i = 1, k
+      if(comma_index(i).gt.min_pos .and. comma_index(i).lt.max_pos) then
+        j = j + 1
+        g_linebreaks(j) = comma_index(i-1)
+        min_pos = min_pos + 72
+        max_pos = min_pos + 72
+      end if
+    end do
+    g_linebreaks(0  ) = j
+    g_linebreaks(j+1) = len_trim(t_field_big)
+
+    g_count = 1
+    t_field_72 = ' '
+    t_field_72 = t_field_big(1:g_linebreaks(1))
+    write(uio,'(a,i0.7)') t_field_72//Global_Section,g_count
+    do i = 1, g_linebreaks(0)
+      g_count = g_count + 1
+      t_field_72 = ' '
+      t_field_72 = t_field_big(g_linebreaks(i)+1:g_linebreaks(i+1))
+      write(uio,'(a,i0.7)') t_field_72//Global_Section,g_count
+    end do
+
+    !----------------------------------------------------------------------------------------------
+    !----------------------------------------------------------------------------------------------
+    !>2.2 Directory Section
+    d_count = 0
+    IGES_start = 1
+    do i = 1, num_entities
+      num_para = surface_objects(i)%num_knots(1) + surface_objects(i)%num_knots(2) + &
+                 product(surface_objects(i)%num_cpoints) + 3*product(surface_objects(i)%num_cpoints) + 4
+      num_p_lines_entity = 1 + (num_para - 1 + 3)/4
+      IGES_end = num_p_lines_entity
+      d_count = d_count + 1
+      write(uio,'(8I8,I0.8,a,i0.7)') IGES_surface_entity, IGES_start, 0, 0, 0, 0, 0, 0, 0, Directory_Section, d_count
+      d_count = d_count + 1
+      write(uio,'(5I8,24X,I8,a,i0.7)') IGES_surface_entity, 0, 0, IGES_end,0,0,Directory_Section, d_count
+      IGES_start = IGES_start + IGES_end
+    end do
+
+    !----------------------------------------------------------------------------------------------
+    !----------------------------------------------------------------------------------------------
+
+    !>2.3 Parameter Data
+    !!
+    !! Index Name    Type     Description
+    !! 1     K1      Integer  Upper index of first sum
+    !! 2     K2      Integer  Upper index of second sum
+    !! 3     M1      Integer  Degree of first basis functions
+    !! 4     M2      Integer  Degree of second basis functions
+    !! 5     PROP1   Integer  0 = not closed in first direction, 1 = closed
+    !! 6     PROP2   Integer  0 = not closed in second direction, 1 = closed
+    !! 7     PROP3   Integer  0 = rational, 1 = polynomial
+    !! 8     PROP4   Integer  0 = nonperiodic in first direction, 1 = periodic
+    !! 9     PROP5   Integer  0 = nonperiodic in second direction, 1 = periodic
+    !!
+    !! Remaining data are the two knot vectors, weights, control points and parameter bounds.
+
+    p_count = 0
+    do i = 1, num_entities
+
+      if(surface_objects(i)%dimension /= 3) then
+        write(*,'(a,": only 3D spline surfaces implemented!")') csubr
+        read(*,*)
+        stop
+      end if
+
+      ! create dummy array for knots, weights, control points, parameter limits
+      num_para = surface_objects(i)%num_knots(1) + surface_objects(i)%num_knots(2) + &
+                 product(surface_objects(i)%num_cpoints) + 3*product(surface_objects(i)%num_cpoints) + 4
+      allocate(r1dummy(num_para))
+      r1dummy(1:surface_objects(i)%num_knots(1)) = surface_objects(i)%knot_vector%u
+      k = surface_objects(i)%num_knots(1)
+      r1dummy(k+1:k+surface_objects(i)%num_knots(2)) = surface_objects(i)%knot_vector%v
+      k = k + surface_objects(i)%num_knots(2)
+      do l = 1, surface_objects(i)%num_cpoints(2)
+        do j = 1, surface_objects(i)%num_cpoints(1)
+          if (surface_objects(i)%rational) then
+            r1dummy(k+1) = surface_objects(i)%c_points(surface_objects(i)%dimension+1,j,l)
+          else
+            r1dummy(k+1) = 1.0_rk
+          end if
+          k = k + 1
+        end do
+      end do
+      do l = 1, surface_objects(i)%num_cpoints(2)
+        do j = 1, surface_objects(i)%num_cpoints(1)
+          r1dummy(k+1) = surface_objects(i)%c_points(1,j,l)
+          r1dummy(k+2) = surface_objects(i)%c_points(2,j,l)
+          r1dummy(k+3) = surface_objects(i)%c_points(3,j,l)
+          k = k + 3
+        end do
+      end do
+      r1dummy(k+1) = surface_objects(i)%parameter_list%u(1)
+      r1dummy(k+2) = surface_objects(i)%parameter_list%u(size(surface_objects(i)%parameter_list%u,dim=1))
+      r1dummy(k+3) = surface_objects(i)%parameter_list%v(1)
+      r1dummy(k+4) = surface_objects(i)%parameter_list%v(size(surface_objects(i)%parameter_list%v,dim=1))
+
+      !>2.3.1 Parameter header
+      t_field_72 = ' '
+      p_count = p_count + 1
+      k = 1
+      if (surface_objects(i)%rational) then
+        i_rational = 0
+      else
+        i_rational = 1
+      end if
+      write(t_field_72,'(10(i0,","),ES15.8,",")') IGES_surface_entity, surface_objects(i)%num_cpoints(1)-1, &
+                                                       surface_objects(i)%num_cpoints(2)-1, surface_objects(i)%order(1)-1, &
+                                                       surface_objects(i)%order(2)-1, 0, 0, i_rational, 0, 0, &
+                                                       surface_objects(i)%knot_vector%u(1)
+
+      write(uio,'(a,i0.7,a,i0.7)') t_field_72(1:65),(i-1)*2+1,Parameter_Section,p_count
+      k = k + 1
+
+      !>2.3.2 knots, weights and coefficients
+      do j = 1, (size(r1dummy,dim=1)-1)/4
+        p_count = p_count + 1
+        write(uio,'(4(ES15.8,","),1X,i0.7,a,i0.7)') r1dummy(k:k+3),(i-1)*2+1,Parameter_Section,p_count
+        k = k + 4
+      end do
+      remainder = mod((size(r1dummy,dim=1)-1),4)
+      if (remainder.eq.1) then
+        p_count = p_count + 1
+        write(uio,'(1(ES15.8,";"),49X,i0.7,a,i0.7)') r1dummy(k),  &
+        &                                           (i-1)*2+1,Parameter_Section,p_count
+      else if (remainder.eq.2) then
+        p_count = p_count + 1
+        write(uio,'(ES15.8,",",ES15.8,";",33X,i0.7,a,i0.7)') r1dummy(k:k+1), &
+        &                                           (i-1)*2+1,Parameter_Section,p_count
+      else if (remainder.eq.3) then
+        p_count = p_count + 1
+        write(uio,'(2(ES15.8,","),ES15.8,";",17X,i0.7,a,i0.7)') r1dummy(k:k+2), &
+        &                                           (i-1)*2+1,Parameter_Section,p_count
+      end if
+      deallocate(r1dummy)
+    end do
+
+    !>2.4 Write Terminate section
+    write(uio,'(4(a,i0.7),40X,"T0000001")') Start_Section, s_count, Global_Section, g_count, Directory_Section, d_count, Parameter_Section, p_count
+
+    !>2.5 Close file
+    close(uio)
+
+    deallocate(IGES_global%filename)
+    deallocate(IGES_global%author)
+
+    return
+  end subroutine export_to_iges_surface
 
 
 

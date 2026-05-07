@@ -15,8 +15,8 @@
 !!\section example_one Example of a b-spline interpolation
 !!According to data set one from Haron (@cite Haron2012)
 !!
-!!\htmlonly <style>div.image img[src="Haron2012_data_set_1.png"]{width:1000px;}</style> \endhtmlonly
-!!@image html "Haron2012_data_set_1.png" "Data set one of Haron"
+!!\htmlonly <style>div.image img[src="Haron2012_data_set_01.png"]{width:1000px;}</style> \endhtmlonly
+!!@image html "Haron2012_data_set_01.png" "Data set one of Haron" width=400px
 !!\htmlonly <style>div.image img[src="basis_func_order_01.png"]{width:1000px;}</style> \endhtmlonly
 !!@image html "basis_func_order_01.png" "Data set one of Haron: non-vanishing basis function of order 1"
 !!\htmlonly <style>div.image img[src="basis_func_order_02.png"]{width:1000px;}</style> \endhtmlonly
@@ -46,9 +46,6 @@
 !>@author Johannes Rieke
 !!@version 0.2
 !!@date 02.10.2018
-!!@todo Add interpolation method for a rational b-spline (point computation is already done).
-!!@todo Extends base class methods for the extended type 'surface'. Only initialize is done.
-!!@todo Add Bezier curve/surface class and computation of control points. Bernstein polynomials are integrated.
 !####################################################################################################
 module F_NURBS_core
   use F_NURBS_precision, only:rk, eps
@@ -136,11 +133,16 @@ module F_NURBS_core
     procedure, pass(this), public  :: create_knots_cubic    => create_knots_from_curve_points_cubic
     procedure, pass(this), public  :: calculate_control_points                               !< calculate the control points
     procedure, pass(this), public  :: calculate_control_points_cubic                         !< calculate the control points for cubic curves
-    procedure, pass(this), public  :: evaluate              => evaluate_at_parameter         !< evaluates B-spline at parameter u_i and gives point coordinates back
     procedure, pass(this), private :: find_knot_span_index                                   !< find the corresponding knot span to a give parameter value
     procedure, pass(this), private :: build_set_linear_equations                             !< set up the system of linear equation to calculate the control points
+    procedure, pass(this), public  :: create                => create_b_spline_curve         !< wrapper: initialize, create_knots and calculate_control_points
+    procedure, pass(this), public  :: evaluate_at_parameter                                  !< evaluates B-spline at parameter u_i and gives point coordinates back
+    procedure, pass(this), public  :: evaluate_at_parameters                                 !< evaluates B-spline at an array of parameters
+    generic, public :: evaluate => evaluate_at_parameter, evaluate_at_parameters
+    procedure, pass(this), public  :: smallest_distance => find_smallest_distance_to_point   !< minimum distance of a point to the curve and corresponding parameter
     procedure, pass(this), public  :: get_greville                                           !< get the Greville abscissae
     procedure, pass(this), public  :: arclength                                              !< get the arclength of the curve
+    procedure, pass(this), public  :: split => split_b_spline_curve                          !< split the curve into two sections at a parameter
     !>@todo procedure :: check_integrity ! implement as hidden utility procedure
   end type b_spline_curve
 
@@ -164,10 +166,13 @@ module F_NURBS_core
     contains
     procedure, pass(this), public  :: create_knots => create_knots_from_grid_points
     procedure, pass(this), public  :: calculate_control_points => calculate_control_points_surface
+    procedure, pass(this), public  :: create => create_b_spline_surface
     procedure, pass(this), public  :: extract_curve => extract_curve_from_surface
+    procedure, pass(this), public  :: split => split_b_spline_surface
     procedure, pass(this), private :: evaluate_surface_at_parameter
     procedure, pass(this), private :: evaluate_surface_at_parameters
     generic, public :: evaluate => evaluate_surface_at_parameter, evaluate_surface_at_parameters
+    procedure, pass(this), public  :: area => calc_surface_area
   end type b_spline_surface
 
 
@@ -410,7 +415,7 @@ module F_NURBS_core
   !!@version 0.5
   !!@date    16.03.2021
   !####################################################################################################
-  function evaluate_at_parameter(this, para)
+  pure function evaluate_at_parameter(this, para)
     use F_NURBS_core_basis_functions, only : BasisFunctionAllFO
     implicit none
     ! parameter
@@ -426,13 +431,12 @@ module F_NURBS_core
 
     !> check para limits
     if(para < 0.0_rk .or. para > 1.0_rk) then
-        write(*,'("evaluate_at_parameter: parameter value is outside the limit 0...1: para = ",ES16.8)') para
-        read(*,*)
+        evaluate_at_parameter = 0.0_rk
         return
     end if
 
     !> find span
-    knot_index = this%find_knot_span_index(para)
+    knot_index = find_knot_span_index(this, para)
 
 
     !> get non-vanishing basis functions
@@ -461,6 +465,200 @@ module F_NURBS_core
     return
   end function evaluate_at_parameter
 
+
+  !####################################################################################################
+  !>@brief Compute points on the B-spline curve for a 1D array of parameters.
+  !!       Each point is evaluated independently, the loop is parallelized with OpenMP.
+  !!@author  Johannes Rieke
+  !!@version 0.1
+  !!@date    04.05.2026
+  !####################################################################################################
+  function evaluate_at_parameters(this, para)
+    implicit none
+    ! parameter
+    class(b_spline_curve), intent(in) :: this                         !< b-spline curve class
+    real(rk)             , intent(in) :: para(:)                      !< array of parameter values in range 0...1
+    real(rk), allocatable             :: evaluate_at_parameters(:,:)  !< points on curve, index i -> coordinate, index j -> point
+
+    ! locals
+    integer :: i
+
+    allocate(evaluate_at_parameters(this%dimension, size(para)))
+
+!$omp parallel do default(none) private(i) shared(this, para, evaluate_at_parameters)
+    do i = 1, size(para)
+      evaluate_at_parameters(:,i) = evaluate_at_parameter(this, para(i))
+    end do
+!$omp end parallel do
+
+    return
+  end function evaluate_at_parameters
+
+  !####################################################################################################
+  !>@brief   Calculates the smallest distance of a point to a B-spline curve and the corresponding
+  !!         curve parameter.
+  !!
+  !!         The minimum is determined in two steps:
+  !!         1. A coarse sampling over all non-zero knot spans identifies candidate intervals.
+  !!         2. Each candidate interval is refined by a golden-section search of the squared distance.
+  !!
+  !!         The method is numerical and works for both rational and non-rational curves.
+  !!@author  Johannes Rieke
+  !!@version 0.1
+  !!@date    07.05.2026
+  !####################################################################################################
+  subroutine find_smallest_distance_to_point(this, point, distance, para)
+    implicit none
+    ! parameter
+    class(b_spline_curve), intent(in)  :: this          !< b-spline curve class
+    real(rk)             , intent(in)  :: point(:)      !< point in physical space
+    real(rk)             , intent(out) :: distance      !< minimum euclidian distance to the curve
+    real(rk)             , intent(out) :: para          !< parameter value where the distance is minimum
+
+    ! locals
+    integer               :: i, j
+    integer               :: num_spans
+    integer               :: samples_per_span
+    integer               :: num_samples
+    integer               :: num_candidates
+    integer               :: iter
+    integer, allocatable  :: candidate_idx(:)
+    real(rk)              :: tol
+    real(rk)              :: golden_ratio
+    real(rk)              :: best_dist_sq
+    real(rk)              :: dist_sq_mid
+    real(rk)              :: a, b, c, d, fc, fd
+    real(rk)              :: para_left, para_right
+    real(rk)              :: para_mid, para_best_local
+    real(rk)              :: dist_sq_best_local
+    real(rk)              :: curve_point(this%dimension)
+    real(rk), allocatable :: sample_para(:)
+    real(rk), allocatable :: dist_sq(:)
+
+    if (size(point) /= this%dimension) then
+      write(*,'("find_smallest_distance_to_point: point dimension does not match curve dimension! Abort!")')
+      read(*,*)
+      stop
+    end if
+
+    if (.not. allocated(this%knot_vector) .or. .not. allocated(this%c_points)) then
+      write(*,'("find_smallest_distance_to_point: knot vector and control points must be available! Abort!")')
+      read(*,*)
+      stop
+    end if
+
+    num_spans = count(abs(this%knot_vector(2:this%num_knots)-this%knot_vector(1:this%num_knots-1)) > eps)
+    samples_per_span = max(8, 4*this%order)
+    num_samples = num_spans * samples_per_span + 1
+
+    allocate(sample_para(num_samples))
+    allocate(dist_sq(num_samples))
+    allocate(candidate_idx(num_samples))
+
+    do i = 1, num_samples
+      sample_para(i) = real(i-1,rk)/real(num_samples-1,rk)
+      curve_point = evaluate_at_parameter(this, sample_para(i))
+      dist_sq(i) = dot_product(curve_point-point, curve_point-point)
+    end do
+
+    num_candidates = 0
+    if (dist_sq(1) <= dist_sq(2)) then
+      num_candidates = num_candidates + 1
+      candidate_idx(num_candidates) = 1
+    end if
+    do i = 2, num_samples-1
+      if (dist_sq(i) <= dist_sq(i-1) .and. dist_sq(i) <= dist_sq(i+1)) then
+        num_candidates = num_candidates + 1
+        candidate_idx(num_candidates) = i
+      end if
+    end do
+    if (dist_sq(num_samples) <= dist_sq(num_samples-1)) then
+      num_candidates = num_candidates + 1
+      candidate_idx(num_candidates) = num_samples
+    end if
+
+    if (num_candidates == 0) then
+      num_candidates = 1
+      candidate_idx(1) = minloc(dist_sq, dim=1)
+    end if
+
+    golden_ratio = 0.5_rk * (sqrt(5.0_rk)-1.0_rk)
+    tol = 1.0e-10_rk
+    best_dist_sq = huge(1.0_rk)
+    para = 0.0_rk
+
+    do j = 1, num_candidates
+      i = candidate_idx(j)
+
+      if (i == 1) then
+        para_left  = sample_para(1)
+        para_right = sample_para(2)
+      else if (i == num_samples) then
+        para_left  = sample_para(num_samples-1)
+        para_right = sample_para(num_samples)
+      else
+        para_left  = sample_para(i-1)
+        para_right = sample_para(i+1)
+      end if
+
+      a = para_left
+      b = para_right
+      c = b - golden_ratio*(b-a)
+      d = a + golden_ratio*(b-a)
+      curve_point = evaluate_at_parameter(this, c)
+      fc = dot_product(curve_point-point, curve_point-point)
+      curve_point = evaluate_at_parameter(this, d)
+      fd = dot_product(curve_point-point, curve_point-point)
+
+      do iter = 1, 100
+        if (abs(b-a) <= tol) exit
+
+        if (fc <= fd) then
+          b = d
+          d = c
+          fd = fc
+          c = b - golden_ratio*(b-a)
+          curve_point = evaluate_at_parameter(this, c)
+          fc = dot_product(curve_point-point, curve_point-point)
+        else
+          a = c
+          c = d
+          fc = fd
+          d = a + golden_ratio*(b-a)
+          curve_point = evaluate_at_parameter(this, d)
+          fd = dot_product(curve_point-point, curve_point-point)
+        end if
+      end do
+
+      para_mid = 0.5_rk*(a+b)
+      curve_point = evaluate_at_parameter(this, para_mid)
+      dist_sq_mid = dot_product(curve_point-point, curve_point-point)
+
+      para_best_local = c
+      dist_sq_best_local = fc
+      if (fd < dist_sq_best_local) then
+        para_best_local = d
+        dist_sq_best_local = fd
+      end if
+      if (dist_sq_mid < dist_sq_best_local) then
+        para_best_local = para_mid
+        dist_sq_best_local = dist_sq_mid
+      end if
+
+      if (dist_sq_best_local < best_dist_sq) then
+        best_dist_sq = dist_sq_best_local
+        para = para_best_local
+      end if
+    end do
+
+    distance = sqrt(max(0.0_rk, best_dist_sq))
+
+    deallocate(sample_para)
+    deallocate(dist_sq)
+    deallocate(candidate_idx)
+
+    return
+  end subroutine find_smallest_distance_to_point
 
   !####################################################################################################
   !>@brief Find the index i of the 1st order basis function N_{i,1} for a given parameter according to
@@ -652,8 +850,8 @@ module F_NURBS_core
     this%num_knots = number_of_points-2 + 2 * this%order
 
     allocate(this%knot_vector(this%num_knots))
-    this%knot_vector(1                         :this%order    )=0.0_rk
-    this%knot_vector(this%num_knots-this%degree:this%num_knots)=1.0_rk
+    this%knot_vector(1                         :this%order    ) = 0.0_rk
+    this%knot_vector(this%num_knots-this%degree:this%num_knots) = 1.0_rk
 
     !> Set the knot onto the parameter values in between.
     k = 2
@@ -801,7 +999,6 @@ module F_NURBS_core
 
 #ifdef __debug
     allocate(matrix_temp,source=matrix)
-    !matrix_temp = matrix ! not necessary due to source
     call solve_linear_equation(matrix_temp,b2=rhs)
 #else
     call solve_linear_equation(matrix,b2=rhs)
@@ -991,6 +1188,30 @@ module F_NURBS_core
     return
   end function get_greville
 
+  !####################################################################################################
+  !>@brief   Returns the Greville abscissae for a 1D knot vector.
+  !!@author  Johannes Rieke
+  !!@version 0.1
+  !!@date    07.05.2026
+  !####################################################################################################
+  pure function get_greville_from_knot_vector(degree, num_cpoints, knot_vector)
+    implicit none
+    ! parameter
+    integer , intent(in) :: degree
+    integer , intent(in) :: num_cpoints
+    real(rk), intent(in) :: knot_vector(:)
+    real(rk)             :: get_greville_from_knot_vector(num_cpoints)
+
+    integer :: i
+
+    do i = 1, num_cpoints
+       get_greville_from_knot_vector(i) = sum(knot_vector(i+1:i+degree))
+    end do
+    get_greville_from_knot_vector = get_greville_from_knot_vector/real(degree,rk)
+
+    return
+  end function get_greville_from_knot_vector
+
 
 
   !####################################################################################################
@@ -1068,6 +1289,189 @@ module F_NURBS_core
 
     return
   end function arclength
+
+  !####################################################################################################
+  !>@brief   Split a B-spline curve into two exact sections at a parameter.
+  !!         The returned curve sections are re-parameterized to the interval [0,1].
+  !!@author  Johannes Rieke
+  !!@version 0.1
+  !!@date    07.05.2026
+  !####################################################################################################
+  subroutine split_b_spline_curve(this, para, curve_left, curve_right)
+    implicit none
+    ! parameter
+    class(b_spline_curve), intent(in)  :: this         !< b-spline curve class
+    real(rk)             , intent(in)  :: para         !< split parameter in the open interval (0,1)
+    type(b_spline_curve) , intent(out) :: curve_left   !< left  curve section on [0,1]
+    type(b_spline_curve) , intent(out) :: curve_right  !< right curve section on [0,1]
+
+    ! locals
+    type(b_spline_curve) :: refined_curve
+    integer              :: multiplicity
+    integer              :: insertions
+    integer              :: left_num_cpoints
+    integer              :: right_num_cpoints
+    integer              :: left_num_knots
+    integer              :: right_num_knots
+    integer              :: cpoint_rows
+
+    if (para <= eps .or. para >= 1.0_rk-eps) then
+      write(*,'("split_b_spline_curve: split parameter must be in the open interval (0,1): para = ",ES16.8)') para
+      read(*,*)
+      stop
+    end if
+
+    if (.not. allocated(this%knot_vector) .or. .not. allocated(this%c_points)) then
+      write(*,'("split_b_spline_curve: knot vector and control points must be available before splitting! Abort!")')
+      read(*,*)
+      stop
+    end if
+
+    multiplicity = count(abs(this%knot_vector-para) <= eps)
+    insertions   = this%degree - multiplicity
+
+    call insert_knot_b_spline_curve(this, para, insertions, refined_curve)
+
+    left_num_cpoints  = this%find_knot_span_index(para) - multiplicity
+    right_num_cpoints = refined_curve%num_cpoints - left_num_cpoints + 1
+    left_num_knots    = left_num_cpoints  + this%order
+    right_num_knots   = right_num_cpoints + this%order
+    cpoint_rows       = size(refined_curve%c_points,dim=1)
+
+    curve_left%shape_type   = 1
+    curve_left%rational     = this%rational
+    curve_left%fo_end_deriv = .false.
+    curve_left%dimension    = this%dimension
+    curve_left%degree       = this%degree
+    curve_left%order        = this%order
+    curve_left%num_cpoints  = left_num_cpoints
+    curve_left%num_knots    = left_num_knots
+    allocate(curve_left%parameter_list(left_num_cpoints))
+    allocate(curve_left%knot_vector(left_num_knots))
+    allocate(curve_left%c_points(cpoint_rows,left_num_cpoints))
+    curve_left%c_points = refined_curve%c_points(:,1:left_num_cpoints)
+    curve_left%knot_vector(1:left_num_cpoints) = refined_curve%knot_vector(1:left_num_cpoints)
+    curve_left%knot_vector(left_num_cpoints+1:left_num_knots) = para
+    curve_left%knot_vector = curve_left%knot_vector/para
+    curve_left%parameter_list = curve_left%get_greville()
+
+    curve_right%shape_type   = 1
+    curve_right%rational     = this%rational
+    curve_right%fo_end_deriv = .false.
+    curve_right%dimension    = this%dimension
+    curve_right%degree       = this%degree
+    curve_right%order        = this%order
+    curve_right%num_cpoints  = right_num_cpoints
+    curve_right%num_knots    = right_num_knots
+    allocate(curve_right%parameter_list(right_num_cpoints))
+    allocate(curve_right%knot_vector(right_num_knots))
+    allocate(curve_right%c_points(cpoint_rows,right_num_cpoints))
+    curve_right%c_points = refined_curve%c_points(:,left_num_cpoints:refined_curve%num_cpoints)
+    curve_right%knot_vector(1:this%order) = para
+    curve_right%knot_vector(this%order+1:right_num_knots) = &
+      refined_curve%knot_vector(refined_curve%num_knots-right_num_cpoints+1:refined_curve%num_knots)
+    curve_right%knot_vector = (curve_right%knot_vector-para)/(1.0_rk-para)
+    curve_right%parameter_list = curve_right%get_greville()
+
+    return
+  end subroutine split_b_spline_curve
+
+  !####################################################################################################
+  !>@brief   Insert a knot r times into a B-spline curve according to Piegl1997 algorithm A5.1.
+  !!@author  Johannes Rieke
+  !!@version 0.1
+  !!@date    07.05.2026
+  !####################################################################################################
+  subroutine insert_knot_b_spline_curve(this, para, r, refined_curve)
+    implicit none
+    ! parameter
+    class(b_spline_curve), intent(in)  :: this           !< b-spline curve class
+    real(rk)             , intent(in)  :: para           !< knot value to insert
+    integer              , intent(in)  :: r              !< number of insertions
+    type(b_spline_curve) , intent(out) :: refined_curve  !< refined curve
+
+    ! locals
+    integer               :: p
+    integer               :: n
+    integer               :: m
+    integer               :: k
+    integer               :: s
+    integer               :: j, i, l
+    integer               :: cpoint_rows
+    real(rk)              :: alpha
+    real(rk), allocatable :: knot_vector(:)
+    real(rk), allocatable :: knot_vector_refined(:)
+    real(rk), allocatable :: c_points(:,:)
+    real(rk), allocatable :: c_points_refined(:,:)
+    real(rk), allocatable :: work_points(:,:)
+
+    p           = this%degree
+    n           = this%num_cpoints-1
+    m           = this%num_knots-1
+    k           = this%find_knot_span_index(para)-1
+    s           = count(abs(this%knot_vector-para) <= eps)
+    cpoint_rows = size(this%c_points,dim=1)
+
+    refined_curve%shape_type   = 1
+    refined_curve%rational     = this%rational
+    refined_curve%fo_end_deriv = .false.
+    refined_curve%dimension    = this%dimension
+    refined_curve%degree       = this%degree
+    refined_curve%order        = this%order
+    refined_curve%num_cpoints  = this%num_cpoints + r
+    refined_curve%num_knots    = this%num_knots + r
+
+    allocate(refined_curve%knot_vector(refined_curve%num_knots))
+    allocate(refined_curve%c_points(cpoint_rows,refined_curve%num_cpoints))
+
+    if (r <= 0) then
+      refined_curve%knot_vector = this%knot_vector
+      refined_curve%c_points    = this%c_points
+      return
+    end if
+
+    allocate(knot_vector(0:m))
+    allocate(knot_vector_refined(0:m+r))
+    allocate(c_points(cpoint_rows,0:n))
+    allocate(c_points_refined(cpoint_rows,0:n+r))
+    allocate(work_points(cpoint_rows,0:p-s))
+
+    knot_vector = this%knot_vector
+    c_points    = this%c_points
+
+    knot_vector_refined(0:k) = knot_vector(0:k)
+    knot_vector_refined(k+1:k+r) = para
+    knot_vector_refined(k+r+1:m+r) = knot_vector(k+1:m)
+
+    c_points_refined(:,0:k-p) = c_points(:,0:k-p)
+    c_points_refined(:,k-s+r:n+r) = c_points(:,k-s:n)
+    work_points(:,0:p-s) = c_points(:,k-p:k-s)
+
+    do j = 1, r
+      l = k-p+j
+      do i = 0, p-j-s
+        alpha = (para-knot_vector(l+i))/(knot_vector(i+k+1)-knot_vector(l+i))
+        work_points(:,i) = alpha*work_points(:,i+1) + (1.0_rk-alpha)*work_points(:,i)
+      end do
+      c_points_refined(:,l)         = work_points(:,0)
+      c_points_refined(:,k+r-j-s)   = work_points(:,p-j-s)
+    end do
+
+    do i = l+1, k-s-1
+      c_points_refined(:,i) = work_points(:,i-l)
+    end do
+
+    refined_curve%knot_vector = knot_vector_refined
+    refined_curve%c_points    = c_points_refined
+
+    deallocate(knot_vector)
+    deallocate(knot_vector_refined)
+    deallocate(c_points)
+    deallocate(c_points_refined)
+    deallocate(work_points)
+
+    return
+  end subroutine insert_knot_b_spline_curve
 
   !####################################################################################################
   !>@brief Compute 2D knot vector according to Piegl page 376, equation (9.25) from Piegl @cite Piegl1997
@@ -1208,7 +1612,7 @@ module F_NURBS_core
   !>@brief   Solve the tensor-product interpolation problem and save the control points of a B-spline
   !!         surface. The interpolation is performed successively in u- and v-direction using the
   !!         existing curve interpolation matrices.
-  !!@author  GitHub Copilot
+  !!@author  Johannes Rieke
   !!@version 0.1
   !!@date    04.05.2026
   !####################################################################################################
@@ -1335,7 +1739,7 @@ module F_NURBS_core
 
   !####################################################################################################
   !>@brief Compute a point on the B-spline surface for given parameters u and v.
-  !!@author GitHub Copilot
+  !!@author Johannes Rieke
   !!@version 0.1
   !!@date 04.05.2026
   !####################################################################################################
@@ -1401,7 +1805,7 @@ module F_NURBS_core
   !####################################################################################################
   !>@brief Compute points on the B-spline surface for multiple parameters in u and v.
   !!       The result contains the tensor-product grid of all parameter combinations.
-  !!@author GitHub Copilot
+  !!@author Johannes Rieke
   !!@version 0.1
   !!@date 05.05.2026
   !####################################################################################################
@@ -1431,7 +1835,7 @@ module F_NURBS_core
 
   !####################################################################################################
   !>@brief Find the knot span index for a parameter in a 1D knot vector.
-  !!@author GitHub Copilot
+  !!@author Johannes Rieke
   !!@version 0.1
   !!@date 04.05.2026
   !####################################################################################################
@@ -1476,7 +1880,7 @@ module F_NURBS_core
   !>@brief   Extract an isoparametric B-spline curve from a B-spline surface.
   !!         For direction='u' a curve at constant u is returned, varying in v-direction.
   !!         For direction='v' a curve at constant v is returned, varying in u-direction.
-  !!@author  GitHub Copilot
+  !!@author  Johannes Rieke
   !!@version 0.1
   !!@date    04.05.2026
   !####################################################################################################
@@ -1582,6 +1986,510 @@ module F_NURBS_core
 
     return
   end function extract_curve_from_surface
+
+  !####################################################################################################
+  !>@brief   Insert a knot r times into a B-spline surface in u- or v-direction.
+  !!@author  Johannes Rieke
+  !!@version 0.1
+  !!@date    07.05.2026
+  !####################################################################################################
+  subroutine insert_knot_b_spline_surface(this, para, direction, r, refined_surface)
+    implicit none
+    ! parameter
+    class(b_spline_surface), intent(in)  :: this            !< b-spline surface class
+    real(rk)               , intent(in)  :: para            !< knot value to insert
+    character(len=*)       , intent(in)  :: direction       !< split direction: 'u' or 'v'
+    integer                , intent(in)  :: r               !< number of insertions
+    type(b_spline_surface) , intent(out) :: refined_surface !< refined surface
+
+    ! locals
+    type(b_spline_curve) :: curve_in
+    type(b_spline_curve) :: curve_out
+    integer              :: i, j
+    integer              :: cpoint_rows
+    character            :: dir
+
+    if (r < 0) then
+      write(*,'("insert_knot_b_spline_surface: number of insertions must be non-negative! Abort!")')
+      read(*,*)
+      stop
+    end if
+
+    dir = direction(1:1)
+    cpoint_rows = size(this%c_points,dim=1)
+
+    refined_surface%shape_type   = 2
+    refined_surface%rational     = this%rational
+    refined_surface%fo_end_deriv = .false.
+    refined_surface%dimension    = this%dimension
+    refined_surface%degree       = this%degree
+    refined_surface%order        = this%order
+
+    if (dir == 'u' .or. dir == 'U') then
+      refined_surface%num_cpoints = [this%num_cpoints(1)+r, this%num_cpoints(2)]
+      refined_surface%num_knots   = [this%num_knots(1)+r, this%num_knots(2)]
+
+      allocate(refined_surface%knot_vector%u(refined_surface%num_knots(1)))
+      allocate(refined_surface%knot_vector%v(refined_surface%num_knots(2)))
+      allocate(refined_surface%c_points(cpoint_rows, refined_surface%num_cpoints(1), refined_surface%num_cpoints(2)))
+      refined_surface%knot_vector%v = this%knot_vector%v
+
+      do j = 1, this%num_cpoints(2)
+        curve_in%shape_type   = 1
+        curve_in%rational     = this%rational
+        curve_in%fo_end_deriv = .false.
+        curve_in%dimension    = this%dimension
+        curve_in%degree       = this%degree(1)
+        curve_in%order        = this%order(1)
+        curve_in%num_cpoints  = this%num_cpoints(1)
+        curve_in%num_knots    = this%num_knots(1)
+        allocate(curve_in%knot_vector(this%num_knots(1)))
+        allocate(curve_in%c_points(cpoint_rows, this%num_cpoints(1)))
+        curve_in%knot_vector = this%knot_vector%u
+        curve_in%c_points    = this%c_points(:,:,j)
+
+        call insert_knot_b_spline_curve(curve_in, para, r, curve_out)
+
+        if (j == 1) refined_surface%knot_vector%u = curve_out%knot_vector
+        refined_surface%c_points(:,:,j) = curve_out%c_points
+
+        if (allocated(curve_in%knot_vector)) deallocate(curve_in%knot_vector)
+        if (allocated(curve_in%c_points   )) deallocate(curve_in%c_points)
+        if (allocated(curve_out%knot_vector)) deallocate(curve_out%knot_vector)
+        if (allocated(curve_out%c_points   )) deallocate(curve_out%c_points)
+      end do
+
+    else if (dir == 'v' .or. dir == 'V') then
+      refined_surface%num_cpoints = [this%num_cpoints(1), this%num_cpoints(2)+r]
+      refined_surface%num_knots   = [this%num_knots(1), this%num_knots(2)+r]
+
+      allocate(refined_surface%knot_vector%u(refined_surface%num_knots(1)))
+      allocate(refined_surface%knot_vector%v(refined_surface%num_knots(2)))
+      allocate(refined_surface%c_points(cpoint_rows, refined_surface%num_cpoints(1), refined_surface%num_cpoints(2)))
+      refined_surface%knot_vector%u = this%knot_vector%u
+
+      do i = 1, this%num_cpoints(1)
+        curve_in%shape_type   = 1
+        curve_in%rational     = this%rational
+        curve_in%fo_end_deriv = .false.
+        curve_in%dimension    = this%dimension
+        curve_in%degree       = this%degree(2)
+        curve_in%order        = this%order(2)
+        curve_in%num_cpoints  = this%num_cpoints(2)
+        curve_in%num_knots    = this%num_knots(2)
+        allocate(curve_in%knot_vector(this%num_knots(2)))
+        allocate(curve_in%c_points(cpoint_rows, this%num_cpoints(2)))
+        curve_in%knot_vector = this%knot_vector%v
+        curve_in%c_points    = this%c_points(:,i,:)
+
+        call insert_knot_b_spline_curve(curve_in, para, r, curve_out)
+
+        if (i == 1) refined_surface%knot_vector%v = curve_out%knot_vector
+        refined_surface%c_points(:,i,:) = curve_out%c_points
+
+        if (allocated(curve_in%knot_vector)) deallocate(curve_in%knot_vector)
+        if (allocated(curve_in%c_points   )) deallocate(curve_in%c_points)
+        if (allocated(curve_out%knot_vector)) deallocate(curve_out%knot_vector)
+        if (allocated(curve_out%c_points   )) deallocate(curve_out%c_points)
+      end do
+
+    else
+      write(*,'("insert_knot_b_spline_surface: direction must be ''u'' or ''v''! Abort!")')
+      read(*,*)
+      stop
+    end if
+
+    return
+  end subroutine insert_knot_b_spline_surface
+
+  !####################################################################################################
+  !>@brief   Split a B-spline surface into two exact patches at a parameter in u- or v-direction.
+  !!         The returned surface patches are re-parameterized to the interval [0,1] in the split direction.
+  !!@author  Johannes Rieke
+  !!@version 0.1
+  !!@date    07.05.2026
+  !####################################################################################################
+  subroutine split_b_spline_surface(this, para, direction, surface_left, surface_right)
+    implicit none
+    ! parameter
+    class(b_spline_surface), intent(in)  :: this           !< b-spline surface class
+    real(rk)               , intent(in)  :: para           !< split parameter in the open interval (0,1)
+    character(len=*)       , intent(in)  :: direction      !< split direction: 'u' or 'v'
+    type(b_spline_surface) , intent(out) :: surface_left   !< first surface patch on [0,1]
+    type(b_spline_surface) , intent(out) :: surface_right  !< second surface patch on [0,1]
+
+    ! locals
+    type(b_spline_surface) :: refined_surface
+    integer                :: multiplicity
+    integer                :: insertions
+    integer                :: left_num_cpoints
+    integer                :: right_num_cpoints
+    integer                :: left_num_knots
+    integer                :: right_num_knots
+    integer                :: cpoint_rows
+    character              :: dir
+
+    if (para <= eps .or. para >= 1.0_rk-eps) then
+      write(*,'("split_b_spline_surface: split parameter must be in the open interval (0,1): para = ",ES16.8)') para
+      read(*,*)
+      stop
+    end if
+
+    if (.not. allocated(this%knot_vector%u) .or. .not. allocated(this%knot_vector%v) .or. .not. allocated(this%c_points)) then
+      write(*,'("split_b_spline_surface: knot vectors and control points must be available before splitting! Abort!")')
+      read(*,*)
+      stop
+    end if
+
+    dir = direction(1:1)
+    cpoint_rows = size(this%c_points,dim=1)
+
+    surface_left%shape_type   = 2
+    surface_left%rational     = this%rational
+    surface_left%fo_end_deriv = .false.
+    surface_left%dimension    = this%dimension
+    surface_left%degree       = this%degree
+    surface_left%order        = this%order
+
+    surface_right%shape_type   = 2
+    surface_right%rational     = this%rational
+    surface_right%fo_end_deriv = .false.
+    surface_right%dimension    = this%dimension
+    surface_right%degree       = this%degree
+    surface_right%order        = this%order
+
+    if (dir == 'u' .or. dir == 'U') then
+      multiplicity = count(abs(this%knot_vector%u-para) <= eps)
+      insertions   = this%degree(1) - multiplicity
+      call insert_knot_b_spline_surface(this, para, direction, insertions, refined_surface)
+
+      left_num_cpoints  = find_knot_span_index_surface(this%degree(1), this%knot_vector%u, para) - multiplicity
+      right_num_cpoints = refined_surface%num_cpoints(1) - left_num_cpoints + 1
+      left_num_knots    = left_num_cpoints  + this%order(1)
+      right_num_knots   = right_num_cpoints + this%order(1)
+
+      surface_left%num_cpoints  = [left_num_cpoints, this%num_cpoints(2)]
+      surface_left%num_knots    = [left_num_knots, this%num_knots(2)]
+      allocate(surface_left%parameter_list%u(left_num_cpoints))
+      allocate(surface_left%parameter_list%v(this%num_cpoints(2)))
+      allocate(surface_left%knot_vector%u(left_num_knots))
+      allocate(surface_left%knot_vector%v(this%num_knots(2)))
+      allocate(surface_left%c_points(cpoint_rows, left_num_cpoints, this%num_cpoints(2)))
+      surface_left%c_points = refined_surface%c_points(:,1:left_num_cpoints,:)
+      surface_left%knot_vector%u(1:left_num_cpoints) = refined_surface%knot_vector%u(1:left_num_cpoints)
+      surface_left%knot_vector%u(left_num_cpoints+1:left_num_knots) = para
+      surface_left%knot_vector%u = surface_left%knot_vector%u/para
+      surface_left%knot_vector%v = this%knot_vector%v
+      surface_left%parameter_list%u = get_greville_from_knot_vector(this%degree(1), left_num_cpoints, surface_left%knot_vector%u)
+      if (allocated(this%parameter_list%v)) then
+        surface_left%parameter_list%v = this%parameter_list%v
+      else
+        surface_left%parameter_list%v = get_greville_from_knot_vector(this%degree(2), this%num_cpoints(2), this%knot_vector%v)
+      end if
+
+      surface_right%num_cpoints = [right_num_cpoints, this%num_cpoints(2)]
+      surface_right%num_knots   = [right_num_knots, this%num_knots(2)]
+      allocate(surface_right%parameter_list%u(right_num_cpoints))
+      allocate(surface_right%parameter_list%v(this%num_cpoints(2)))
+      allocate(surface_right%knot_vector%u(right_num_knots))
+      allocate(surface_right%knot_vector%v(this%num_knots(2)))
+      allocate(surface_right%c_points(cpoint_rows, right_num_cpoints, this%num_cpoints(2)))
+      surface_right%c_points = refined_surface%c_points(:,left_num_cpoints:refined_surface%num_cpoints(1),:)
+      surface_right%knot_vector%u(1:this%order(1)) = para
+      surface_right%knot_vector%u(this%order(1)+1:right_num_knots) = &
+        refined_surface%knot_vector%u(refined_surface%num_knots(1)-right_num_cpoints+1:refined_surface%num_knots(1))
+      surface_right%knot_vector%u = (surface_right%knot_vector%u-para)/(1.0_rk-para)
+      surface_right%knot_vector%v = this%knot_vector%v
+      surface_right%parameter_list%u = get_greville_from_knot_vector(this%degree(1), right_num_cpoints, surface_right%knot_vector%u)
+      if (allocated(this%parameter_list%v)) then
+        surface_right%parameter_list%v = this%parameter_list%v
+      else
+        surface_right%parameter_list%v = get_greville_from_knot_vector(this%degree(2), this%num_cpoints(2), this%knot_vector%v)
+      end if
+
+    else if (dir == 'v' .or. dir == 'V') then
+      multiplicity = count(abs(this%knot_vector%v-para) <= eps)
+      insertions   = this%degree(2) - multiplicity
+      call insert_knot_b_spline_surface(this, para, direction, insertions, refined_surface)
+
+      left_num_cpoints  = find_knot_span_index_surface(this%degree(2), this%knot_vector%v, para) - multiplicity
+      right_num_cpoints = refined_surface%num_cpoints(2) - left_num_cpoints + 1
+      left_num_knots    = left_num_cpoints  + this%order(2)
+      right_num_knots   = right_num_cpoints + this%order(2)
+
+      surface_left%num_cpoints  = [this%num_cpoints(1), left_num_cpoints]
+      surface_left%num_knots    = [this%num_knots(1), left_num_knots]
+      allocate(surface_left%parameter_list%u(this%num_cpoints(1)))
+      allocate(surface_left%parameter_list%v(left_num_cpoints))
+      allocate(surface_left%knot_vector%u(this%num_knots(1)))
+      allocate(surface_left%knot_vector%v(left_num_knots))
+      allocate(surface_left%c_points(cpoint_rows, this%num_cpoints(1), left_num_cpoints))
+      surface_left%c_points = refined_surface%c_points(:,:,1:left_num_cpoints)
+      surface_left%knot_vector%u = this%knot_vector%u
+      surface_left%knot_vector%v(1:left_num_cpoints) = refined_surface%knot_vector%v(1:left_num_cpoints)
+      surface_left%knot_vector%v(left_num_cpoints+1:left_num_knots) = para
+      surface_left%knot_vector%v = surface_left%knot_vector%v/para
+      if (allocated(this%parameter_list%u)) then
+        surface_left%parameter_list%u = this%parameter_list%u
+      else
+        surface_left%parameter_list%u = get_greville_from_knot_vector(this%degree(1), this%num_cpoints(1), this%knot_vector%u)
+      end if
+      surface_left%parameter_list%v = get_greville_from_knot_vector(this%degree(2), left_num_cpoints, surface_left%knot_vector%v)
+
+      surface_right%num_cpoints = [this%num_cpoints(1), right_num_cpoints]
+      surface_right%num_knots   = [this%num_knots(1), right_num_knots]
+      allocate(surface_right%parameter_list%u(this%num_cpoints(1)))
+      allocate(surface_right%parameter_list%v(right_num_cpoints))
+      allocate(surface_right%knot_vector%u(this%num_knots(1)))
+      allocate(surface_right%knot_vector%v(right_num_knots))
+      allocate(surface_right%c_points(cpoint_rows, this%num_cpoints(1), right_num_cpoints))
+      surface_right%c_points = refined_surface%c_points(:,:,left_num_cpoints:refined_surface%num_cpoints(2))
+      surface_right%knot_vector%u = this%knot_vector%u
+      surface_right%knot_vector%v(1:this%order(2)) = para
+      surface_right%knot_vector%v(this%order(2)+1:right_num_knots) = &
+        refined_surface%knot_vector%v(refined_surface%num_knots(2)-right_num_cpoints+1:refined_surface%num_knots(2))
+      surface_right%knot_vector%v = (surface_right%knot_vector%v-para)/(1.0_rk-para)
+      if (allocated(this%parameter_list%u)) then
+        surface_right%parameter_list%u = this%parameter_list%u
+      else
+        surface_right%parameter_list%u = get_greville_from_knot_vector(this%degree(1), this%num_cpoints(1), this%knot_vector%u)
+      end if
+      surface_right%parameter_list%v = get_greville_from_knot_vector(this%degree(2), right_num_cpoints, surface_right%knot_vector%v)
+
+    else
+      write(*,'("split_b_spline_surface: direction must be ''u'' or ''v''! Abort!")')
+      read(*,*)
+      stop
+    end if
+
+    return
+  end subroutine split_b_spline_surface
+
+  !####################################################################################################
+  !>@brief   Wrapper that initializes the curve, creates the knot vector and calculates the
+  !!         control points in a single call.
+  !!@author  Johannes Rieke
+  !!@version 0.1
+  !!@date    04.05.2026
+  !####################################################################################################
+  subroutine create_b_spline_curve(this, degree, curve_point_list, rational, fo_end_deriv, method, deriv_s, deriv_e)
+    implicit none
+    ! parameter
+    class(b_spline_curve), intent(inout)           :: this                   !< b-spline curve class
+    integer              , intent(in   )           :: degree                 !< desired degree of b-spline
+    real(rk)             , intent(in   )           :: curve_point_list(:,:)  !< index i -> coordinate, index j -> point
+    logical              , intent(in   ), optional :: rational               !< rational or non-rational,
+                                                                             !! default is .false.
+    logical              , intent(in   ), optional :: fo_end_deriv           !< true if 1st order end derivatives are provided
+    character(len=*)     , intent(in   ), optional :: method                 !< parameterization method
+                                                                             !! 'chord_length', 'centripetal'
+    real(rk)             , intent(in   ), optional :: deriv_s(:)             !< 2D or 3D vector of start point derivative
+    real(rk)             , intent(in   ), optional :: deriv_e(:)             !< 2D or 3D vector of end   point derivative
+
+    ! locals
+    logical :: is_rational
+    ! ----------------------------------------------------------------------------------------------
+
+    is_rational = .false.
+    if (present(rational)) is_rational = rational
+
+    call this%initialize(degree, is_rational, fo_end_deriv, curve_point_list)
+
+    if (present(method) .and. present(deriv_s) .and. present(deriv_e)) then
+      call this%create_knots(curve_point_list, method, deriv_s, deriv_e)
+    else if (present(method)) then
+      call this%create_knots(curve_point_list, method)
+    else if (present(deriv_s) .and. present(deriv_e)) then
+      call this%create_knots(curve_point_list, deriv_s=deriv_s, deriv_e=deriv_e)
+    else
+      call this%create_knots(curve_point_list)
+    end if
+
+    call this%calculate_control_points(curve_point_list)
+
+    return
+  end subroutine create_b_spline_curve
+
+  !####################################################################################################
+  !>@brief   Calculates the surface area of a B-spline surface.
+  !!
+  !!         The surface area \f$A\f$ is computed by 2D numerical integration (Gauss-Legendre quadrature)
+  !!         of the magnitude of the cross product of the two partial derivatives over the parameter domain:
+  !!         \f[ A = \int_0^1 \int_0^1 \left\| \frac{\partial \mathbf{S}}{\partial u}(u,v) \times
+  !!                                            \frac{\partial \mathbf{S}}{\partial v}(u,v) \right\| \, du \, dv \f]
+  !!
+  !!         The partial derivatives are evaluated analytically using the B-spline recurrence
+  !!         derivative formula (Piegl @cite Piegl1997 Eq. A2.3):<br>
+  !!         \f[ \frac{\partial \mathbf{S}}{\partial u}(u,v)
+  !!             = \sum_{i}\sum_{j} N'_{i,p}(u)\,N_{j,q}(v)\,\mathbf{P}_{i,j} \f]
+  !!         \f[ \frac{\partial \mathbf{S}}{\partial v}(u,v)
+  !!             = \sum_{i}\sum_{j} N_{i,p}(u)\,N'_{j,q}(v)\,\mathbf{P}_{i,j} \f]
+  !!
+  !!         The integration is performed element-wise over the Cartesian product of unique knot spans
+  !!         in u and v direction.  Each element uses \f$p+1\f$ and \f$q+1\f$ Gauss points respectively.
+  !!         The cross-product magnitude is generalised via the Gram determinant and is therefore valid
+  !!         for surfaces embedded in any dimension \f$d \geq 2\f$:
+  !!         \f[ \left\| \mathbf{a} \times \mathbf{b} \right\|
+  !!             = \sqrt{\|\mathbf{a}\|^2\|\mathbf{b}\|^2 - (\mathbf{a}\cdot\mathbf{b})^2} \f]
+  !!
+  !!@note    For rational (NURBS) surfaces the result is an approximation, as the derivatives are
+  !!         computed from the weighted control points without applying the rational weight correction.
+  !!
+  !!@author  Johannes Rieke
+  !!@version 0.1
+  !!@date    2025
+  !####################################################################################################
+  impure function calc_surface_area(this) result(area)
+    use F_NURBS_aux_math            , only : gaussquad
+    use F_NURBS_core_basis_functions, only : BasisFunctionAllFO, BasisFunctionDerAllFO
+    implicit none
+    ! parameter
+    class(b_spline_surface), intent(in) :: this   !< b-spline surface class
+    real(rk)                            :: area   !< surface area in control point units squared
+
+    ! locals
+    integer               :: i_u, i_v, ig_u, ig_v
+    integer               :: iu, iv
+    integer               :: num_unique_u, num_unique_v
+    integer               :: num_integ_u, num_integ_v
+    real(rk), allocatable :: unique_u(:), unique_v(:)
+    real(rk), allocatable :: rw_u(:,:), rw_v(:,:)
+    real(rk)              :: u_lo, u_hi, v_lo, v_hi
+    real(rk)              :: u_pt, v_pt, w_u, w_v
+    integer               :: kidx_u, kidx_v
+    real(rk), allocatable :: BasU(:), BasV(:), DerBasU(:), DerBasV(:)
+    real(rk)              :: dSdu(this%dimension), dSdv(this%dimension)
+    real(rk)              :: cross_mag
+    real(rk)              :: local_area
+    ! ----------------------------------------------------------------------------------------------
+
+    area = 0.0_rk
+
+    !> Integration order: use order in each direction for exact quadrature of smooth elements.
+    num_integ_u = this%order(1)
+    num_integ_v = this%order(2)
+
+    rw_u = gaussquad(num_integ_u)
+    rw_v = gaussquad(num_integ_v)
+
+    !> Extract unique (non-repeated) internal knots to define the integration elements.
+    num_unique_u = this%num_knots(1) - 2*(this%order(1)-1)
+    num_unique_v = this%num_knots(2) - 2*(this%order(2)-1)
+
+    allocate(unique_u(num_unique_u))
+    allocate(unique_v(num_unique_v))
+    unique_u = this%knot_vector%u(this%order(1):this%order(1)+num_unique_u-1)
+    unique_v = this%knot_vector%v(this%order(2):this%order(2)+num_unique_v-1)
+
+    !> Loop over all knot-span elements in v- and u-direction.
+!$omp parallel do default(none) reduction(+:area) &
+!$omp   private(i_v,i_u,ig_v,ig_u,v_lo,v_hi,u_lo,u_hi,u_pt,v_pt,w_u,w_v, &
+!$omp           kidx_u,kidx_v,BasU,BasV,DerBasU,DerBasV,dSdu,dSdv,cross_mag,iu,iv,local_area) &
+!$omp   shared(num_unique_v,num_unique_u,unique_v,unique_u,num_integ_v,num_integ_u,rw_v,rw_u,this)
+    do i_v = 1, num_unique_v-1
+      v_lo = unique_v(i_v)
+      v_hi = unique_v(i_v+1)
+      if (abs(v_hi-v_lo) < eps) cycle
+
+      local_area = 0.0_rk
+
+      do i_u = 1, num_unique_u-1
+        u_lo = unique_u(i_u)
+        u_hi = unique_u(i_u+1)
+        if (abs(u_hi-u_lo) < eps) cycle
+
+        do ig_v = 1, num_integ_v
+          !> Map Gauss root from [-1,1] to [v_lo, v_hi].
+          v_pt = (rw_v(1,ig_v)+1.0_rk)*0.5_rk*(v_hi-v_lo) + v_lo
+          w_v  =  rw_v(2,ig_v)        *0.5_rk*(v_hi-v_lo)
+
+          kidx_v  = find_knot_span_index_surface(this%degree(2), this%knot_vector%v, v_pt)
+          BasV    = BasisFunctionAllFO   (this%degree(2), this%knot_vector%v, kidx_v, v_pt)
+          DerBasV = BasisFunctionDerAllFO(this%degree(2), this%knot_vector%v, kidx_v, v_pt)
+
+          do ig_u = 1, num_integ_u
+            !> Map Gauss root from [-1,1] to [u_lo, u_hi].
+            u_pt = (rw_u(1,ig_u)+1.0_rk)*0.5_rk*(u_hi-u_lo) + u_lo
+            w_u  =  rw_u(2,ig_u)        *0.5_rk*(u_hi-u_lo)
+
+            kidx_u  = find_knot_span_index_surface(this%degree(1), this%knot_vector%u, u_pt)
+            BasU    = BasisFunctionAllFO   (this%degree(1), this%knot_vector%u, kidx_u, u_pt)
+            DerBasU = BasisFunctionDerAllFO(this%degree(1), this%knot_vector%u, kidx_u, u_pt)
+
+            !> Evaluate partial derivatives dS/du and dS/dv.
+            dSdu = 0.0_rk
+            dSdv = 0.0_rk
+            do iv = 1, this%order(2)
+              do iu = 1, this%order(1)
+                dSdu = dSdu + DerBasU(iu) * BasV(iv)    * &
+                              this%c_points(1:this%dimension, kidx_u-this%order(1)+iu, kidx_v-this%order(2)+iv)
+                dSdv = dSdv + BasU(iu)    * DerBasV(iv) * &
+                              this%c_points(1:this%dimension, kidx_u-this%order(1)+iu, kidx_v-this%order(2)+iv)
+              end do
+            end do
+
+            !> Surface area element via the Gram determinant (valid for any embedding dimension).
+            !! \f$\|\partial_u S \times \partial_v S\| =
+            !!    \sqrt{\|\partial_u S\|^2\|\partial_v S\|^2 - (\partial_u S \cdot \partial_v S)^2}\f$
+            cross_mag = sqrt(max(0.0_rk, dot_product(dSdu,dSdu)*dot_product(dSdv,dSdv) &
+                                        -dot_product(dSdu,dSdv)**2))
+
+            local_area = local_area + w_u * w_v * cross_mag
+
+          end do
+        end do
+      end do
+
+      area = area + local_area
+
+    end do
+!$omp end parallel do
+
+    deallocate(unique_u, unique_v)
+    deallocate(rw_u, rw_v)
+
+    return
+  end function calc_surface_area
+
+
+  !####################################################################################################
+  !>@brief   Wrapper that initializes the surface, creates the knot vectors and calculates the
+  !!         control points in a single call.
+  !!@author  Johannes Rieke
+  !!@version 0.1
+  !!@date    04.05.2026
+  !####################################################################################################
+  subroutine create_b_spline_surface(this, degree, grid_points, rational, method)
+    implicit none
+    ! parameter
+    class(b_spline_surface), intent(inout)           :: this               !< b-spline surface class
+    integer                , intent(in   )           :: degree(2)          !< desired degree in u and v
+    real(rk)               , intent(in   )           :: grid_points(:,:,:) !< index i -> coordinate,
+                                                                           !! index j -> point in u,
+                                                                           !! index k -> point in v
+    logical                , intent(in   ), optional :: rational           !< rational or non-rational,
+                                                                           !! default is .false.
+    character(len=*)       , intent(in   ), optional :: method             !< parameterization method
+                                                                           !! 'chord_length', 'centripetal'
+    ! locals
+    logical :: is_rational
+    ! ----------------------------------------------------------------------------------------------
+
+    is_rational = .false.
+    if (present(rational)) is_rational = rational
+
+    call this%initialize(degree, is_rational, grid_points)
+
+    if (present(method)) then
+      call this%create_knots(grid_points, method)
+    else
+      call this%create_knots(grid_points)
+    end if
+
+    call this%calculate_control_points(grid_points)
+
+    return
+  end subroutine create_b_spline_surface
 
   !########## BEZIER ##################################################################################
 

@@ -13,6 +13,7 @@ program BSpline
   use example_Bezier          , only : gen_Bezier_curve
   use F_NURBS_core            , only : b_spline_curve
   use F_NURBS_core            , only : b_spline_surface
+  use F_NURBS_export          , only : export_to_iges_curve, export_to_iges_surface
 
   implicit none
 
@@ -23,8 +24,8 @@ program BSpline
   real(rk), allocatable  :: surface_points(:,:,:)
   real(rk), allocatable  :: eval_points(:,:,:)
 
-  type(b_spline_curve)   :: my_u_curve
-  type(b_spline_surface) :: my_surface
+  type(b_spline_curve)   :: my_u_curve, curve_1, curve_2
+  type(b_spline_surface) :: my_surface, surface_left, surface_right
 
   character(len=100)     :: plt_filename
 
@@ -34,7 +35,7 @@ program BSpline
   ! --- output flags
   !logical, parameter     :: threeD = .true.
   logical, parameter     :: threeD = .false.
-  integer, parameter     :: example_curve   = 10
+  integer, parameter     :: example_curve   = 1
   integer, parameter     :: example_surface = 1
   integer, parameter     :: plot_basis      = 0
 
@@ -64,7 +65,7 @@ program BSpline
   ! curve example
   ! ################################################################################################
 
-  !call get_example_data(example_curve,curve_points,degree,plt_filename)
+!  call get_example_data(example_curve,curve_points,degree,plt_filename)
 !!  call gen_BSpline_curve(curve_points, size(curve_points,dim=2)-1, plot_basis, threeD, plt_filename)
 !  call gen_BSpline_curve(curve_points, degree, plot_basis=1, threeD=threeD, plt_filename=plt_filename)
 !!  call gen_BSpline_curve(curve_points, degree, plot_basis, threeD, plt_filename)
@@ -79,13 +80,15 @@ program BSpline
   call get_example_data(example_surface,surface_points,degree_s)
   !
   !> Create a bspline surface
-  !!@todo write abstract function for initialize, so that surfaces are covered.
-  call my_surface%initialize(degree=degree_s,rational=.false.,grid_points=surface_points)
-  call my_surface%create_knots(grid_points=surface_points, method='chord_length')
-  call my_surface%calculate_control_points(grid_points=surface_points)
+  call my_surface%create(degree=degree_s, grid_points=surface_points)
+  call my_surface%split(para=0.2_rk, direction='u', surface_left = surface_left, surface_right = surface_right)
   my_u_curve = my_surface%extract_curve(para=0.2_rk, direction='v')
+  call my_u_curve%split(para=0.2_rk, curve_left = curve_1, curve_right = curve_2)
+  call export_to_iges_curve([my_u_curve, curve_1, curve_2], 'my_test_curves')
   point = my_surface%evaluate(para_u = 0.2_rk, para_v = 0.5_rk)
   eval_points = my_surface%evaluate(para_u = [0.2_rk, 0.3_rk], para_v = [0.5_rk, 0.6_rk])
+  write(*,*) 'surface area: ', my_surface%area()
+  call export_to_iges_surface([my_surface,surface_left,surface_right], 'my_test_surface')
 
   !
   ! ### use python plotter for visualization
@@ -93,7 +96,7 @@ program BSpline
     use pyplot_module
     type(pyplot) :: plt1  !! pytplot handler
     integer, parameter    :: nres = 1025 !201        !< resolution of discrete result points
-    integer              :: i
+    integer               :: i
     real(rk), allocatable :: res_pts(:,:)
     real(rk) :: para
     character(len=200) :: t_order

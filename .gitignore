@@ -24,6 +24,7 @@ bin/
 *.app
 **/.build
 **/build
+**/x64
 
 # ignore documenation
 *.html
@@ -32,8 +33,9 @@ bin/
 *.log
 !doxyfile
 
-# IDE (Code::Blocks)
+# IDE
 *.depend
+*.vs
 
 # Validation folder
 */validation/*
