@@ -4,9 +4,9 @@
 !!@date 08.05.2026
 !####################################################################################################
 module FLIES_core_wrappers
-  use FLIES_precision, only : rk, eps
-  use FLIES_aux_math , only : cross_product
-  use FLIES_core     , only : b_spline_surface
+  use FLIES_precision   , only : rk, eps
+  use FLIES_aux_math    , only : cross_product
+  use FLIES_core_surface, only : b_spline_surface
   implicit none
 
   private

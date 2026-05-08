@@ -5,7 +5,7 @@
 !!@date    21.11.2020
 !####################################################################################################
 module FLIES_core_fitting
-  use FLIES_core, only: b_spline_curve
+  use FLIES_core_curve, only: b_spline_curve
   implicit none
 
   private
@@ -33,8 +33,8 @@ module FLIES_core_fitting
   !!@date    21.11.2020
   !####################################################################################################
   subroutine interpolate(this, curve_point_list, degree, deriv_s, deriv_e, method)
-    use FLIES_precision, only: rk, eps
-    use FLIES_core     , only: b_spline_curve
+    use FLIES_precision  , only: rk, eps
+    use FLIES_core_curve , only: b_spline_curve
     implicit none
     ! parameter
     class(b_spline_interpolation), intent(inout)           :: this                   !< b-spline curve class
@@ -82,8 +82,8 @@ module FLIES_core_fitting
   !!@date    10.02.2021
   !####################################################################################################
   subroutine cubic_interpolate(this, curve_point_list, method, alpha_1, alpha_2, tangent_1, tangent_2)
-    use FLIES_precision, only: rk, eps
-    use FLIES_core     , only: b_spline_curve
+    use FLIES_precision  , only: rk, eps
+    use FLIES_core_curve , only: b_spline_curve
     implicit none
     ! parameter
     class(b_spline_interpolation), intent(inout)           :: this                      !< b-spline curve class

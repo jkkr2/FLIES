@@ -11,8 +11,8 @@ program BSpline
   use pyplot_module         , only : pyplot
   use example_BSpline       , only : gen_BSpline_curve, gen_BSpline_curve_deriv
   use example_Bezier        , only : gen_Bezier_curve
-  use FLIES_core            , only : b_spline_curve
-  use FLIES_core            , only : b_spline_surface
+  use FLIES_core_curve      , only : b_spline_curve
+  use FLIES_core_surface    , only : b_spline_surface
   use FLIES_export          , only : export_to_iges_curve, export_to_iges_surface
 
   implicit none

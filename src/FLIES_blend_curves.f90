@@ -10,8 +10,9 @@
 !####################################################################################################
 
 module FLIES_blend_curves
-  use FLIES_precision, only: rk
-  use FLIES_core, only: b_spline_curve, b_spline_surface
+  use FLIES_precision   , only: rk
+  use FLIES_core_curve  , only: b_spline_curve
+  use FLIES_core_surface, only: b_spline_surface
   implicit none
 
   private

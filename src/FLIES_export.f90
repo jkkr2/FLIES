@@ -64,7 +64,7 @@ module FLIES_export
   !!@date    28.02.2021
   !####################################################################################################
   subroutine export_to_iges_curve(curve_objects, filename)
-    use FLIES_core, only : b_spline_curve
+    use FLIES_core_curve, only : b_spline_curve
     implicit none
     ! parameter
     class(b_spline_curve), intent(in) :: curve_objects(:) !< FLIES curve objects
@@ -510,7 +510,7 @@ module FLIES_export
   !!@date    06.05.2026
   !####################################################################################################
   subroutine export_to_iges_surface(surface_objects, filename)
-    use FLIES_core, only : b_spline_surface
+    use FLIES_core_surface, only : b_spline_surface
     implicit none
     ! parameter
     class(b_spline_surface), intent(in) :: surface_objects(:) !< FLIES surface objects
@@ -960,7 +960,7 @@ module FLIES_export
   !!@date    05.03.2021
   !####################################################################################################
   subroutine export_to_brep_curve(curve_objects, filename)
-    use FLIES_core, only : b_spline_curve
+    use FLIES_core_curve, only : b_spline_curve
     implicit none
     ! parameter
     class(b_spline_curve), intent(in) :: curve_objects(:) !< FLIES curve objects

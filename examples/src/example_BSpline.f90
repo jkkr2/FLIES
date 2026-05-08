@@ -17,7 +17,7 @@ module example_BSpline
   !####################################################################################################
   subroutine gen_BSpline_curve(curve_points, degree, plot_basis, threeD, plt_filename)
     use FLIES_precision, only : rk
-    use FLIES_core
+    use FLIES_core_curve, only : b_spline_curve
     use FLIES_core_basis_functions, only : bas_func_t, calc_all_basis_functions, calc_all_basis_functions_der
     use FLIES_core_fitting, only : b_spline_interpolation
     use FLIES_export, only : export_to_iges_curve, export_to_brep_curve

@@ -1,0 +1,1167 @@
+!####################################################################################################
+!>@brief Curve-specific B-spline classes and procedures split from FLIES_core.
+!####################################################################################################
+module FLIES_core_curve
+  use FLIES_precision, only: rk, eps
+  use FLIES_core     , only: shape_class
+  implicit none
+
+  private
+
+  public :: b_spline_curve
+  public :: insert_knot_b_spline_curve
+
+  !####################################################################################################
+  !>@brief This is the extended class b-spline shape for curves (one independent parameter u).
+  !!@author Johannes Rieke
+  !!@version 0.4
+  !!@date 17.11.2018
+  !####################################################################################################
+  type, extends(shape_class) :: b_spline_curve
+    integer               :: degree        = 0        !< degree of b-spline
+    integer               :: order         = 0        !< order of b-spline order = degree +1
+    integer               :: num_knots     = 0        !< number of knots in the knot vector, but not the number of elements of knot vector!!
+    integer               :: num_cpoints   = 0        !< number of control points
+    real(rk), allocatable :: parameter_list(:)        !< parameters used for knot vector calculation in range of 0...1
+    real(rk), allocatable :: knot_vector(:)           !< 1D vector of knots
+    real(rk), allocatable :: c_points(:,:)            !< 2D array of 2D/3D control points including weights in rational case
+    real(rk), allocatable :: deriv_s(:)               !< optional starting point derivative
+    real(rk), allocatable :: deriv_e(:)               !< optional ending   point derivative
+
+    contains
+    procedure, pass(this)          :: initialize            => initialize_b_spline_curve
+    procedure, pass(this), public  :: create_knots          => create_knots_from_curve_points
+    procedure, pass(this), public  :: create_knots_cubic    => create_knots_from_curve_points_cubic
+    procedure, pass(this), public  :: calculate_control_points                               !< calculate the control points
+    procedure, pass(this), public  :: calculate_control_points_cubic                         !< calculate the control points for cubic curves
+    procedure, pass(this), public  :: find_knot_span_index                                   !< find the corresponding knot span to a give parameter value
+    procedure, pass(this), public  :: build_set_linear_equations                             !< set up the system of linear equation to calculate the control points
+    procedure, pass(this), public  :: get_greville                                           !< get the Greville abscissae
+    procedure, pass(this), public  :: create                => create_b_spline_curve         !< wrapper: initialize, create_knots and calculate_control_points
+    procedure, pass(this), public  :: evaluate_at_parameter                                  !< evaluates B-spline at parameter u_i and gives point coordinates back
+    procedure, pass(this), public  :: evaluate_at_parameters                                 !< evaluates B-spline at an array of parameters
+    generic, public :: evaluate => evaluate_at_parameter, evaluate_at_parameters
+    procedure, pass(this), public  :: smallest_distance => find_smallest_distance_to_point   !< minimum distance of a point to the curve and corresponding parameter
+    procedure, pass(this), public  :: arclength                                              !< get the arclength of the curve
+    procedure, pass(this), public  :: split => split_b_spline_curve                          !< split the curve into two sections at a parameter
+    !>@todo procedure :: check_integrity ! implement as hidden utility procedure
+  end type b_spline_curve
+
+contains
+
+  !####################################################################################################
+  !>@brief Initializes the b-spline class with basic data. Curve version.
+  !!@author Johannes Rieke
+  !!@version 0.6
+  !!@date 17.11.2018
+  !####################################################################################################
+  subroutine initialize_b_spline_curve(this, degree, rational, fo_end_deriv, curve_point_list)
+    use FLIES_aux_check   , only : check_cvr_point_list
+    implicit none
+    ! parameter
+    class(b_spline_curve), intent(  out)           :: this                   !< b-spline class
+    integer             , intent(in   )           :: degree                 !< desired degree of b-spline
+    logical             , intent(in   )           :: rational               !< rational or non-rational b-spline
+    logical             , intent(in   ), optional :: fo_end_deriv           !< true if first order end derivatives are defined later
+    real(rk)            , intent(in   )           :: curve_point_list(:,:)  !< index i -> coordinate, index j -> point
+
+    ! locals
+    integer :: add_c_points
+    integer :: error_code
+    ! ----------------------------------------------------------------------------------------------
+
+    ! *** set degree and order
+    this%rational = rational
+
+    !> check on demand of end first order end derivatives
+    this%fo_end_deriv = .false.
+    add_c_points = 0
+    if (present(fo_end_deriv)) then
+      if (fo_end_deriv) then
+        this%fo_end_deriv = .true.
+        add_c_points = 2
+      end if
+    end if
+
+    !> check curve_point_list on consistency
+    error_code = check_cvr_point_list(degree, curve_point_list)
+    if (error_code /= 0) then
+      write(*,'("Hit key to abort!")')
+      read(*,*)
+      stop
+    end if
+
+    !> set dimension and number of control points == number of curve points
+    this%dimension   = size(curve_point_list,1)
+    this%num_cpoints = size(curve_point_list,2)+add_c_points ! In case of first order derivatives,
+                                                             ! two additional control points are needed.
+
+    !> check for maximum degree: max_degree = size(curve_point_list,2) - 1
+    !! For defined fo end derivatives subtract the additional points two times, because they are
+    !! already added in the definition of this%num_cpoints!
+    if(this%num_cpoints-1-(2*add_c_points) < degree .and. &
+       this%num_cpoints-1-(2*add_c_points) > 0            ) then
+      this%degree = this%num_cpoints-1-add_c_points
+      this%order  = this%degree+1
+      write(*,'("Warning from curve initialization: demanded degree higher than number of points - 1!",&
+      &         " Degree reduced to ",i4)') this%degree
+    else if(this%num_cpoints-1-(2*add_c_points) < 1) then
+      write(*,'("Error from curve initialization: number of base points to low for demanded degree of ",i2,&
+      &         " combined with first order end derivatives! At least ",i4," more base points needed! ABORT!")') degree, add_c_points
+      read(*,*)
+      stop
+    else
+      this%degree = degree
+      this%order  = degree +1
+    end if
+
+    this%shape_type = 1
+
+    return
+  end subroutine initialize_b_spline_curve
+
+  !####################################################################################################
+  !>@brief Compute a point on the B-spline curve according to Piegl page 82, equation (3.1 and 4.1) @cite Piegl1997.
+  !!       Validated on example Ex9.1 on page 367 from Piegl. <br>
+  !!
+  !!       For non-rational b-splines: <br>
+  !!       \f$C(u)=\sum\limits_{i=1}^{n}{N_{i,p}(u) \boldsymbol{P_i}} \quad \text{ in the range of } 0\le u \le 1\f$ <br>
+  !!       <br>
+  !!       For rational b-splines: <br>
+  !!       \f$C(u)=\frac{\sum\limits_{i=1}^{n}{N_{i,p}(u) w_i \boldsymbol{P_i}}}{\sum\limits_{i=1}^{n}{N_{i,p}(u) w_i}}  \quad \text{ in the range of } 0\le u \le 1\f$
+  !!
+  !>@author  Johannes Rieke
+  !!@version 0.5
+  !!@date    16.03.2021
+  !####################################################################################################
+  pure function evaluate_at_parameter(this, para)
+    use FLIES_core_basis_functions, only : BasisFunctionAllFO
+    implicit none
+    ! parameter
+    class(b_spline_curve)              , intent(in) :: this                                  !< b-spline class
+    real(rk)                           , intent(in) :: para                                  !< a parameter value between 0...1
+    real(rk)                                        :: evaluate_at_parameter(this%dimension) !< a point on curve in 2D or 3D
+    ! locals
+    integer  :: i
+    integer  :: knot_index
+    real(rk) :: BasFuncAll(this%order)            !< array of basis function from 1st to max position at highest order
+    real(rk) :: tmp_curve_point(this%dimension+1) !< needed for rational case
+
+
+    !> check para limits
+    if(para < 0.0_rk .or. para > 1.0_rk) then
+        evaluate_at_parameter = 0.0_rk
+        return
+    end if
+
+    !> find span
+    knot_index = find_knot_span_index(this, para)
+
+
+    !> get non-vanishing basis functions
+    BasFuncAll = BasisFunctionAllFO(this%degree, this%knot_vector, knot_index, para)
+
+
+    !> Calculate point
+    associate(c_points => this%c_points, dimen => this%dimension, order => this%order)
+    if (this%rational) then
+      ! in case of a rational b-spline
+      tmp_curve_point = 0.0_rk
+      do i = 1, order
+        tmp_curve_point = tmp_curve_point + BasFuncAll(i) * &
+                          [c_points(1:dimen,knot_index-order+i) * c_points(dimen+1,knot_index-order+i), c_points(dimen+1,knot_index-order+i)]
+      end do
+      evaluate_at_parameter(1:dimen) = tmp_curve_point(1:dimen)/tmp_curve_point(dimen+1)
+    else
+      ! in case of a non-rational b-spline
+      evaluate_at_parameter = 0.0_rk
+      do i = 1, order
+        evaluate_at_parameter = evaluate_at_parameter + BasFuncAll(i) * c_points(1:dimen,knot_index-order+i)
+      end do
+    end if
+    end associate
+
+    return
+  end function evaluate_at_parameter
+
+
+  !####################################################################################################
+  !>@brief Compute points on the B-spline curve for a 1D array of parameters.
+  !!       Each point is evaluated independently, the loop is parallelized with OpenMP.
+  !!@author  Johannes Rieke
+  !!@version 0.1
+  !!@date    04.05.2026
+  !####################################################################################################
+  function evaluate_at_parameters(this, para)
+    implicit none
+    ! parameter
+    class(b_spline_curve), intent(in) :: this                         !< b-spline curve class
+    real(rk)             , intent(in) :: para(:)                      !< array of parameter values in range 0...1
+    real(rk), allocatable             :: evaluate_at_parameters(:,:)  !< points on curve, index i -> coordinate, index j -> point
+
+    ! locals
+    integer :: i
+
+    allocate(evaluate_at_parameters(this%dimension, size(para)))
+
+!$omp parallel do default(none) private(i) shared(this, para, evaluate_at_parameters)
+    do i = 1, size(para)
+      evaluate_at_parameters(:,i) = evaluate_at_parameter(this, para(i))
+    end do
+!$omp end parallel do
+
+    return
+  end function evaluate_at_parameters
+
+  !####################################################################################################
+  !>@brief   Calculates the smallest distance of a point to a B-spline curve and the corresponding
+  !!         curve parameter.
+  !!
+  !!         The minimum is determined in two steps:
+  !!         1. A coarse sampling over all non-zero knot spans identifies candidate intervals.
+  !!         2. Each candidate interval is refined by a golden-section search of the squared distance.
+  !!
+  !!         The method is numerical and works for both rational and non-rational curves.
+  !!@author  Johannes Rieke
+  !!@version 0.1
+  !!@date    07.05.2026
+  !####################################################################################################
+  subroutine find_smallest_distance_to_point(this, point, distance, para)
+    implicit none
+    ! parameter
+    class(b_spline_curve), intent(in)  :: this          !< b-spline curve class
+    real(rk)             , intent(in)  :: point(:)      !< point in physical space
+    real(rk)             , intent(out) :: distance      !< minimum euclidian distance to the curve
+    real(rk)             , intent(out) :: para          !< parameter value where the distance is minimum
+
+    ! locals
+    integer               :: i, j
+    integer               :: num_spans
+    integer               :: samples_per_span
+    integer               :: num_samples
+    integer               :: num_candidates
+    integer               :: iter
+    integer, allocatable  :: candidate_idx(:)
+    real(rk)              :: tol
+    real(rk)              :: golden_ratio
+    real(rk)              :: best_dist_sq
+    real(rk)              :: dist_sq_mid
+    real(rk)              :: a, b, c, d, fc, fd
+    real(rk)              :: para_left, para_right
+    real(rk)              :: para_mid, para_best_local
+    real(rk)              :: dist_sq_best_local
+    real(rk)              :: curve_point(this%dimension)
+    real(rk), allocatable :: sample_para(:)
+    real(rk), allocatable :: dist_sq(:)
+
+    if (size(point) /= this%dimension) then
+      write(*,'("find_smallest_distance_to_point: point dimension does not match curve dimension! Abort!")')
+      read(*,*)
+      stop
+    end if
+
+    if (.not. allocated(this%knot_vector) .or. .not. allocated(this%c_points)) then
+      write(*,'("find_smallest_distance_to_point: knot vector and control points must be available! Abort!")')
+      read(*,*)
+      stop
+    end if
+
+    num_spans = count(abs(this%knot_vector(2:this%num_knots)-this%knot_vector(1:this%num_knots-1)) > eps)
+    samples_per_span = max(8, 4*this%order)
+    num_samples = num_spans * samples_per_span + 1
+
+    allocate(sample_para(num_samples))
+    allocate(dist_sq(num_samples))
+    allocate(candidate_idx(num_samples))
+
+    do i = 1, num_samples
+      sample_para(i) = real(i-1,rk)/real(num_samples-1,rk)
+      curve_point = evaluate_at_parameter(this, sample_para(i))
+      dist_sq(i) = dot_product(curve_point-point, curve_point-point)
+    end do
+
+    num_candidates = 0
+    if (dist_sq(1) <= dist_sq(2)) then
+      num_candidates = num_candidates + 1
+      candidate_idx(num_candidates) = 1
+    end if
+    do i = 2, num_samples-1
+      if (dist_sq(i) <= dist_sq(i-1) .and. dist_sq(i) <= dist_sq(i+1)) then
+        num_candidates = num_candidates + 1
+        candidate_idx(num_candidates) = i
+      end if
+    end do
+    if (dist_sq(num_samples) <= dist_sq(num_samples-1)) then
+      num_candidates = num_candidates + 1
+      candidate_idx(num_candidates) = num_samples
+    end if
+
+    if (num_candidates == 0) then
+      num_candidates = 1
+      candidate_idx(1) = minloc(dist_sq, dim=1)
+    end if
+
+    golden_ratio = 0.5_rk * (sqrt(5.0_rk)-1.0_rk)
+    tol = 1.0e-10_rk
+    best_dist_sq = huge(1.0_rk)
+    para = 0.0_rk
+
+    do j = 1, num_candidates
+      i = candidate_idx(j)
+
+      if (i == 1) then
+        para_left  = sample_para(1)
+        para_right = sample_para(2)
+      else if (i == num_samples) then
+        para_left  = sample_para(num_samples-1)
+        para_right = sample_para(num_samples)
+      else
+        para_left  = sample_para(i-1)
+        para_right = sample_para(i+1)
+      end if
+
+      a = para_left
+      b = para_right
+      c = b - golden_ratio*(b-a)
+      d = a + golden_ratio*(b-a)
+      curve_point = evaluate_at_parameter(this, c)
+      fc = dot_product(curve_point-point, curve_point-point)
+      curve_point = evaluate_at_parameter(this, d)
+      fd = dot_product(curve_point-point, curve_point-point)
+
+      do iter = 1, 100
+        if (abs(b-a) <= tol) exit
+
+        if (fc <= fd) then
+          b = d
+          d = c
+          fd = fc
+          c = b - golden_ratio*(b-a)
+          curve_point = evaluate_at_parameter(this, c)
+          fc = dot_product(curve_point-point, curve_point-point)
+        else
+          a = c
+          c = d
+          fc = fd
+          d = a + golden_ratio*(b-a)
+          curve_point = evaluate_at_parameter(this, d)
+          fd = dot_product(curve_point-point, curve_point-point)
+        end if
+      end do
+
+      para_mid = 0.5_rk*(a+b)
+      curve_point = evaluate_at_parameter(this, para_mid)
+      dist_sq_mid = dot_product(curve_point-point, curve_point-point)
+
+      para_best_local = c
+      dist_sq_best_local = fc
+      if (fd < dist_sq_best_local) then
+        para_best_local = d
+        dist_sq_best_local = fd
+      end if
+      if (dist_sq_mid < dist_sq_best_local) then
+        para_best_local = para_mid
+        dist_sq_best_local = dist_sq_mid
+      end if
+
+      if (dist_sq_best_local < best_dist_sq) then
+        best_dist_sq = dist_sq_best_local
+        para = para_best_local
+      end if
+    end do
+
+    distance = sqrt(max(0.0_rk, best_dist_sq))
+
+    deallocate(sample_para)
+    deallocate(dist_sq)
+    deallocate(candidate_idx)
+
+    return
+  end subroutine find_smallest_distance_to_point
+
+  !####################################################################################################
+  !>@brief Find the index i of the 1st order basis function N_{i,1} for a given parameter according to
+  !!       Piegl @cite Piegl1997 algorithm A2.1 page 68.   <br>
+  !!                        knot_vector(knot_index) .lt.           knot_vector(knot_index+1) <br>
+  !!                   and  knot_vector(knot_index) .le. para .le. knot_vector(knot_index+1) <br>
+  !!                   and  degree+1 .le. knot_index .le. max_index=nknots-(degree+1).
+  !!@author Johannes Rieke
+  !!@version 0.2
+  !!@date 14.10.2017
+  !####################################################################################################
+  pure function find_knot_span_index(this, para) result(knot_index)
+    implicit none
+    ! parameter
+    class(b_spline_curve), intent(in)   :: this        !< b-spline base class
+    real(rk)             , intent(in)   :: para        !< dimensionless parameter value [0...1]
+    integer                             :: knot_index  !< index corresponding to para in knot vector
+
+    ! locals
+    integer                             :: min_index, max_index
+    integer                             :: low, mid, high
+    ! ----------------------------------------------------------------------------------------------
+
+    ! *** get maximum, minimum Index
+    min_index =                (this%order)
+    max_index = this%num_knots-(this%order)
+
+    ! *** special cases
+    if (abs(para-this%knot_vector(max_index+1)) .le. eps) then
+      knot_index = max_index
+      return
+    end if
+
+    ! *** normal case: binary search
+    low  = min_index
+    high = max_index+1
+    mid  = (low+high)/2
+    do while (para .lt. this%knot_vector(mid) .or. para .ge. this%knot_vector(mid+1))
+      if( para .lt. this%knot_vector(mid) ) then
+        high = mid
+      else
+        low = mid
+      end if
+      mid = (low+high)/2
+    end do
+    knot_index = mid
+
+    return
+
+  end function find_knot_span_index
+
+  !####################################################################################################
+  !>@brief Compute 1D knot vector according to Piegl page 365, equation (9.8) from Piegl @cite Piegl1997
+  !!       and data set 1 from Haron @cite Haron2012.
+  !!       Validated on example Ex9.1 on page 367 from Piegl. <br>
+  !!       \f$u_0=...=u_p=0 \text{ with p = order}\f$ <br>
+  !!       \f$u_{m-p}=...=u_m=1 \text{ with m = number of knots}\f$ <br>
+  !!       \f$u_{j+p}=\frac{1}{p} \cdot \sum\limits_{i=j+1}^{j+p-1}{\bar{u}_i} \qquad j=1...n-p\f$ <br>
+  !!
+  !!       If 1st derivatives at end points are defined, the number of control points m is two higher than in the
+  !!       equation (9.8) (compare Piegl page 370 equation (9.19)).<br>
+  !!       \f$m=n+p+2\f$ <br> <br>
+  !!       \f$u_{j+p+1}=\frac{1}{p} \cdot \sum\limits_{i=j+1}^{j+p-1}{\bar{u}_i} \qquad j=1...n-p+2\f$ <br>
+  !>@author Johannes Rieke
+  !!@version 0.4
+  !!@date 25.01.2017
+  !####################################################################################################
+  subroutine create_knots_from_curve_points(this, curve_point_list, method, deriv_s, deriv_e)
+    use FLIES_parameterize, only : parameterize_curve_points
+    implicit none
+    ! parameter
+    class(b_spline_curve), intent(inout)           :: this                   !< b-spline class
+    real(rk)             , intent(in   )           :: curve_point_list(:,:)  !< index i -> coordinate, index j -> point
+    character(len=*)     , intent(in   ), optional :: method                 !< method for parameterization of curve point list
+                                                                             !! 'chord_length' or 'centripetal'
+    real(rk)             , intent(in   ), optional :: deriv_s(:)             !< 2D or 3D vector of start point derivative
+    real(rk)             , intent(in   ), optional :: deriv_e(:)             !< 2D or 3D vector of end   point derivative
+
+    ! locals
+    integer  :: i
+    integer  :: number_of_points
+    integer  :: i_start, i_end, i_offset
+    real(rk) :: r_degree
+
+    !> check end derivative
+    if(present(deriv_s) .and. present(deriv_e)) then
+      if(this%fo_end_deriv .eqv. .false.) then
+        write(*,'("create_knots_from_curve_points: 1st derivative vectors are given, but not set in initialize step! Abort!")')
+        read(*,*)
+        stop
+      end if
+      if(size(deriv_s) == size(deriv_e)) then
+        if (this%dimension==size(deriv_s)) then
+          this%fo_end_deriv = .true.
+          allocate(this%deriv_s,source=deriv_s)
+          allocate(this%deriv_e,source=deriv_e)
+        else
+          write(*,'("create_knots_from_curve_points: 1st derivative vectors have not the same dimension as curve points!")')
+          read(*,*)
+          stop
+        end if
+      else
+        write(*,'("create_knots_from_curve_points: 1st derivative vectors have unequal length: ",i2,"/=",i2)') size(deriv_s), size(deriv_e)
+        read(*,*)
+        stop
+      end if
+    else if (present(deriv_s)) then
+      write(*,'("create_knots_from_curve_points: Only start point 1st derivative set! Ignore start point 1st derivative!")')
+      read(*,*)
+    else if (present(deriv_e)) then
+      write(*,'("create_knots_from_curve_points: Only end point 1st derivative set! Ignore end point 1st derivative!")')
+      read(*,*)
+    end if
+
+
+    !> step one parameterize the spline points
+    if(present(method)) then
+      this%parameter_list = parameterize_curve_points(curve_point_list,method)
+    else
+      this%parameter_list = parameterize_curve_points(curve_point_list)
+    end if
+
+    number_of_points = size(this%parameter_list,dim=1)
+
+    if(this%fo_end_deriv) then
+      this%num_knots   = number_of_points + this%order + 2! order + number of points - order + order + 2
+      i_start  = 0
+      i_end    = number_of_points-this%order+1
+      i_offset = 1
+    else
+      this%num_knots   = number_of_points + this%order    ! order + number of points - order + order
+      i_start  = 1
+      i_end    = number_of_points-this%order
+      i_offset = 0
+    end if
+
+    allocate(this%knot_vector(this%num_knots))
+
+    !> Set the values from i=1 to order of knot vector to zero.
+    this%knot_vector(1                         :this%order    )=0.0_rk
+    !> Set the last order values of knot vector to one.
+    this%knot_vector(this%num_knots-this%degree:this%num_knots)=1.0_rk
+
+    !> Calculate the averaged values in between.
+    r_degree = real(this%degree,rk)
+    do i = i_start, i_end
+      this%knot_vector(i+this%order+i_offset) = sum(this%parameter_list(i+1:i+this%degree)) / r_degree ! averaging
+    end do
+
+    return
+  end subroutine create_knots_from_curve_points
+
+  !####################################################################################################
+  !>@brief Compute 1D knot vector for cubic spline according to Piegl page 371, equation (9.13) from Piegl @cite Piegl1997.
+  !!       <br>
+  !!       \f$u_0=...=u_3=0 u_{n+3}=...=u_{p+6}=1 \text{ with p = order}\f$ <br>
+  !!       \f$u_{j+3}=\bar{u}_j \text{ with } j=1,...,n-1\f$ <br>
+  !!
+  !>@author  Johannes Rieke
+  !!@version 0.4
+  !!@date    10.02.2021
+  !####################################################################################################
+  subroutine create_knots_from_curve_points_cubic(this, curve_point_list, method)
+    use FLIES_parameterize, only : parameterize_curve_points, approx_crv_length
+    implicit none
+    ! parameter
+    class(b_spline_curve), intent(inout)           :: this                   !< b-spline class
+    real(rk)             , intent(in   )           :: curve_point_list(:,:)  !< index i -> coordinate, index j -> point
+    character(len=*)     , intent(in   ), optional :: method                 !< method for parameterization of curve point list
+                                                                             !! 'chord_length' or 'centripetal'
+
+    ! locals
+    integer  :: i, k
+    integer  :: number_of_points
+
+    !> step one parameterize the spline points
+    if(present(method)) then
+      this%parameter_list = parameterize_curve_points(curve_point_list,method)
+    else
+      this%parameter_list = parameterize_curve_points(curve_point_list)
+    end if
+
+    number_of_points = size(this%parameter_list,dim=1)
+
+    this%num_knots = number_of_points-2 + 2 * this%order
+
+    allocate(this%knot_vector(this%num_knots))
+    this%knot_vector(1                         :this%order    ) = 0.0_rk
+    this%knot_vector(this%num_knots-this%degree:this%num_knots) = 1.0_rk
+
+    !> Set the knot onto the parameter values in between.
+    k = 2
+    do i = this%order + 1, this%num_knots - this%order
+      this%knot_vector(i) = this%parameter_list(k)
+      k = k + 1
+    end do
+
+    return
+  end subroutine create_knots_from_curve_points_cubic
+
+  !####################################################################################################
+  !>@brief Set up the system of linear equations according to Piegl @cite Piegl1997 page 368/369 A9.1. <br>
+  !!       For the case of first order end derivatives present at end nodes, the parameters have to be
+  !!       shifted in regard to the index of the matrix, because 2 additional lines/rows are present.
+  !!       Line 2 and number_of_lines-1 are added for end derivatives.<br>
+  !!       \f$\left(-P_0+P_1\right)=\frac{u_{p+1}}{p}D_0\f$ where p is the degree<br>
+  !!       \f$\left(-P_{n+1}+P_{n+2}\right)=\frac{1-u_{m-p-1}}{p}D_n\f$ where \f$m=n+p+2\f$
+  !!
+  !!@author Johannes Rieke
+  !!@version 0.3
+  !!@date 10.08.2018
+  !####################################################################################################
+  subroutine build_set_linear_equations(this,matrix)
+    use FLIES_core_basis_functions, only : BasisFunctionAllFO
+    implicit none
+    ! parameter
+    class(b_spline_curve)                , intent(in   ) :: this            !< b-spline base class
+    real(rk), dimension(:,:), allocatable, intent(  out) :: matrix          !< coefficient matrix containing
+                                                                            !! the basis functions at parameters
+
+    ! locals
+    integer :: i
+    integer :: dim_matrix
+    integer :: knot_index
+    integer :: i_start, i_end, k_start, k_end, i_offset
+
+    ! allocate coefficient matrix
+    dim_matrix = this%num_cpoints
+    allocate(matrix(dim_matrix,dim_matrix))
+
+    ! initialize coefficient matrix
+    matrix = 0.0_rk
+
+    ! for case of derivatives present
+    if (this%fo_end_deriv) then
+      k_start  = 3
+      k_end    = dim_matrix - 2
+      i_offset = -1
+      matrix(1           ,1           ) =  1.0_rk
+      matrix(2           ,1           ) = -1.0_rk
+      matrix(2           ,2           ) =  1.0_rk
+      matrix(dim_matrix-1,dim_matrix-1) = -1.0_rk
+      matrix(dim_matrix-1,dim_matrix  ) =  1.0_rk
+      matrix(dim_matrix  ,dim_matrix  ) =  1.0_rk
+    else
+      k_start  = 1
+      k_end    = dim_matrix
+      i_offset = 0
+    end if
+
+    ! calculate basis functions for parameter values 1 to dim_matrix
+    do i = k_start, k_end
+      ! get span
+      knot_index = this%find_knot_span_index(this%parameter_list(i+i_offset))
+      ! compute basis functions of order = order in row i of coefficient matrix
+      i_start = knot_index-this%degree
+      i_end   = knot_index
+
+      ! method a: fast
+      matrix(i,i_start:i_end) = BasisFunctionAllFO(this%degree,this%knot_vector,knot_index,this%parameter_list(i+i_offset))
+
+    end do
+
+    return
+  end subroutine build_set_linear_equations
+
+  !####################################################################################################
+  !>@brief   Solve the system of linear equations and save the control points. For the case where
+  !!         first order end derivatives are defined, two additional equations have to be set up. The two
+  !!         more elements for the right hand side are defined by Equation 9.11 and 9.12 from Piegl1997 page
+  !!         371. The factor alpha and beta are based on the knot vector.<br>
+  !!         \f$\alpha=\frac{u_{p+1}}{p}\f$ where p is the order<br>
+  !!         \f$\beta=\frac{1-u_{m-p-1}}{p}\f$ where \f$m=n+p+2\f$
+  !!
+  !!
+  !!@author  Johannes Rieke
+  !!@version 0.7
+  !!@date    17.11.2018
+  !####################################################################################################
+  subroutine calculate_control_points(this, grid_points)
+    use FLIES_aux_solve, only : solve_linear_equation
+    implicit none
+    ! parameter
+    class(b_spline_curve)   , intent(inout) :: this          !< b-spline base class
+    real(rk), dimension(:,:), intent(in   ) :: grid_points   !< index i -> coordinate, index j -> point
+
+    ! locals
+    integer                                :: i
+    integer                                :: length_knot_vector
+    real(rk)                               :: alpha, beta
+    real(rk) , dimension(:,:), allocatable :: rhs
+    real(rk) , dimension(:,:), allocatable :: matrix
+
+    !------------------------------------------------------------------
+    length_knot_vector = size(this%knot_vector,dim=1)
+
+    ! allocate control point array
+    allocate(this%c_points(this%dimension ,this%num_cpoints))
+
+    !
+    !> build the system of linear equations, get data for each parameter
+    call this%build_set_linear_equations(matrix)
+
+    !
+    !> solve the set of linear equations with e.g. Gauss
+    associate (i_dim => this%dimension)
+    allocate(rhs(this%num_cpoints,i_dim))
+
+    if (this%fo_end_deriv) then
+      alpha =         this%knot_vector(this%order+1)                  /real(this%degree,rk)
+      beta  = (1.0_rk-this%knot_vector(length_knot_vector-this%order))/real(this%degree,rk)
+      rhs(1                 ,1:i_dim) = grid_points(1:i_dim,1)
+      rhs(2                 ,1:i_dim) = alpha * this%deriv_s
+      rhs(this%num_cpoints-1,1:i_dim) = beta  * this%deriv_e
+      rhs(this%num_cpoints  ,1:i_dim) = grid_points(1:i_dim,size(grid_points,dim=2))
+      do i = 2, size(grid_points,dim=2)-1
+        rhs(i+1,1:i_dim) = grid_points(1:i_dim,i)
+      end do
+    else
+      do i = 1, size(grid_points,dim=2)
+        rhs(i,1:i_dim) = grid_points(1:i_dim,i)
+      end do
+    end if
+
+    call solve_linear_equation(matrix,b2=rhs)
+
+    do i = 1, this%num_cpoints
+      this%c_points(1:i_dim,i) = rhs(i,1:i_dim)
+    end do
+
+    end associate
+
+    ! clean up
+    deallocate(rhs)
+    deallocate(matrix)
+    return
+  end subroutine calculate_control_points
+
+  !####################################################################################################
+  !>@brief   Solve the system of linear equations and save the control points. For the case where
+  !!         first order end derivatives are defined, two additional equations have to be set up. The two
+  !!         more elements for the right hand side are defined by Equation 9.11 and 9.12 from Piegl1997 page
+  !!         371. The factor alpha and beta are based on the knot vector.<br>
+  !!         \f$\alpha=\frac{u_{p+1}}{p}\f$ where p is the order<br>
+  !!         \f$\beta=\frac{1-u_{m-p-1}}{p}\f$ where \f$m=n+p+2\f$
+  !!
+  !!
+  !!@author  Johannes Rieke
+  !!@version 0.7
+  !!@date    28.03.2021
+  !####################################################################################################
+  subroutine calculate_control_points_cubic(this, grid_points, alpha_1, alpha_2, tangent_1, tangent_2)
+    use FLIES_aux_solve, only : solve_linear_equation
+    use FLIES_parameterize, only : approx_crv_length
+    use FLIES_core_basis_functions, only : BasisFunctionAllFO
+    implicit none
+    ! parameter
+    class(b_spline_curve), intent(inout) :: this                      !< b-spline base class
+    real(rk)             , intent(in   ) :: grid_points(:,:)          !< index i -> coordinate, index j -> point
+    real(rk), optional   , intent(in)    :: alpha_1                   !< magnitude of starting point natural derivative
+    real(rk), optional   , intent(in)    :: alpha_2                   !< magnitude of ending   point natural derivative
+    real(rk), optional   , intent(in)    :: tangent_1(this%dimension) !< tangent of starting point derivative
+    real(rk), optional   , intent(in)    :: tangent_2(this%dimension) !< tangent of ending   point derivative
+
+    ! locals
+    integer               :: i, k
+    integer               :: num_points
+    integer               :: length_knot_vector
+    real(rk)              :: start_magnitude, end_magnitude
+    real(rk)              :: alpha, beta
+    real(rk)              :: T_start(this%dimension), T_end(this%dimension)
+    real(rk)              :: D_start(this%dimension), D_end(this%dimension)
+    real(rk), allocatable :: R(:,:)
+    real(rk), allocatable :: dd(:)
+    real(rk)              :: basisfunc(4)
+    real(rk)              :: den
+
+    !------------------------------------------------------------------
+
+    num_points = size(grid_points,dim=2)
+
+    ! allocate control point array
+    length_knot_vector = size(this%knot_vector,dim=1)
+    allocate(this%c_points(this%dimension ,this%num_cpoints))
+
+
+    ! consider end point derivatives
+    if (present(alpha_1)) then
+      start_magnitude = alpha_1
+    else
+      start_magnitude = approx_crv_length(grid_points)
+    end if
+
+    if (present(alpha_2)) then
+      end_magnitude = alpha_2
+    else
+      end_magnitude = approx_crv_length(grid_points)
+    end if
+
+    ! calculate the natural start and end derivative as weighted with magnitude,
+    ! if not given as an optional argument
+    associate(e_dim => this%dimension)
+    if (present(tangent_1)) then
+      D_start = tangent_1
+    else
+      T_start = grid_points(1:e_dim,2)-grid_points(1:e_dim,1)
+      T_start = T_start/norm2(T_start)
+      D_start = start_magnitude * T_start
+    end if
+    if (present(tangent_1)) then
+      D_end = tangent_2
+    else
+      T_end = grid_points(1:e_dim,num_points) - grid_points(1:e_dim,num_points-1)
+      T_end = T_end/norm2(T_end)
+      D_end = end_magnitude * T_end
+    end if
+
+    ! calculate the first two and the last two control points (9.14 + 9.15, page 371)
+    this%c_points(1:e_dim,                 1) = grid_points(1:e_dim,1)
+    this%c_points(1:e_dim,                 2) = this%knot_vector(5)/3.0_rk * D_start + this%c_points(1:e_dim,1)
+    this%c_points(1:e_dim,this%num_cpoints  ) = grid_points(1:e_dim,num_points)
+    this%c_points(1:e_dim,this%num_cpoints-1) = this%c_points(1:e_dim,this%num_cpoints) - (1.0_rk -this%knot_vector(this%num_cpoints))/3.0_rk * D_end
+
+    !
+    !> build and solve the system of linear equations,
+    !! use the TriDiagonal algorithm A9.2 of Piegl1997 page 373
+    allocate(R(e_dim,num_points))
+    allocate(dd(this%num_cpoints))
+    do i = 4, num_points
+      R(1:e_dim,i) = grid_points(1:e_dim,i-1)
+    end do
+    basisfunc = BasisFunctionAllFO(this%degree,this%knot_vector,5,this%knot_vector(5))
+    den = basisfunc(2)
+    this%c_points(1:e_dim,3) = (grid_points(1:e_dim,2)-basisfunc(1)*this%c_points(1:e_dim,2))/den
+
+    do i = 4, num_points-1
+      dd(i) = basisfunc(3)/den
+      basisfunc = BasisFunctionAllFO(this%degree,this%knot_vector,i+2,this%knot_vector(i+2))
+      den = basisfunc(2) - basisfunc(1) * dd(i)
+      this%c_points(1:e_dim,i) = (R(1:e_dim,i) - basisfunc(1) * this%c_points(1:e_dim,i-1))/den
+    end do
+
+    dd(num_points) = basisfunc(3)/den
+    basisfunc = BasisFunctionAllFO(this%degree,this%knot_vector,this%num_cpoints,this%knot_vector(this%num_cpoints))
+    den = basisfunc(2) - basisfunc(1) * dd(num_points)
+    this%c_points(1:e_dim,num_points) = (grid_points(1:e_dim,num_points-1)-basisfunc(3)*this%c_points(1:e_dim,num_points+1) - &
+                                         basisfunc(1) * this%c_points(1:e_dim,num_points-1)                                     )/den
+
+    do i = num_points-1, 3, -1
+      this%c_points(1:e_dim,i) = this%c_points(1:e_dim,i) - dd(i+1) * this%c_points(1:e_dim,i+1)
+    end do
+
+    ! clean up
+    deallocate(R)
+    deallocate(dd)
+    end associate
+    return
+  end subroutine calculate_control_points_cubic
+
+  !####################################################################################################
+  !>@brief   Returns the Greville abscissae
+  !!
+  !!
+  !!@author  Johannes Rieke
+  !!@version 0.1
+  !!@date    21.02.2021
+  !####################################################################################################
+  pure function get_greville(this)
+    implicit none
+    ! parameter
+    class(b_spline_curve), intent(in) :: this !< b-spline base class
+    real(rk)                          :: get_greville(this%num_cpoints)
+
+    integer :: i
+
+    do i = 1, this%num_cpoints
+       get_greville(i) = sum(this%knot_vector(i+1:i+this%degree))
+    end do
+    get_greville = get_greville/real(this%degree,rk)
+
+    return
+  end function get_greville
+
+  !####################################################################################################
+  !>@brief   Calculates the arc length of a curve
+  !!
+  !!         The curve arc length s is approximated by numerical integration (Gauss-Legendre quadrature) from
+  !!         the euclidian distance in geometrical space [Patrialakis2001]. <br>
+  !!         \f$s(t) = \int_{t_0}^{t_1} ds = \int_{t_0}^{t_1}\sqrt{\dot{x}(t)^2 + \dot{y}(t)^2 + \dot{z}(t)^2} dt\f$ <br>
+  !!
+  !!         The discrete equation for order n with Legendre polynimial roots \f$x_i\f$ and weights \f$w_i\f$ is: <br>
+  !!         \f$s(t) = \sum_{i=1}^{n}{w_i f(x_i)} = \boldsymbol{w} \cdot \sum_{i=1}^{n}{f(x_i)}
+  !!                 = \boldsymbol{w} \cdot \sum_{i=1}^{n}{\sqrt{\dot{x}(x_i)^2 + \dot{y}(x_i)^2 + \dot{z}(x_i)^2}}\f$
+  !!
+  !!@author  Johannes Rieke
+  !!@version 0.1
+  !!@date    08.03.2021
+  !####################################################################################################
+  impure function arclength(this, t_0_in, t_1_in)
+    use FLIES_aux_math, only : gaussquad
+    implicit none
+    ! parameter
+    class(b_spline_curve), intent(in)           :: this      !< b-spline base class
+    real(rk)             , intent(in), optional :: t_0_in    !< starting parameter value
+    real(rk)             , intent(in), optional :: t_1_in    !< ending parameter value
+    real(rk)                                    :: arclength !< the arc length in control point units
+
+    ! locals
+    integer :: i
+    integer :: num_unique_knots
+    real(rk)              :: t_0, t_1
+    real(rk), allocatable :: unique_knots(:)
+    real(rk), allocatable :: t_para(:)
+    real(rk), allocatable :: w_para(:)
+    real(rk), allocatable :: dx(:,:)
+    real(rk), allocatable :: roots_and_weights(:,:)
+
+    ! get start and end
+    t_0 = 0.0_rk
+    t_1 = 1.0_rk
+
+    ! get roots and weights for number of integration points == order
+    roots_and_weights = gaussquad(this%order)
+
+    ! unique knots
+    !<@todo handle special case with internal knot multiplicitiy
+    num_unique_knots = this%num_knots - (this%order-1) * 2
+    allocate(unique_knots(num_unique_knots))
+    unique_knots = this%knot_vector(this%order:this%order+num_unique_knots-1)
+
+    ! calculate the parameters from the roots by changing interval from [-1,1] to [0,1]
+    allocate(t_para(num_unique_knots-1))
+    allocate(w_para(num_unique_knots-1))
+    do i = 1, num_unique_knots-1
+      t_para(i) = (roots_and_weights(1,i)+1.0_rk)/2.0_rk * (unique_knots(i+1)-unique_knots(i)) + unique_knots(i)
+      w_para(i) = (roots_and_weights(2,i)       )/2.0_rk * (unique_knots(i+1)-unique_knots(i))
+    end do
+
+    ! get all first derivatives at the integration points t_para
+    !>@todo add first derivative calculation for b-spline curves
+    allocate(dx(this%dimension,num_unique_knots-1))
+    do i = 1, num_unique_knots-1
+      dx(1:3,i) = [1._rk,0._rk,0._rk] ! dummy for testing
+    end do
+
+    ! calculate finally the arc length
+    arclength = dot_product(norm2(dx,dim=1),w_para)
+
+    ! cleanup
+    deallocate(unique_knots)
+    deallocate(t_para)
+    deallocate(w_para)
+    deallocate(dx)
+    deallocate(roots_and_weights)
+
+    return
+  end function arclength
+
+  !####################################################################################################
+  !>@brief   Split a B-spline curve into two exact sections at a parameter.
+  !!         The returned curve sections are re-parameterized to the interval [0,1].
+  !!@author  Johannes Rieke
+  !!@version 0.1
+  !!@date    07.05.2026
+  !####################################################################################################
+  subroutine split_b_spline_curve(this, para, curve_left, curve_right)
+    implicit none
+    ! parameter
+    class(b_spline_curve), intent(in)  :: this         !< b-spline curve class
+    real(rk)             , intent(in)  :: para         !< split parameter in the open interval (0,1)
+    type(b_spline_curve) , intent(out) :: curve_left   !< left  curve section on [0,1]
+    type(b_spline_curve) , intent(out) :: curve_right  !< right curve section on [0,1]
+
+    ! locals
+    type(b_spline_curve) :: refined_curve
+    integer              :: multiplicity
+    integer              :: insertions
+    integer              :: left_num_cpoints
+    integer              :: right_num_cpoints
+    integer              :: left_num_knots
+    integer              :: right_num_knots
+    integer              :: cpoint_rows
+
+    if (para <= eps .or. para >= 1.0_rk-eps) then
+      write(*,'("split_b_spline_curve: split parameter must be in the open interval (0,1): para = ",ES16.8)') para
+      read(*,*)
+      stop
+    end if
+
+    if (.not. allocated(this%knot_vector) .or. .not. allocated(this%c_points)) then
+      write(*,'("split_b_spline_curve: knot vector and control points must be available before splitting! Abort!")')
+      read(*,*)
+      stop
+    end if
+
+    multiplicity = count(abs(this%knot_vector-para) <= eps)
+    insertions   = this%degree - multiplicity
+
+    call insert_knot_b_spline_curve(this, para, insertions, refined_curve)
+
+    left_num_cpoints  = this%find_knot_span_index(para) - multiplicity
+    right_num_cpoints = refined_curve%num_cpoints - left_num_cpoints + 1
+    left_num_knots    = left_num_cpoints  + this%order
+    right_num_knots   = right_num_cpoints + this%order
+    cpoint_rows       = size(refined_curve%c_points,dim=1)
+
+    curve_left%shape_type   = 1
+    curve_left%rational     = this%rational
+    curve_left%fo_end_deriv = .false.
+    curve_left%dimension    = this%dimension
+    curve_left%degree       = this%degree
+    curve_left%order        = this%order
+    curve_left%num_cpoints  = left_num_cpoints
+    curve_left%num_knots    = left_num_knots
+    allocate(curve_left%parameter_list(left_num_cpoints))
+    allocate(curve_left%knot_vector(left_num_knots))
+    allocate(curve_left%c_points(cpoint_rows,left_num_cpoints))
+    curve_left%c_points = refined_curve%c_points(:,1:left_num_cpoints)
+    curve_left%knot_vector(1:left_num_cpoints) = refined_curve%knot_vector(1:left_num_cpoints)
+    curve_left%knot_vector(left_num_cpoints+1:left_num_knots) = para
+    curve_left%knot_vector = curve_left%knot_vector/para
+    curve_left%parameter_list = curve_left%get_greville()
+
+    curve_right%shape_type   = 1
+    curve_right%rational     = this%rational
+    curve_right%fo_end_deriv = .false.
+    curve_right%dimension    = this%dimension
+    curve_right%degree       = this%degree
+    curve_right%order        = this%order
+    curve_right%num_cpoints  = right_num_cpoints
+    curve_right%num_knots    = right_num_knots
+    allocate(curve_right%parameter_list(right_num_cpoints))
+    allocate(curve_right%knot_vector(right_num_knots))
+    allocate(curve_right%c_points(cpoint_rows,right_num_cpoints))
+    curve_right%c_points = refined_curve%c_points(:,left_num_cpoints:refined_curve%num_cpoints)
+    curve_right%knot_vector(1:this%order) = para
+    curve_right%knot_vector(this%order+1:right_num_knots) = &
+      refined_curve%knot_vector(refined_curve%num_knots-right_num_cpoints+1:refined_curve%num_knots)
+    curve_right%knot_vector = (curve_right%knot_vector-para)/(1.0_rk-para)
+    curve_right%parameter_list = curve_right%get_greville()
+
+    return
+  end subroutine split_b_spline_curve
+
+  !####################################################################################################
+  !>@brief   Insert a knot r times into a B-spline curve according to Piegl1997 algorithm A5.1.
+  !!@author  Johannes Rieke
+  !!@version 0.1
+  !!@date    07.05.2026
+  !####################################################################################################
+  subroutine insert_knot_b_spline_curve(this, para, r, refined_curve)
+    implicit none
+    ! parameter
+    class(b_spline_curve), intent(in)  :: this           !< b-spline curve class
+    real(rk)             , intent(in)  :: para           !< knot value to insert
+    integer              , intent(in)  :: r              !< number of insertions
+    type(b_spline_curve) , intent(out) :: refined_curve  !< refined curve
+
+    ! locals
+    integer               :: p
+    integer               :: n
+    integer               :: m
+    integer               :: k
+    integer               :: s
+    integer               :: j, i, l
+    integer               :: cpoint_rows
+    real(rk)              :: alpha
+    real(rk), allocatable :: knot_vector(:)
+    real(rk), allocatable :: knot_vector_refined(:)
+    real(rk), allocatable :: c_points(:,:)
+    real(rk), allocatable :: c_points_refined(:,:)
+    real(rk), allocatable :: work_points(:,:)
+
+    p           = this%degree
+    n           = this%num_cpoints-1
+    m           = this%num_knots-1
+    k           = this%find_knot_span_index(para)-1
+    s           = count(abs(this%knot_vector-para) <= eps)
+    cpoint_rows = size(this%c_points,dim=1)
+
+    refined_curve%shape_type   = 1
+    refined_curve%rational     = this%rational
+    refined_curve%fo_end_deriv = .false.
+    refined_curve%dimension    = this%dimension
+    refined_curve%degree       = this%degree
+    refined_curve%order        = this%order
+    refined_curve%num_cpoints  = this%num_cpoints + r
+    refined_curve%num_knots    = this%num_knots + r
+
+    allocate(refined_curve%knot_vector(refined_curve%num_knots))
+    allocate(refined_curve%c_points(cpoint_rows,refined_curve%num_cpoints))
+
+    if (r <= 0) then
+      refined_curve%knot_vector = this%knot_vector
+      refined_curve%c_points    = this%c_points
+      return
+    end if
+
+    allocate(knot_vector(0:m))
+    allocate(knot_vector_refined(0:m+r))
+    allocate(c_points(cpoint_rows,0:n))
+    allocate(c_points_refined(cpoint_rows,0:n+r))
+    allocate(work_points(cpoint_rows,0:p-s))
+
+    knot_vector = this%knot_vector
+    c_points    = this%c_points
+
+    knot_vector_refined(0:k) = knot_vector(0:k)
+    knot_vector_refined(k+1:k+r) = para
+    knot_vector_refined(k+r+1:m+r) = knot_vector(k+1:m)
+
+    c_points_refined(:,0:k-p) = c_points(:,0:k-p)
+    c_points_refined(:,k-s+r:n+r) = c_points(:,k-s:n)
+    work_points(:,0:p-s) = c_points(:,k-p:k-s)
+
+    do j = 1, r
+      l = k-p+j
+      do i = 0, p-j-s
+        alpha = (para-knot_vector(l+i))/(knot_vector(i+k+1)-knot_vector(l+i))
+        work_points(:,i) = alpha*work_points(:,i+1) + (1.0_rk-alpha)*work_points(:,i)
+      end do
+      c_points_refined(:,l)         = work_points(:,0)
+      c_points_refined(:,k+r-j-s)   = work_points(:,p-j-s)
+    end do
+
+    do i = l+1, k-s-1
+      c_points_refined(:,i) = work_points(:,i-l)
+    end do
+
+    refined_curve%knot_vector = knot_vector_refined
+    refined_curve%c_points    = c_points_refined
+
+    deallocate(knot_vector)
+    deallocate(knot_vector_refined)
+    deallocate(c_points)
+    deallocate(c_points_refined)
+    deallocate(work_points)
+
+    return
+  end subroutine insert_knot_b_spline_curve
+
+  !####################################################################################################
+  !>@brief   Wrapper that initializes the curve, creates the knot vector and calculates the
+  !!         control points in a single call.
+  !!@author  Johannes Rieke
+  !!@version 0.1
+  !!@date    04.05.2026
+  !####################################################################################################
+  subroutine create_b_spline_curve(this, degree, curve_point_list, rational, fo_end_deriv, method, deriv_s, deriv_e)
+    implicit none
+    ! parameter
+    class(b_spline_curve), intent(inout)           :: this                   !< b-spline curve class
+    integer              , intent(in   )           :: degree                 !< desired degree of b-spline
+    real(rk)             , intent(in   )           :: curve_point_list(:,:)  !< index i -> coordinate, index j -> point
+    logical              , intent(in   ), optional :: rational               !< rational or non-rational,
+                                                                             !! default is .false.
+    logical              , intent(in   ), optional :: fo_end_deriv           !< true if 1st order end derivatives are provided
+    character(len=*)     , intent(in   ), optional :: method                 !< parameterization method
+                                                                             !! 'chord_length', 'centripetal'
+    real(rk)             , intent(in   ), optional :: deriv_s(:)             !< 2D or 3D vector of start point derivative
+    real(rk)             , intent(in   ), optional :: deriv_e(:)             !< 2D or 3D vector of end   point derivative
+
+    ! locals
+    logical :: is_rational
+    ! ----------------------------------------------------------------------------------------------
+
+    is_rational = .false.
+    if (present(rational)) is_rational = rational
+
+    call this%initialize(degree, is_rational, fo_end_deriv, curve_point_list)
+
+    if (present(method) .and. present(deriv_s) .and. present(deriv_e)) then
+      call this%create_knots(curve_point_list, method, deriv_s, deriv_e)
+    else if (present(method)) then
+      call this%create_knots(curve_point_list, method)
+    else if (present(deriv_s) .and. present(deriv_e)) then
+      call this%create_knots(curve_point_list, deriv_s=deriv_s, deriv_e=deriv_e)
+    else
+      call this%create_knots(curve_point_list)
+    end if
+
+    call this%calculate_control_points(curve_point_list)
+
+    return
+  end subroutine create_b_spline_curve
+
+end module FLIES_core_curve

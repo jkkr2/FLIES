@@ -15,7 +15,7 @@ elseif(CMAKE_Fortran_COMPILER_ID MATCHES "IntelLLVM|Intel")
   set(CMAKE_Fortran_FLAGS_RELEASE "-O2 -implicitnone -qopenmp")
 endif()
 
-# Create the F_NURBS library
+# Create the FLIES library
 set(FLIES_SOURCES
   src/FLIES_precision.f90
   src/FLIES_aux_check.f90
@@ -24,6 +24,9 @@ set(FLIES_SOURCES
   src/FLIES_parameterize.f90
   src/FLIES_core_basis_functions.f90
   src/FLIES_core.f90
+  src/FLIES_core_curve.f90
+  src/FLIES_core_surface.f90
+  src/FLIES_core_Bezier.f90
   src/FLIES_core_fitting.f90
   src/FLIES_export.f90
   src/FLIES_wrappers.f90

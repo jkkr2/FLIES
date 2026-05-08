@@ -14,7 +14,7 @@ module example_Bezier
   !####################################################################################################
   subroutine gen_Bezier_curve(curve_points, plt_filename, deriv)
     use FLIES_precision, only : rk
-    use FLIES_core     , only : Bezier_curve
+    use FLIES_core_Bezier, only : Bezier_curve
     use pyplot_module
     implicit none
     real(rk), allocatable, intent(in) :: curve_points(:,:) !< control points of Bezier curve
