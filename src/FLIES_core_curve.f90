@@ -864,13 +864,14 @@ contains
   !####################################################################################################
   !>@brief   Calculates the arc length of a curve
   !!
-  !!         The curve arc length s is approximated by numerical integration (Gauss-Legendre quadrature) from
-  !!         the euclidian distance in geometrical space [Patrialakis2001]. <br>
-  !!         \f$s(t) = \int_{t_0}^{t_1} ds = \int_{t_0}^{t_1}\sqrt{\dot{x}(t)^2 + \dot{y}(t)^2 + \dot{z}(t)^2} dt\f$ <br>
+  !! The curve arc length s is approximated by numerical integration (Gauss-Legendre quadrature) from
+  !! the euclidian distance in geometrical space [Patrialakis2001]. <br>
   !!
-  !!         The discrete equation for order n with Legendre polynimial roots \f$x_i\f$ and weights \f$w_i\f$ is: <br>
-  !!         \f$s(t) = \sum_{i=1}^{n}{w_i f(x_i)} = \boldsymbol{w} \cdot \sum_{i=1}^{n}{f(x_i)}
-  !!                 = \boldsymbol{w} \cdot \sum_{i=1}^{n}{\sqrt{\dot{x}(x_i)^2 + \dot{y}(x_i)^2 + \dot{z}(x_i)^2}}\f$
+  !! \f$s(t) = \int_{t_0}^{t_1} ds = \int_{t_0}^{t_1}\sqrt{\dot{x}(t)^2 + \dot{y}(t)^2 + \dot{z}(t)^2} dt\f$ <br>
+  !!
+  !! The discrete equation for order n with Legendre polynimial roots \f$x_i\f$ and weights \f$w_i\f$ is: <br>
+  !! \f$s(t) = \sum_{i=1}^{n}{w_i f(x_i)} = \boldsymbol{w} \cdot \sum_{i=1}^{n}{f(x_i)}
+  !!         = \boldsymbol{w} \cdot \sum_{i=1}^{n}{\sqrt{\dot{x}(x_i)^2 + \dot{y}(x_i)^2 + \dot{z}(x_i)^2}}\f$
   !!
   !!@author  Johannes Rieke
   !!@version 0.1
