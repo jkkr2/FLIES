@@ -36,6 +36,9 @@ bin/
 # IDE
 *.depend
 *.vs
+*.u2d
+*.fdz
+*.vfproj
 
 # Validation folder
 */validation/*
