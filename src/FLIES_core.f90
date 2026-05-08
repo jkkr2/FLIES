@@ -135,12 +135,12 @@ module FLIES_core
     procedure, pass(this), public  :: calculate_control_points_cubic                         !< calculate the control points for cubic curves
     procedure, pass(this), private :: find_knot_span_index                                   !< find the corresponding knot span to a give parameter value
     procedure, pass(this), private :: build_set_linear_equations                             !< set up the system of linear equation to calculate the control points
+    procedure, pass(this), public  :: get_greville                                           !< get the Greville abscissae
     procedure, pass(this), public  :: create                => create_b_spline_curve         !< wrapper: initialize, create_knots and calculate_control_points
     procedure, pass(this), public  :: evaluate_at_parameter                                  !< evaluates B-spline at parameter u_i and gives point coordinates back
     procedure, pass(this), public  :: evaluate_at_parameters                                 !< evaluates B-spline at an array of parameters
     generic, public :: evaluate => evaluate_at_parameter, evaluate_at_parameters
     procedure, pass(this), public  :: smallest_distance => find_smallest_distance_to_point   !< minimum distance of a point to the curve and corresponding parameter
-    procedure, pass(this), public  :: get_greville                                           !< get the Greville abscissae
     procedure, pass(this), public  :: arclength                                              !< get the arclength of the curve
     procedure, pass(this), public  :: split => split_b_spline_curve                          !< split the curve into two sections at a parameter
     !>@todo procedure :: check_integrity ! implement as hidden utility procedure

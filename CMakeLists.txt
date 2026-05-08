@@ -26,6 +26,7 @@ set(FLIES_SOURCES
   src/FLIES_core.f90
   src/FLIES_core_fitting.f90
   src/FLIES_export.f90
+  src/FLIES_wrappers.f90
 )
 
 add_library(FLIES ${FLIES_SOURCES})

@@ -11,6 +11,7 @@ module FLIES_aux_math
   private
   public :: factorial
   public :: gaussquad
+  public :: cross_product
 
   contains
 
@@ -118,5 +119,24 @@ module FLIES_aux_math
     !~ write(*,*) size(p1,dim=1)
     !~ write(*,*) size(tmp,dim=1)
   end function gaussquad
+
+
+
+  !##################################################################################################
+  !>@brief Compute the three-dimensional cross product.
+  !##################################################################################################
+  pure function cross_product(a, b) result(c)
+    use FLIES_precision, only : rk
+    implicit none
+    real(rk), intent(in) :: a(3) !< first input vector
+    real(rk), intent(in) :: b(3) !< second input vector
+    real(rk)             :: c(3) !< cross product a x b
+
+    c(1) = a(2)*b(3) - a(3)*b(2)
+    c(2) = a(3)*b(1) - a(1)*b(3)
+    c(3) = a(1)*b(2) - a(2)*b(1)
+
+    return
+  end function cross_product
 
 end module FLIES_aux_math
