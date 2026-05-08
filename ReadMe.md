@@ -1,12 +1,12 @@
-# SNIFF
+# FLIES
 
-Spline Numerical Implementation Framework in Fortran
+**FLIES** *Fortran Library for Interpolating and Evaluating Splines*
 
 A lightweight, pure Fortran, object based, open source spline library without any further dependencies.
 
 It is written in modern Fortran (Fortran 2003/2008) with easy use and extensibility as design target.
 
-The NURBS theory is based on following literature:
+The B-spline and NURBS theory is based on following literature:
 
 * 'The NURBS Book' from Piegl and Tiller [Piegl1997].
 * 'Shape Interrogation for Computer Aided Design and Manufacturing' from Patrikalakis and Maekawa [Patrikalakis2001].
@@ -22,13 +22,13 @@ For visualisation Jacob Williams' [pyplot-fortran](https://github.com/jacobwilli
 ### Get the code
 
 ```sh
-git clone https://github.com/jkkr2/F_NURBS
-cd F_NURBS
+git clone https://github.com/jkkr2/FLIES
+cd FLIES
 ```
 
 ### Requirements
 
-To build the F_NURBS library you need
+To build the FLIES library you need
 
 * a Fortran 2008 or newer compliant compiler
 
@@ -61,4 +61,4 @@ A [Code::Blocks](https://cbfortran.sourceforge.io/) project file for building th
 The source code is documented with Doxygen. The documentation can be build with Doxygen with [doxyfile](./doc/doxyfile).
 
 ## License
-The F_NURBS source code and related files and documentation are distributed under a permissive free software license (BSD-style). For details look into LICENSE.
+The FLIES source code and related files and documentation are distributed under a permissive free software license (BSD-style). For details look into LICENSE.

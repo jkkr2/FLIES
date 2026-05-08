@@ -1,15 +1,15 @@
 !
 !####################################################################################################
-!>@brief Part of SNIFF_core module contains the basis functions for Bezier and B-splines.
+!>@brief Part of FLIES_core module contains the basis functions for Bezier and B-splines.
 !!@author  Johannes Rieke
 !!@version 0.2
 !!@date    02.10.2018
-!!@remark  Moved from SNIFF_core into separate module and further changed interface to non OO, because
+!!@remark  Moved from FLIES_core into separate module and further changed interface to non OO, because
 !!         curve, surface and higher dimensional shapes use the same basis.
 !!@todo    Add Bernstein polynoms for Bezier shapes.
 !####################################################################################################
-module SNIFF_core_basis_functions
-  use SNIFF_precision, only: rk
+module FLIES_core_basis_functions
+  use FLIES_precision, only: rk
   implicit none
 
   private
@@ -55,7 +55,7 @@ module SNIFF_core_basis_functions
   !!@date 14.10.2017
   !####################################################################################################
   function calc_all_basis_functions(order, knot_vector, resolution_in) result(basis_functions)
-    use SNIFF_precision, only: rk
+    use FLIES_precision, only: rk
     implicit none
     ! parameter
     integer                      , intent(in   ) :: order             !< highest order of basis function
@@ -113,7 +113,7 @@ module SNIFF_core_basis_functions
   !!@date    16.03.2021
   !####################################################################################################
   function calc_all_basis_functions_der(order, knot_vector, kth_deriv, resolution_in) result(basis_functions)
-    use SNIFF_precision, only: rk
+    use FLIES_precision, only: rk
     implicit none
     ! parameter
     integer                      , intent(in   ) :: order             !< highest order of basis function
@@ -175,7 +175,7 @@ module SNIFF_core_basis_functions
   !!@date    16.03.2021
   !####################################################################################################
   pure function BasisFunctionOne(degree, knot_vector, knot_index, para) result(BasFunc)
-    use SNIFF_precision, only: rk, eps
+    use FLIES_precision, only: rk, eps
     implicit none
 
     ! parameter
@@ -277,7 +277,7 @@ module SNIFF_core_basis_functions
   !####################################################################################################
   function DerBasisFunctionOne(degree, knot_vector, knot_index, para, kth_deriv) result(DerBasFunc)
   !pure function DerBasisFunctionOne(degree, knot_vector, knot_index, para, kth_deriv) result(DerBasFunc)
-    use SNIFF_precision, only: rk, eps
+    use FLIES_precision, only: rk, eps
     implicit none
 
     ! parameter
@@ -424,7 +424,7 @@ module SNIFF_core_basis_functions
   !!@remark BE CAREFUL A2.2 leaves order fixed. Here, in the inner loop N[r] has to be a copy of N[j].
   !####################################################################################################
   pure function BasisFunctionAllFI(degree, knot_vector, knot_index, para) result(BasFuncAll)
-    use SNIFF_precision, only: rk
+    use FLIES_precision, only: rk
     implicit none
     ! parameter
     integer , intent(in)  :: degree         !< degree = order -1
@@ -481,7 +481,7 @@ module SNIFF_core_basis_functions
   !!@remark BE CAREFUL A2.2 leaves order fixed.
   !####################################################################################################
   pure function BasisFunctionAllFO(degree, knot_vector, knot_index, para) result(BasFuncAll)
-    use SNIFF_precision, only: rk
+    use FLIES_precision, only: rk
     implicit none
     ! parameter
     integer , intent(in)  :: degree         !< degree = order -1
@@ -532,7 +532,7 @@ module SNIFF_core_basis_functions
   !!@date    2025
   !####################################################################################################
   pure function BasisFunctionDerAllFO(degree, knot_vector, knot_index, para) result(BasFuncDerAll)
-    use SNIFF_precision, only: rk, eps
+    use FLIES_precision, only: rk, eps
     implicit none
     ! parameter
     integer , intent(in)  :: degree          !< degree p of the B-spline
@@ -593,8 +593,8 @@ module SNIFF_core_basis_functions
   !!@author JRieke
   !##############################################################################
   elemental function Bernstein_direct(i_index,degree,para)
-    use SNIFF_precision, only: rk
-    use SNIFF_aux_math , only: factorial
+    use FLIES_precision, only: rk
+    use FLIES_aux_math , only: factorial
     implicit none
 
     ! parameter
@@ -623,7 +623,7 @@ module SNIFF_core_basis_functions
   !!@author JRieke
   !##############################################################################
   pure elemental function Bernstein(i_index,degree,para)
-    use SNIFF_precision, only: rk
+    use FLIES_precision, only: rk
     implicit none
 
     ! parameter
@@ -665,7 +665,7 @@ module SNIFF_core_basis_functions
   !!@author JRieke
   !##############################################################################
   pure function allBernstein(degree,para)
-    use SNIFF_precision, only: rk
+    use FLIES_precision, only: rk
     implicit none
 
     ! parameter
@@ -702,7 +702,7 @@ module SNIFF_core_basis_functions
   !!@author JRieke
   !##############################################################################
   subroutine calc_all_Bernstein_functions(parameter_data, control_pnt, BernsteinPolynomialData)
-    use SNIFF_precision, only: rk
+    use FLIES_precision, only: rk
     implicit none
     !
     ! --- parameter
@@ -733,4 +733,4 @@ module SNIFF_core_basis_functions
   end subroutine calc_all_Bernstein_functions
 
 
-end module SNIFF_core_basis_functions
+end module FLIES_core_basis_functions

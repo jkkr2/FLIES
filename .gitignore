@@ -40,5 +40,7 @@ bin/
 *.fdz
 *.vfproj
 
-# Validation folder
+# Validation folder and test data
 */validation/*
+*.py
+*.igs

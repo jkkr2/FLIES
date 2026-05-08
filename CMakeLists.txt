@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.10)
-project(SNIFF Fortran)
+project(FLIES Fortran)
 
 # Set Fortran standard
 set(CMAKE_Fortran_MODULE_DIRECTORY ${CMAKE_BINARY_DIR}/modules)
@@ -12,20 +12,20 @@ if(CMAKE_Fortran_COMPILER_ID MATCHES "GNU")
 endif()
 
 # Create the F_NURBS library
-set(SNIFF_SOURCES
-  src/SNIFF_precision.f90
-  src/SNIFF_aux_check.f90
-  src/SNIFF_aux_math.f90
-  src/SNIFF_aux_solve.f90
-  src/SNIFF_parameterize.f90
-  src/SNIFF_core_basis_functions.f90
-  src/SNIFF_core.f90
-  src/SNIFF_core_fitting.f90
-  src/SNIFF_export.f90
+set(FLIES_SOURCES
+  src/FLIES_precision.f90
+  src/FLIES_aux_check.f90
+  src/FLIES_aux_math.f90
+  src/FLIES_aux_solve.f90
+  src/FLIES_parameterize.f90
+  src/FLIES_core_basis_functions.f90
+  src/FLIES_core.f90
+  src/FLIES_core_fitting.f90
+  src/FLIES_export.f90
 )
 
-add_library(SNIFF ${SNIFF_SOURCES})
-target_include_directories(SNIFF PUBLIC ${CMAKE_Fortran_MODULE_DIRECTORY})
+add_library(FLIES ${FLIES_SOURCES})
+target_include_directories(FLIES PUBLIC ${CMAKE_Fortran_MODULE_DIRECTORY})
 
 # Create the pyplot-fortran library
 set(PYPLOT_SOURCES
@@ -37,7 +37,7 @@ target_include_directories(pyplot PUBLIC ${CMAKE_Fortran_MODULE_DIRECTORY})
 
 # Create the driver executable
 set(DRIVER_SOURCES
-  examples/src/SNIFF_driver.f90
+  examples/src/FLIES_driver.f90
   examples/src/plot_base_functions.f90
   examples/src/example_Bezier.f90
   examples/src/example_BSpline.f90
@@ -45,14 +45,14 @@ set(DRIVER_SOURCES
 )
 
 add_executable(examples ${DRIVER_SOURCES})
-target_link_libraries(examples PRIVATE SNIFF pyplot)
+target_link_libraries(examples PRIVATE FLIES pyplot)
 target_include_directories(examples PRIVATE 
   ${CMAKE_Fortran_MODULE_DIRECTORY}
   ${CMAKE_BINARY_DIR}/modules
 )
 
 # Ensure proper build order
-add_dependencies(examples SNIFF pyplot)
+add_dependencies(examples FLIES pyplot)
 
 # Set output directories
 set_target_properties(examples PROPERTIES
@@ -60,7 +60,7 @@ set_target_properties(examples PROPERTIES
 )
 
 # Optional: Install targets
-install(TARGETS SNIFF
+install(TARGETS FLIES
   LIBRARY DESTINATION lib
   ARCHIVE DESTINATION lib
 )

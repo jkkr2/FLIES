@@ -16,12 +16,12 @@ module example_BSpline
   !!@date    01.03.2021
   !####################################################################################################
   subroutine gen_BSpline_curve(curve_points, degree, plot_basis, threeD, plt_filename)
-    use SNIFF_precision, only : rk
-    use SNIFF_core
-    use SNIFF_core_basis_functions, only : bas_func_t, calc_all_basis_functions, calc_all_basis_functions_der
-    use SNIFF_core_fitting, only : b_spline_interpolation
-    use SNIFF_export, only : export_to_iges_curve, export_to_brep_curve
-    use SNIFF_aux_math, only : gaussquad
+    use FLIES_precision, only : rk
+    use FLIES_core
+    use FLIES_core_basis_functions, only : bas_func_t, calc_all_basis_functions, calc_all_basis_functions_der
+    use FLIES_core_fitting, only : b_spline_interpolation
+    use FLIES_export, only : export_to_iges_curve, export_to_brep_curve
+    use FLIES_aux_math, only : gaussquad
     use pyplot_module
     use mod_plot_base_functions
 
@@ -174,9 +174,9 @@ module example_BSpline
   !!@date    15.11.2018
   !####################################################################################################
   subroutine gen_BSpline_curve_deriv(curve_points, degree, threeD, plt_filename)
-    use SNIFF_precision, only : rk
-    use SNIFF_core
-    use SNIFF_core_fitting, only : b_spline_interpolation
+    use FLIES_precision, only : rk
+    use FLIES_core
+    use FLIES_core_fitting, only : b_spline_interpolation
     use pyplot_module
 
     implicit none

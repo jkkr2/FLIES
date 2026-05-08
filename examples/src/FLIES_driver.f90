@@ -1,19 +1,19 @@
 !####################################################################################################
-!>@brief example_curve and test program for F_NURBS.
+!>@brief example_curve and test program for FLIES.
 !>@author Johannes Rieke
 !!@version 0.2
 !!@date 11.11.2018
 !####################################################################################################
 program BSpline
-  use SNIFF_precision, only : rk
+  use FLIES_precision, only : rk
   !use mod_check_Basisfunc
   use example_data          , only : get_example_data
   use pyplot_module         , only : pyplot
   use example_BSpline       , only : gen_BSpline_curve, gen_BSpline_curve_deriv
   use example_Bezier        , only : gen_Bezier_curve
-  use SNIFF_core            , only : b_spline_curve
-  use SNIFF_core            , only : b_spline_surface
-  use SNIFF_export          , only : export_to_iges_curve, export_to_iges_surface
+  use FLIES_core            , only : b_spline_curve
+  use FLIES_core            , only : b_spline_surface
+  use FLIES_export          , only : export_to_iges_curve, export_to_iges_surface
 
   implicit none
 
@@ -44,7 +44,7 @@ program BSpline
 
 
   ! Body of BSpline
-  write(*,'(a)') 'Hello B-Spline test program for F_NURBS'
+  write(*,'(a)') 'Hello B-Spline test program for FLIES'
   write(*,'(40("="))')
 
   ! test set manually the knot vector Piegl Ex2.4 page 71

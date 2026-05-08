@@ -1,4 +1,4 @@
-module SNIFF_old_stuff
+module FLIES_old_stuff
   implicit none
   
   contains
@@ -318,4 +318,4 @@ module SNIFF_old_stuff
 
   end subroutine BasisFunctionOneAll
   
-  end module SNIFF_old_stuff
+  end module FLIES_old_stuff

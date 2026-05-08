@@ -9,9 +9,9 @@
 !!            The curves are stacked along the v-direction to form a surface.
 !####################################################################################################
 
-module SNIFF_blend_curves
-  use SNIFF_precision, only: rk
-  use SNIFF_core, only: b_spline_curve, b_spline_surface
+module FLIES_blend_curves
+  use FLIES_precision, only: rk
+  use FLIES_core, only: b_spline_curve, b_spline_surface
   implicit none
 
   private
@@ -220,4 +220,4 @@ contains
 
   end subroutine interpolate_between_curves
 
-end module SNIFF_blend_curves
+end module FLIES_blend_curves

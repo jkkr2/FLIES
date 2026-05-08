@@ -13,8 +13,8 @@
 !!@version 0.1
 !!@date    28.02.2021
 !####################################################################################################
-module SNIFF_export
-  use SNIFF_precision, only: rk
+module FLIES_export
+  use FLIES_precision, only: rk
   implicit none
 
   private
@@ -23,9 +23,9 @@ module SNIFF_export
   type global_type
     character(len=3)              :: para_delimiter_char='1H,'  !<  1 Parameter delimiter character.
     character(len=3)              :: rec_delimiter_char='1H;'   !<  2 Record delimiter character.
-    character(len=7)              :: product_ID_send='5HSNIFF'  !<  3 Product identification from sending system
+    character(len=7)              :: product_ID_send='5HFLIES'  !<  3 Product identification from sending system
     character(len=:), allocatable :: filename                   !<  4 File name
-    character(len=7)              :: sys_ID='5HSNIFF'           !<  5 Native System ID
+    character(len=7)              :: sys_ID='5HFLIES'           !<  5 Native System ID
     character(len=5)              :: prep_vers='3H0.1'          !<  6 Preprocessor version
     integer                       :: int_bin_bits=32            !<  7 Number of binary bits for integer representation
     integer                       :: max_power_sp=38            !<  8 Maximum power often representable in a single-precision floating point number on the sending system
@@ -64,10 +64,10 @@ module SNIFF_export
   !!@date    28.02.2021
   !####################################################################################################
   subroutine export_to_iges_curve(curve_objects, filename)
-    use SNIFF_core, only : b_spline_curve
+    use FLIES_core, only : b_spline_curve
     implicit none
     ! parameter
-    class(b_spline_curve), intent(in) :: curve_objects(:) !< SNIFF curve objects
+    class(b_spline_curve), intent(in) :: curve_objects(:) !< FLIES curve objects
     character(len=*)    , intent(in)  :: filename         !< filename for iges file without file typ end
 
     ! locals
@@ -112,7 +112,7 @@ module SNIFF_export
     open(newunit=uio,file=trim(filename)//file_extension)
 
     !>2.1 start section
-    t_field_72 = 'IGES Export from SNIFF'
+    t_field_72 = 'IGES Export from FLIES'
     write(uio,'(a,i0.7)') t_field_72//Start_Section, 1
     s_count = 1
 
@@ -510,10 +510,10 @@ module SNIFF_export
   !!@date    06.05.2026
   !####################################################################################################
   subroutine export_to_iges_surface(surface_objects, filename)
-    use SNIFF_core, only : b_spline_surface
+    use FLIES_core, only : b_spline_surface
     implicit none
     ! parameter
-    class(b_spline_surface), intent(in) :: surface_objects(:) !< SNIFF surface objects
+    class(b_spline_surface), intent(in) :: surface_objects(:) !< FLIES surface objects
     character(len=*)      , intent(in)  :: filename           !< filename for iges file without file typ end
 
     ! locals
@@ -556,7 +556,7 @@ module SNIFF_export
     open(newunit=uio,file=trim(filename)//file_extension)
 
     !>2.1 start section
-    t_field_72 = 'IGES Export from SNIFF'
+    t_field_72 = 'IGES Export from FLIES'
     write(uio,'(a,i0.7)') t_field_72//Start_Section, 1
     s_count = 1
 
@@ -960,10 +960,10 @@ module SNIFF_export
   !!@date    05.03.2021
   !####################################################################################################
   subroutine export_to_brep_curve(curve_objects, filename)
-    use SNIFF_core, only : b_spline_curve
+    use FLIES_core, only : b_spline_curve
     implicit none
     ! parameter
-    class(b_spline_curve), intent(in) :: curve_objects(:) !< SNIFF curve objects
+    class(b_spline_curve), intent(in) :: curve_objects(:) !< FLIES curve objects
     character(len=*)    , intent(in)  :: filename         !< filename for iges file without file typ end
 
     ! locals
@@ -1165,4 +1165,4 @@ module SNIFF_export
 
 
 
-end module SNIFF_export
+end module FLIES_export

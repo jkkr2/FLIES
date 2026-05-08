@@ -18,7 +18,7 @@ module example_data
   !!@version 01.03.2021
   !####################################################################################################
   subroutine get_curve_example_data(example_curve,curve_example,degree,plt_filename)
-    use SNIFF_precision, only : rk
+    use FLIES_precision, only : rk
     implicit none
     integer              , intent(in   ) :: example_curve        !< number of example curve/point
     real(rk), allocatable, intent(  out) :: curve_example(:,:)   !< the point array
@@ -281,7 +281,7 @@ module example_data
   !!@date 10.11.2018
   !####################################################################################################
   subroutine get_surface_example_data(example_surface,surface_points,degree_s)
-    use SNIFF_precision, only : rk
+    use FLIES_precision, only : rk
     implicit none
     integer              , intent(in   ) :: example_surface
     real(rk), allocatable, intent(  out) :: surface_points(:,:,:)

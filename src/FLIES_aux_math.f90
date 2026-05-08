@@ -1,11 +1,11 @@
 !
 !####################################################################################################
-!>@brief Part of SNIFF_core module contains the auxiliary mathematical functions.
+!>@brief Part of FLIES_core module contains the auxiliary mathematical functions.
 !!@author  Johannes Rieke
 !!@version 0.2
 !!@date    08.03.2021
 !####################################################################################################
-module SNIFF_aux_math
+module FLIES_aux_math
   implicit none
 
   private
@@ -20,7 +20,7 @@ module SNIFF_aux_math
   !!@author JRieke
   !##############################################################################
   pure elemental function factorial(n)
-    use SNIFF_precision, only: i64
+    use FLIES_precision, only: i64
     implicit none
     ! parameter
     integer, intent(in)  :: n          !< integer number, which is factorized
@@ -54,7 +54,7 @@ module SNIFF_aux_math
   !!@author JRieke
   !##############################################################################
   function gaussquad(n)
-    use SNIFF_precision, only : rk, EPS
+    use FLIES_precision, only : rk, EPS
     implicit none
 
     ! parameter
@@ -119,4 +119,4 @@ module SNIFF_aux_math
     !~ write(*,*) size(tmp,dim=1)
   end function gaussquad
 
-end module SNIFF_aux_math
+end module FLIES_aux_math
