@@ -2,9 +2,9 @@
 
 **FLIES** *Fortran Library for Interpolating and Evaluating Splines*
 
-A lightweight, pure Fortran, object based, open source spline library without any further dependencies.
-
-It is written in modern Fortran (Fortran 2003/2008) with easy use and extensibility as design target.
+A lightweight, pure Fortran, object based, open source spline library without any further dependencies.It 
+is written in modern Fortran (Fortran 2003/2008) and has the goal to provide an easy-to-use interface with high
+level interfaces.
 
 The B-spline and NURBS theory is based on following literature:
 
@@ -33,20 +33,33 @@ To build the FLIES library you need
 * a Fortran 2008 or newer compliant compiler
 
 ### Supported Compilers
-GCC Fortran 10 is tested and used mainly. Older versions (of GCC Fortran 8 or 9) might work, too. Recent Intel Fortran compiler (e.g. OneAPI) are not tested but it is expected they work, too.
+GCC Fortran 15 is tested and used mainly in GNU/Linux OS. Older versions (of GCC Fortran 10) might work, too. 
+Recent Intel Fortran compiler (e.g. OneAPI 2025 and 2026) are working fine on Windows OS.
 
 ### Build with CMake (Recommended)
 
 A modern CMake-based build system is now available. This is the recommended approach for building on GNU/Linux and other platforms:
 
 ```sh
-mkdir build
-cd build
-cmake ..
-make
+cmake --preset debug
+cmake --build --preset debug
 ```
 
-For detailed instructions, see [README_CMAKE.md](README_CMAKE.md).
+For a release build, use:
+
+```sh
+cmake --preset release
+cmake --build --preset release
+```
+
+For Intel oneAPI `ifx`, use:
+
+```sh
+cmake --preset ifx-debug
+cmake --build --preset ifx-debug
+```
+
+For detailed instructions, see [README_CMAKE.md](doc/README_CMAKE.md).
 
 ### Build with Code::Blocks
 

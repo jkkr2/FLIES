@@ -39,6 +39,7 @@ bin/
 *.u2d
 *.fdz
 *.vfproj
+*.sln
 
 # Validation folder and test data
 */validation/*

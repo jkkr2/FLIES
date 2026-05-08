@@ -1,14 +1,18 @@
-cmake_minimum_required(VERSION 3.10)
+cmake_minimum_required(VERSION 3.20)
 project(FLIES Fortran)
 
 # Set Fortran standard
 set(CMAKE_Fortran_MODULE_DIRECTORY ${CMAKE_BINARY_DIR}/modules)
-set(CMAKE_Fortran_FLAGS "${CMAKE_Fortran_FLAGS} -ffree-form -ffree-line-length-none")
 
 # Compiler-specific flags
 if(CMAKE_Fortran_COMPILER_ID MATCHES "GNU")
+  set(CMAKE_Fortran_FLAGS "${CMAKE_Fortran_FLAGS} -ffree-form -ffree-line-length-none")
   set(CMAKE_Fortran_FLAGS_DEBUG "-g -fcheck=all -fimplicit-none -Wall -Wextra -Wrealloc-lhs")
   set(CMAKE_Fortran_FLAGS_RELEASE "-O2 -fimplicit-none -Wrealloc-lhs -fopenmp")
+elseif(CMAKE_Fortran_COMPILER_ID MATCHES "IntelLLVM|Intel")
+  set(CMAKE_Fortran_FLAGS "${CMAKE_Fortran_FLAGS} -free")
+  set(CMAKE_Fortran_FLAGS_DEBUG "-g -traceback -check all -implicitnone -warn all")
+  set(CMAKE_Fortran_FLAGS_RELEASE "-O2 -implicitnone -qopenmp")
 endif()
 
 # Create the F_NURBS library
@@ -46,7 +50,7 @@ set(DRIVER_SOURCES
 
 add_executable(examples ${DRIVER_SOURCES})
 target_link_libraries(examples PRIVATE FLIES pyplot)
-target_include_directories(examples PRIVATE 
+target_include_directories(examples PRIVATE
   ${CMAKE_Fortran_MODULE_DIRECTORY}
   ${CMAKE_BINARY_DIR}/modules
 )

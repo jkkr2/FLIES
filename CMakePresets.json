@@ -1,0 +1,66 @@
+{
+{
+  "version": 2,
+  "configurePresets": [
+    {
+      "name": "debug",
+      "displayName": "Default compiler - Debug",
+      "description": "Configure a Debug build using the default Fortran compiler.",
+      "binaryDir": "${sourceDir}/build/debug",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    },
+    {
+      "name": "release",
+      "displayName": "Default compiler - Release",
+      "description": "Configure a Release build using the default Fortran compiler.",
+      "binaryDir": "${sourceDir}/build/release",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
+      "name": "ifx-debug",
+      "displayName": "Intel ifx - Debug",
+      "description": "Configure a Debug build using the Intel oneAPI ifx compiler.",
+      "binaryDir": "${sourceDir}/build/ifx-debug",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_Fortran_COMPILER": "ifx"
+      }
+    },
+    {
+      "name": "ifx-release",
+      "displayName": "Intel ifx - Release",
+      "description": "Configure a Release build using the Intel oneAPI ifx compiler.",
+      "binaryDir": "${sourceDir}/build/ifx-release",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_Fortran_COMPILER": "ifx"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "debug",
+      "displayName": "Build default compiler - Debug",
+      "configurePreset": "debug"
+    },
+    {
+      "name": "release",
+      "displayName": "Build default compiler - Release",
+      "configurePreset": "release"
+    },
+    {
+      "name": "ifx-debug",
+      "displayName": "Build Intel ifx - Debug",
+      "configurePreset": "ifx-debug"
+    },
+    {
+      "name": "ifx-release",
+      "displayName": "Build Intel ifx - Release",
+      "configurePreset": "ifx-release"
+    }
+  ]
+}
