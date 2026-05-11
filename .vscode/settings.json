@@ -1,0 +1,11 @@
+{
+  "fortran.linter.includePaths": [
+    "${workspaceFolder}/build/debug/modules",
+    "${workspaceFolder}/build/release/modules"
+  ],
+  "cmake.configurePreset": "debug",
+  "cmake.buildPreset": "debug",
+  "cmake.sourceDirectory": "${workspaceFolder}",
+  "cmake.configureOnOpen": false,
+  "cmake.generator": "Unix Makefiles"
+}
