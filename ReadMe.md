@@ -21,12 +21,8 @@ provided as discrete points and their blending to a lifting surface. Extraction 
 intersections of the surface with planes to derive geometries fort further usage is the major purpose.
 It is explicitly not the aim to create a general purpose CAD kernal as OpenCASCADE.
 
-An example of a natural spline interpolation is shown in [Example of a b-spline interpolation](EX_HARON.md).
-
-For visualisation Jacob Williams' [pyplot-fortran](https://github.com/jacobwilliams/pyplot-fortran) is used.
-
-## Disclaimer
-The project icon as well newer part of the code was created with help of AI.
+Below a simple example as provided in Haron2012 is depicted:
+<img src="./doc/pics/Haron2012_data_set_01.png" alt="Data set one of Haron" width="600" />
 
 ## Getting started
 
@@ -37,15 +33,18 @@ git clone https://github.com/jkkr2/FLIES
 cd FLIES
 ```
 
-### Requirements
+### Prerequesites
 
-To build the FLIES library you need
+To build the FLIES library you need a Fortran 2008 or newer compliant compiler. Currently, GNU Fortran 15 is tested and used mainly on GNU/Linux OS. Older versions (of GCC Fortran 10) might work, too. 
+Recent Intel Fortran ifx compiler (e.g. OneAPI 2025 and 2026) are working fine on Windows OS.
 
-* a Fortran 2008 or newer compliant compiler
+Further, CMake is needed to build the library.
 
-### Supported Compilers
-GCC Fortran 15 is tested and used mainly in GNU/Linux OS. Older versions (of GCC Fortran 10) might work, too. 
-Recent Intel Fortran compiler (e.g. OneAPI 2025 and 2026) are working fine on Windows OS.
+
+  * [GNU Fortran (`gfortran`)](https://gcc.gnu.org/fortran/)
+  * [Intel Fortran Compiler (`ifx`)](https://www.intel.com/content/www/us/en/developer/tools/oneapi/hpc-toolkit.html)
+  * [CMake](https://cmake.org/) >= version 3.2
+  * Optionally, for visualisation Jacob Williams' [pyplot-fortran](https://github.com/jacobwilliams/pyplot-fortran) can be used.
 
 ### Build with CMake (Recommended)
 
@@ -88,14 +87,15 @@ For detailed instructions, see [README_CMAKE.md](doc/README_CMAKE.md).
 
 A [Code::Blocks](https://cbfortran.sourceforge.io/) project file for building the basis library and the driver example was provided in the repository, but is not used anymore. Code::Blocks with the Fortran extension was a very powerful solution, but is not working out of the box on many GNU/Linux distros.
 
-
 ## Examples
 
 - [Example of a b-spline interpolation](EX_HARON.md)
 
-
 ## Documentation
 The source code is documented with Doxygen. The documentation can be build with Doxygen with [doxyfile](./doc/doxyfile).
+
+## Disclaimer
+The project icon as well newer part of the code was created with help of AI.
 
 ## License
 The FLIES source code and related files and documentation are distributed under a permissive free software license (BSD-style). For details look into [LICENSE](LICENSE).
