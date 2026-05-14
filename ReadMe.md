@@ -15,9 +15,18 @@ The B-spline and NURBS theory is based on following literature:
 * 'DT_NURBS' US Naval Surface Warfare Center.
 * 'Parameterization Method on B-Spline Curve' H. Haron et. al. 2012 [Haron2012].
 
-An example of a natrual spline interpolation is shown in [Example of a b-spline interpolation](EX_HARON.md).
+The aim of the code is to provide basic B-spline functionalities, which are typically used to create
+lifting surfaces as wings or rotor blades. Thus, it concentrates on interpolation of 2D airfoil shapes,
+provided as discrete points and their blending to a lifting surface. Extraction of curves and
+intersections of the surface with planes to derive geometries fort further usage is the major purpose.
+It is explicitly not the aim to create a general purpose CAD kernal as OpenCASCADE.
+
+An example of a natural spline interpolation is shown in [Example of a b-spline interpolation](EX_HARON.md).
 
 For visualisation Jacob Williams' [pyplot-fortran](https://github.com/jacobwilliams/pyplot-fortran) is used.
+
+## Disclaimer
+The project icon as well newer part of the code was created with help of AI.
 
 ## Getting started
 
@@ -61,14 +70,21 @@ cmake --preset ifx-debug
 cmake --build --preset ifx-debug
 ```
 
+and
+
+```sh
+cmake --preset ifx-release
+cmake --build --preset ifx-release
+```
+
 For detailed instructions, see [README_CMAKE.md](doc/README_CMAKE.md).
 
-### Build with VSCode
+### Work with VSCode
 
 [VSCode](https://github.com/microsoft/vscode) project files for are provided in the repository.
 
 
-### Build with Code::Blocks
+### Work with Code::Blocks
 
 A [Code::Blocks](https://cbfortran.sourceforge.io/) project file for building the basis library and the driver example was provided in the repository, but is not used anymore. Code::Blocks with the Fortran extension was a very powerful solution, but is not working out of the box on many GNU/Linux distros.
 
