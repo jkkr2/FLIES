@@ -98,4 +98,4 @@ A [Code::Blocks](https://cbfortran.sourceforge.io/) project file for building th
 The source code is documented with Doxygen. The documentation can be build with Doxygen with [doxyfile](./doc/doxyfile).
 
 ## License
-The FLIES source code and related files and documentation are distributed under a permissive free software license (BSD-style). For details look into LICENSE.
+The FLIES source code and related files and documentation are distributed under a permissive free software license (BSD-style). For details look into [LICENSE](LICENSE).
