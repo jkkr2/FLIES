@@ -1,5 +1,7 @@
 # FLIES
 
+![](FLIES_icon.png)
+
 **FLIES** *Fortran Library for Interpolating and Evaluating Splines*
 
 A lightweight, pure Fortran, object based, open source spline library without any further dependencies.It 
@@ -61,9 +63,15 @@ cmake --build --preset ifx-debug
 
 For detailed instructions, see [README_CMAKE.md](doc/README_CMAKE.md).
 
+### Build with VSCode
+
+[VSCode](https://github.com/microsoft/vscode) project files for are provided in the repository.
+
+
 ### Build with Code::Blocks
 
-A [Code::Blocks](https://cbfortran.sourceforge.io/) project file for building the basis library and the driver example is provided in the repository.
+A [Code::Blocks](https://cbfortran.sourceforge.io/) project file for building the basis library and the driver example was provided in the repository, but is not used anymore. Code::Blocks with the Fortran extension was a very powerful solution, but is not working out of the box on many GNU/Linux distros.
+
 
 ## Examples
 
