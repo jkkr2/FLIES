@@ -20,6 +20,7 @@ program BSpline
   ! Variables
   integer                :: degree, degree_s(2)
   real(rk)               :: point(3)
+  real(rk)               :: distance_result, para_result
   real(rk), allocatable  :: curve_points(:,:  )
   real(rk), allocatable  :: surface_points(:,:,:)
   real(rk), allocatable  :: eval_points(:,:,:)
@@ -83,9 +84,11 @@ program BSpline
   call my_surface%create(degree=degree_s, grid_points=surface_points)
   call my_surface%split(para=0.2_rk, direction='u', surface_left = surface_left, surface_right = surface_right)
   my_u_curve = my_surface%extract_curve(para=0.2_rk, direction='v')
+  call my_u_curve%smallest_distance([10.0_rk,10.0_rk,0.0_rk], distance = distance_result, para = para_result)
+  write(*,*) 'smallest distance from point to curve: ', distance_result, ' at parameter: ', para_result
   call my_u_curve%split(para=0.2_rk, curve_left = curve_1, curve_right = curve_2)
   call export_to_iges_curve([my_u_curve, curve_1, curve_2], 'my_test_curves')
-  call export_to_iges_curve([my_u_curve], 'my_test_curves')
+  !call export_to_iges_curve([my_u_curve], 'my_test_curves')
   point = my_surface%evaluate(para_u = 0.2_rk, para_v = 0.5_rk)
   eval_points = my_surface%evaluate(para_u = [0.2_rk, 0.3_rk], para_v = [0.5_rk, 0.6_rk])
   write(*,*) 'surface area: ', my_surface%area()

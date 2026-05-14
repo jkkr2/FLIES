@@ -14,7 +14,7 @@ module FLIES_core_curve
   !####################################################################################################
   !>@brief This is the extended class b-spline shape for curves (one independent parameter u).
   !!@author Johannes Rieke
-  !!@version 0.4
+  !!@versionï¿½0.4
   !!@date 17.11.2018
   !####################################################################################################
   type, extends(shape_class) :: b_spline_curve
@@ -41,6 +41,7 @@ module FLIES_core_curve
     procedure, pass(this), public  :: evaluate_at_parameter                                  !< evaluates B-spline at parameter u_i and gives point coordinates back
     procedure, pass(this), public  :: evaluate_at_parameters                                 !< evaluates B-spline at an array of parameters
     generic, public :: evaluate => evaluate_at_parameter, evaluate_at_parameters
+    procedure, pass(this), public  :: evaluate_deriv => eval_curve_deriv                     !< evaluates the 1st derivative of the curve at a given parameter value
     procedure, pass(this), public  :: smallest_distance => find_smallest_distance_to_point   !< minimum distance of a point to the curve and corresponding parameter
     procedure, pass(this), public  :: arclength                                              !< get the arclength of the curve
     procedure, pass(this), public  :: split => split_b_spline_curve                          !< split the curve into two sections at a parameter
@@ -52,7 +53,7 @@ contains
   !####################################################################################################
   !>@brief Initializes the b-spline class with basic data. Curve version.
   !!@author Johannes Rieke
-  !!@version 0.6
+  !!@version 0.6
   !!@date 17.11.2018
   !####################################################################################################
   subroutine initialize_b_spline_curve(this, degree, rational, fo_end_deriv, curve_point_list)
@@ -60,10 +61,10 @@ contains
     implicit none
     ! parameter
     class(b_spline_curve), intent(  out)           :: this                   !< b-spline class
-    integer             , intent(in   )           :: degree                 !< desired degree of b-spline
-    logical             , intent(in   )           :: rational               !< rational or non-rational b-spline
-    logical             , intent(in   ), optional :: fo_end_deriv           !< true if first order end derivatives are defined later
-    real(rk)            , intent(in   )           :: curve_point_list(:,:)  !< index i -> coordinate, index j -> point
+    integer              , intent(in   )           :: degree                 !< desired degree of b-spline
+    logical              , intent(in   )           :: rational               !< rational or non-rational b-spline
+    logical              , intent(in   ), optional :: fo_end_deriv           !< true if first order end derivatives are defined later
+    real(rk)             , intent(in   )           :: curve_point_list(:,:)  !< index i -> coordinate, index j -> point
 
     ! locals
     integer :: add_c_points
@@ -131,7 +132,7 @@ contains
   !!       \f$C(u)=\frac{\sum\limits_{i=1}^{n}{N_{i,p}(u) w_i \boldsymbol{P_i}}}{\sum\limits_{i=1}^{n}{N_{i,p}(u) w_i}}  \quad \text{ in the range of } 0\le u \le 1\f$
   !!
   !>@author  Johannes Rieke
-  !!@version 0.5
+  !!@versionï¿½0.5
   !!@date    16.03.2021
   !####################################################################################################
   pure function evaluate_at_parameter(this, para)
@@ -213,6 +214,68 @@ contains
     return
   end function evaluate_at_parameters
 
+
+  !####################################################################################################
+  !>@brief Evaluate the derivative of a B-spline curve at a given parameter value.
+  !!@author  Johannes Rieke
+  !!@version 0.1
+  !!@date    14.05.2026
+  !####################################################################################################
+  pure function eval_curve_deriv(this, para) result(drv)
+     use FLIES_core_basis_functions, only : BasisFunctionAllFO, BasisFunctionDerAllFO
+    implicit none
+
+    ! parameter
+    class(b_spline_curve), intent(in) :: this                 !< b-spline curve class
+    real(rk)             , intent(in) :: para                 !< array of parameter values in range 0...1
+    real(rk)                          :: drv(this%dimension)  !< derivative of curve at parameter value, in 2D or 3D
+
+    ! locals
+    integer                           :: knot_index, i, idx
+    real(rk)                          :: W, Wp
+    real(rk), allocatable             :: BasFunc(:), BasDer(:)
+    real(rk), allocatable             :: Q(:), Qp(:)
+
+    associate(dimen => this%dimension, order => this%order)
+      drv = 0.0_rk
+      knot_index = this%find_knot_span_index(para)
+      BasFunc = BasisFunctionAllFO(this%degree, this%knot_vector, knot_index, para)
+      BasDer  = BasisFunctionDerAllFO(this%degree, this%knot_vector, knot_index, para)
+      if (.not. this%rational) then
+        do i = 1, order
+          idx = knot_index - this%degree + i - 1
+          drv = drv + BasDer(i) * this%c_points(:, idx)
+        end do
+      else
+        allocate(Q(dimen))
+        allocate(Qp(dimen))
+        Q = 0.0_rk
+        Qp = 0.0_rk
+        W  = 0.0_rk
+        Wp = 0.0_rk
+        do i = 1, order
+          idx = knot_index - this%degree + i - 1
+          W  = W  + BasFunc(i) * this%c_points(dimen+1, idx)
+          Wp = Wp + BasDer (i) * this%c_points(dimen+1, idx)
+          Q  = Q  + BasFunc(i) * this%c_points(1:dimen, idx) * this%c_points(dimen+1, idx)
+          Qp = Qp + BasDer (i) * this%c_points(1:dimen, idx) * this%c_points(dimen+1, idx)
+        end do
+        if (abs(W) <= eps) then
+          drv = 0.0_rk
+        else
+          drv = (Qp * W - Q * Wp) / (W*W)
+        end if
+        deallocate(Q)
+        deallocate(Qp)
+      end if
+      deallocate(BasFunc)
+      deallocate(BasDer)
+    end associate
+
+    return
+  end function eval_curve_deriv
+
+
   !####################################################################################################
   !>@brief   Calculates the smallest distance of a point to a B-spline curve and the corresponding
   !!         curve parameter.
@@ -235,6 +298,7 @@ contains
     real(rk)             , intent(out) :: para          !< parameter value where the distance is minimum
 
     ! locals
+    integer, parameter    :: max_iter_golden_search = 100 !< maximum number of iterations for golden-section search
     integer               :: i, j
     integer               :: num_spans
     integer               :: samples_per_span
@@ -242,7 +306,7 @@ contains
     integer               :: num_candidates
     integer               :: iter
     integer, allocatable  :: candidate_idx(:)
-    real(rk)              :: tol
+    real(rk), parameter   :: tol = 1.0e-10_rk             !< tolerance for golden-section search
     real(rk)              :: golden_ratio
     real(rk)              :: best_dist_sq
     real(rk)              :: dist_sq_mid
@@ -302,7 +366,6 @@ contains
     end if
 
     golden_ratio = 0.5_rk * (sqrt(5.0_rk)-1.0_rk)
-    tol = 1.0e-10_rk
     best_dist_sq = huge(1.0_rk)
     para = 0.0_rk
 
@@ -329,7 +392,7 @@ contains
       curve_point = evaluate_at_parameter(this, d)
       fd = dot_product(curve_point-point, curve_point-point)
 
-      do iter = 1, 100
+      do iter = 1, max_iter_golden_search
         if (abs(b-a) <= tol) exit
 
         if (fc <= fd) then
@@ -386,7 +449,7 @@ contains
   !!                   and  knot_vector(knot_index) .le. para .le. knot_vector(knot_index+1) <br>
   !!                   and  degree+1 .le. knot_index .le. max_index=nknots-(degree+1).
   !!@author Johannes Rieke
-  !!@version 0.2
+  !!@versionï¿½0.2
   !!@date 14.10.2017
   !####################################################################################################
   pure function find_knot_span_index(this, para) result(knot_index)
@@ -442,7 +505,7 @@ contains
   !!       \f$m=n+p+2\f$ <br> <br>
   !!       \f$u_{j+p+1}=\frac{1}{p} \cdot \sum\limits_{i=j+1}^{j+p-1}{\bar{u}_i} \qquad j=1...n-p+2\f$ <br>
   !>@author Johannes Rieke
-  !!@version 0.4
+  !!@versionï¿½0.4
   !!@date 25.01.2017
   !####################################################################################################
   subroutine create_knots_from_curve_points(this, curve_point_list, method, deriv_s, deriv_e)
@@ -537,7 +600,7 @@ contains
   !!       \f$u_{j+3}=\bar{u}_j \text{ with } j=1,...,n-1\f$ <br>
   !!
   !>@author  Johannes Rieke
-  !!@version 0.4
+  !!@versionï¿½0.4
   !!@date    10.02.2021
   !####################################################################################################
   subroutine create_knots_from_curve_points_cubic(this, curve_point_list, method)
@@ -587,7 +650,7 @@ contains
   !!       \f$\left(-P_{n+1}+P_{n+2}\right)=\frac{1-u_{m-p-1}}{p}D_n\f$ where \f$m=n+p+2\f$
   !!
   !!@author Johannes Rieke
-  !!@version 0.3
+  !!@versionï¿½0.3
   !!@date 10.08.2018
   !####################################################################################################
   subroutine build_set_linear_equations(this,matrix)
@@ -654,7 +717,7 @@ contains
   !!
   !!
   !!@author  Johannes Rieke
-  !!@version 0.7
+  !!@versionï¿½0.7
   !!@date    17.11.2018
   !####################################################################################################
   subroutine calculate_control_points(this, grid_points)
@@ -726,7 +789,7 @@ contains
   !!
   !!
   !!@author  Johannes Rieke
-  !!@version 0.7
+  !!@versionï¿½0.7
   !!@date    28.03.2021
   !####################################################################################################
   subroutine calculate_control_points_cubic(this, grid_points, alpha_1, alpha_2, tangent_1, tangent_2)
@@ -842,7 +905,7 @@ contains
   !!
   !!
   !!@author  Johannes Rieke
-  !!@version 0.1
+  !!@versionï¿½0.1
   !!@date    21.02.2021
   !####################################################################################################
   pure function get_greville(this)
@@ -874,7 +937,7 @@ contains
   !!         = \boldsymbol{w} \cdot \sum_{i=1}^{n}{\sqrt{\dot{x}(x_i)^2 + \dot{y}(x_i)^2 + \dot{z}(x_i)^2}}\f$
   !!
   !!@author  Johannes Rieke
-  !!@version 0.1
+  !!@versionï¿½0.1
   !!@date    08.03.2021
   !####################################################################################################
   impure function arclength(this, t_0_in, t_1_in)
