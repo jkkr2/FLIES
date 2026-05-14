@@ -14,7 +14,7 @@ module FLIES_core_curve
   !####################################################################################################
   !>@brief This is the extended class b-spline shape for curves (one independent parameter u).
   !!@author Johannes Rieke
-  !!@version�0.4
+  !!@version 0.4
   !!@date 17.11.2018
   !####################################################################################################
   type, extends(shape_class) :: b_spline_curve
@@ -132,16 +132,18 @@ contains
   !!       \f$C(u)=\frac{\sum\limits_{i=1}^{n}{N_{i,p}(u) w_i \boldsymbol{P_i}}}{\sum\limits_{i=1}^{n}{N_{i,p}(u) w_i}}  \quad \text{ in the range of } 0\le u \le 1\f$
   !!
   !>@author  Johannes Rieke
-  !!@version�0.5
+  !!@version 0.5
   !!@date    16.03.2021
   !####################################################################################################
   pure function evaluate_at_parameter(this, para)
     use FLIES_core_basis_functions, only : BasisFunctionAllFO
     implicit none
+
     ! parameter
-    class(b_spline_curve)              , intent(in) :: this                                  !< b-spline class
-    real(rk)                           , intent(in) :: para                                  !< a parameter value between 0...1
-    real(rk)                                        :: evaluate_at_parameter(this%dimension) !< a point on curve in 2D or 3D
+    class(b_spline_curve) , intent(in) :: this                                  !< b-spline class
+    real(rk)              , intent(in) :: para                                  !< a parameter value between 0...1
+    real(rk)                           :: evaluate_at_parameter(this%dimension) !< a point on curve in 2D or 3D
+    
     ! locals
     integer  :: i
     integer  :: knot_index
@@ -151,8 +153,8 @@ contains
 
     !> check para limits
     if(para < 0.0_rk .or. para > 1.0_rk) then
-        evaluate_at_parameter = 0.0_rk
-        return
+      evaluate_at_parameter = 0.0_rk
+      return
     end if
 
     !> find span
@@ -449,7 +451,7 @@ contains
   !!                   and  knot_vector(knot_index) .le. para .le. knot_vector(knot_index+1) <br>
   !!                   and  degree+1 .le. knot_index .le. max_index=nknots-(degree+1).
   !!@author Johannes Rieke
-  !!@version�0.2
+  !!@version 0.2
   !!@date 14.10.2017
   !####################################################################################################
   pure function find_knot_span_index(this, para) result(knot_index)
@@ -505,7 +507,7 @@ contains
   !!       \f$m=n+p+2\f$ <br> <br>
   !!       \f$u_{j+p+1}=\frac{1}{p} \cdot \sum\limits_{i=j+1}^{j+p-1}{\bar{u}_i} \qquad j=1...n-p+2\f$ <br>
   !>@author Johannes Rieke
-  !!@version�0.4
+  !!@version 0.4
   !!@date 25.01.2017
   !####################################################################################################
   subroutine create_knots_from_curve_points(this, curve_point_list, method, deriv_s, deriv_e)
@@ -600,7 +602,7 @@ contains
   !!       \f$u_{j+3}=\bar{u}_j \text{ with } j=1,...,n-1\f$ <br>
   !!
   !>@author  Johannes Rieke
-  !!@version�0.4
+  !!@version 0.4
   !!@date    10.02.2021
   !####################################################################################################
   subroutine create_knots_from_curve_points_cubic(this, curve_point_list, method)
@@ -650,16 +652,16 @@ contains
   !!       \f$\left(-P_{n+1}+P_{n+2}\right)=\frac{1-u_{m-p-1}}{p}D_n\f$ where \f$m=n+p+2\f$
   !!
   !!@author Johannes Rieke
-  !!@version�0.3
+  !!@version 0.3
   !!@date 10.08.2018
   !####################################################################################################
   subroutine build_set_linear_equations(this,matrix)
     use FLIES_core_basis_functions, only : BasisFunctionAllFO
     implicit none
     ! parameter
-    class(b_spline_curve)                , intent(in   ) :: this            !< b-spline base class
-    real(rk), dimension(:,:), allocatable, intent(  out) :: matrix          !< coefficient matrix containing
-                                                                            !! the basis functions at parameters
+    class(b_spline_curve), intent(in   ) :: this        !< b-spline base class
+    real(rk), allocatable, intent(  out) :: matrix(:,:) !< coefficient matrix containing
+                                                        !! the basis functions at parameters
 
     ! locals
     integer :: i
@@ -717,22 +719,22 @@ contains
   !!
   !!
   !!@author  Johannes Rieke
-  !!@version�0.7
+  !!@version 0.7
   !!@date    17.11.2018
   !####################################################################################################
   subroutine calculate_control_points(this, grid_points)
     use FLIES_aux_solve, only : solve_linear_equation
     implicit none
     ! parameter
-    class(b_spline_curve)   , intent(inout) :: this          !< b-spline base class
-    real(rk), dimension(:,:), intent(in   ) :: grid_points   !< index i -> coordinate, index j -> point
+    class(b_spline_curve), intent(inout) :: this             !< b-spline base class
+    real(rk)             , intent(in   ) :: grid_points(:,:) !< index i -> coordinate, index j -> point
 
     ! locals
-    integer                                :: i
-    integer                                :: length_knot_vector
-    real(rk)                               :: alpha, beta
-    real(rk) , dimension(:,:), allocatable :: rhs
-    real(rk) , dimension(:,:), allocatable :: matrix
+    integer               :: i
+    integer               :: length_knot_vector
+    real(rk)              :: alpha, beta
+    real(rk), allocatable :: rhs(:,:)
+    real(rk), allocatable :: matrix(:,:)
 
     !------------------------------------------------------------------
     length_knot_vector = size(this%knot_vector,dim=1)
@@ -789,7 +791,7 @@ contains
   !!
   !!
   !!@author  Johannes Rieke
-  !!@version�0.7
+  !!@version 0.7
   !!@date    28.03.2021
   !####################################################################################################
   subroutine calculate_control_points_cubic(this, grid_points, alpha_1, alpha_2, tangent_1, tangent_2)
@@ -905,7 +907,7 @@ contains
   !!
   !!
   !!@author  Johannes Rieke
-  !!@version�0.1
+  !!@version 0.1
   !!@date    21.02.2021
   !####################################################################################################
   pure function get_greville(this)
@@ -937,7 +939,7 @@ contains
   !!         = \boldsymbol{w} \cdot \sum_{i=1}^{n}{\sqrt{\dot{x}(x_i)^2 + \dot{y}(x_i)^2 + \dot{z}(x_i)^2}}\f$
   !!
   !!@author  Johannes Rieke
-  !!@version�0.1
+  !!@version 0.1
   !!@date    08.03.2021
   !####################################################################################################
   impure function arclength(this, t_0_in, t_1_in)

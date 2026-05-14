@@ -26,7 +26,7 @@
 !!\htmlonly <style>div.image img[src="basis_func_order_04.png"]{width:1000px;}</style> \endhtmlonly
 !!@image html "basis_func_order_04.png" "Data set one of Haron: non-vanishing basis function of order 4"
 !!
-!<@ref todo
+!<@ref todo
 !####################################################################################################
 
 
@@ -44,8 +44,8 @@
 
 !####################################################################################################
 !>@author Johannes Rieke
-!!@version 0.2
-!!@date 02.10.2018
+!!@version 0.3
+!!@date 14.05.2026
 !####################################################################################################
 module FLIES_core
   use FLIES_precision, only: rk
@@ -56,13 +56,12 @@ module FLIES_core
 
   ! -------------------------------------------------------------------------------------------------
   ! private parameter
-  character(len=*), parameter, private :: shape_type_name(2) = ['curve  ', &
-                                                                'surface']
+  character(len=*), parameter, private :: shape_type_name(2) = ['curve  ', 'surface']
 
   !####################################################################################################
   !>@brief This is the super class for a shape.
   !!@author Johannes Rieke
-  !!@version 0.4
+  !!@version 0.4
   !!@date 16.10.2018
   !####################################################################################################
   type, public :: shape_class
@@ -80,7 +79,7 @@ contains
   !####################################################################################################
   !>@brief Gets the shape type name.
   !!@author Johannes Rieke
-  !!@version 0.1
+  !!@version 0.1
   !!@date 16.10.2018
   !####################################################################################################
   function get_shape_type_name(this)
