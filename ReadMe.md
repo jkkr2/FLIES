@@ -12,7 +12,9 @@ The B-spline and NURBS theory is based on following literature:
 
 * 'The NURBS Book' from Piegl and Tiller [Piegl1997].
 * 'Shape Interrogation for Computer Aided Design and Manufacturing' from Patrikalakis and Maekawa [Patrikalakis2001].
-* 'DT_NURBS' US Naval Surface Warfare Center.
+* [DT_NURBS](http://www.sai.msu.su/sal/B/0/DT_NURBS.html), The David Taylor Non-Uniform Rational B-Spline Geometry Subroutine Library, US Naval Surface Warfare Center.
+* [SISL](https://github.com/SINTEF-Geometry/SISL) The SINTEF Spline Library.
+* 'Aspects of Intersection Algorithms and Approximation', Tor Dokken, 1997, University of Oslo, [Dokken1997](https://www.sintef.no/globalassets/upload/ikt/9011/geometri/gaia-ii/ph_d_dokken_1997.pdf)
 * 'Parameterization Method on B-Spline Curve' H. Haron et. al. 2012 [Haron2012].
 
 The aim of the code is to provide basic B-spline functionalities, which are typically used to create
