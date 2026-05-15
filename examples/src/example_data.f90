@@ -17,20 +17,24 @@ module example_data
   !!@author Johannes Rieke
   !!@version 01.03.2021
   !####################################################################################################
-  subroutine get_curve_example_data(example_curve,curve_example,degree,plt_filename)
+  subroutine get_curve_example_data(example_curve,curve_example,degree,plt_filename,example_name,threeD)
     use FLIES_precision, only : rk
     implicit none
     integer              , intent(in   ) :: example_curve        !< number of example curve/point
     real(rk), allocatable, intent(  out) :: curve_example(:,:)   !< the point array
-    character(len=*)     , intent(inout) :: plt_filename         !< name of the file for pyplot-fortran
+    character(len=*)     , intent(  out) :: plt_filename         !< name of the file for pyplot-fortran
     integer              , intent(  out) :: degree               !< desired degree of spline interpolation
+    character(len=*)     , intent(  out) :: example_name         !< name of the example curve
+    logical              , intent(  out) :: threeD               !< whether the example curve is 3D or not
 
     character(len=*), parameter :: validation_folder='./validation/'
 
     if (example_curve == 1) then
 
       ! *** Data set 1 of Haron2012
+      example_name='Data set 1 of Haron2012'
       degree = 3
+      threeD = .false.
       allocate(curve_example(3,10))
       curve_example(1:3, 1)=[0.580720_rk, 2.086880_rk, 0.00000_rk]
       curve_example(1:3, 2)=[3.507550_rk, 2.057340_rk, 0.00000_rk]
@@ -45,8 +49,10 @@ module example_data
       plt_filename = validation_folder//'Haron2012_data_set_01.png'
 
     else if (example_curve == 2) then
-      ! *** Data set 2 of Haron2012
+      ! *** Data set 2 of Haron2012      
+      example_name='Data set 2 of Haron2012'
       degree = 3
+      threeD = .false.
       allocate(curve_example(3,7))
       curve_example(1:3,1)=[1.8376100_rk, 1.33271_rk, 0.00000_rk]
       curve_example(1:3,2)=[0.7264960_rk, 2.65040_rk, 0.00000_rk]
@@ -59,7 +65,9 @@ module example_data
 
     else if (example_curve == 3) then
       ! *** Data set 3 of Haron2012
+      example_name='Data set 3 of Haron2012'
       degree = 3
+      threeD = .false.
       allocate(curve_example(3,8))
       curve_example(1:3,1)=[0.0_rk, 9.0_rk, 0.00000_rk]
       curve_example(1:3,2)=[0.0_rk, 5.0_rk, 0.00000_rk]
@@ -71,10 +79,11 @@ module example_data
       curve_example(1:3,8)=[9.0_rk, 0.0_rk, 0.00000_rk]
       plt_filename = validation_folder//'Haron2012_data_set_03.png'
 
-
     else if (example_curve == 4) then
-      !*** example_curve Ex9.1 from Piegl p.367 ff.
+      !*** example_curve Ex9.1 from Piegl p.367 ff.      
+      example_name='Example curve Ex9.1 from Piegl p.367 ff.'
       degree = 3
+      threeD = .false.
       allocate(curve_example(3,5))
       curve_example(1:3,1) = [ 0.000000000000000_rk, 0.000000000000000_rk,0.000000000000000_rk]
       curve_example(1:3,2) = [ 3.000000000000000_rk, 4.000000000000000_rk,0.000000000000000_rk]
@@ -85,7 +94,9 @@ module example_data
 
     else if (example_curve == 6) then
       ! *** example_curve JRI
+      example_name='simple data set for testing 1'
       degree = 3
+      threeD = .true.
       allocate(curve_example(3,5))
       curve_example(1:3,1) = [ 0.000000000000000_rk, 0.000000000000000_rk,1.000000000000000_rk]
       curve_example(1:3,2) = [ 1.000000000000000_rk, 1.000000000000000_rk,0.000000000000000_rk]
@@ -96,7 +107,9 @@ module example_data
 
     else if (example_curve == 7) then
       ! *** example_curve JRI 2 : line
+      example_name='simple data set for a straight line'
       degree = 1
+      threeD = .false.
       allocate(curve_example(3,2))
       curve_example(1:3,1) = [ 0.000000000000000_rk, 0.000000000000000_rk,0.000000000000000_rk]
       curve_example(1:3,2) = [ 1.000000000000000_rk, 1.000000000000000_rk,0.000000000000000_rk]
@@ -104,7 +117,9 @@ module example_data
 
     else if (example_curve == 8) then
       ! *** example_curve JRI 3 : arc
+      example_name='simple data set for an arc'
       degree = 3
+      threeD = .false.
       allocate(curve_example(3,4))
       curve_example(1:3,1) = [ 0.000000000000000_rk, 0.000000000000000_rk,0.000000000000000_rk]
       curve_example(1:3,2) = [ 1.000000000000000_rk, 2.000000000000000_rk,0.000000000000000_rk]
@@ -113,8 +128,10 @@ module example_data
       plt_filename = validation_folder//'Rieke2018_example_3.png'
 
     else if (example_curve == 9) then
-      ! *** example_curve similar to Piegl Figure 9.8 page 371 : s-arc
+      ! *** example_curve similar to Piegl Figure 9.8 page 371: s-arc
+      example_name='example_curve similar to Piegl Figure 9.8 page 371: s-arc'
       degree = 3
+      threeD = .false.
       allocate(curve_example(3,7))
       curve_example(1:3,1) = [ 0.000000000000000_rk, 0.000000000000000_rk,0.000000000000000_rk]
       curve_example(1:3,2) = [ 1.000000000000000_rk, 2.000000000000000_rk,0.000000000000000_rk]
@@ -124,9 +141,12 @@ module example_data
       curve_example(1:3,6) = [13.000000000000000_rk, 5.000000000000000_rk,0.000000000000000_rk]
       curve_example(1:3,7) = [11.000000000000000_rk, 5.500000000000000_rk,0.000000000000000_rk]
       plt_filename = validation_folder//'Piegl1997_Figure9.8.png'
+
     else if (example_curve == 10) then
       ! *** arbitrary data
+      example_name='arbitrary data set 1'
       degree = 3
+      threeD = .true.
       allocate(curve_example(3,7))
       curve_example(1:3,1) = [ 0.000000000000000_rk, 0.000000000000000_rk,-5.000000000000000_rk]
       curve_example(1:3,2) = [ 1.000000000000000_rk, 2.000000000000000_rk, 0.000000000000000_rk]
@@ -136,8 +156,11 @@ module example_data
       curve_example(1:3,6) = [13.000000000000000_rk, 5.000000000000000_rk, 0.000000000000000_rk]
       curve_example(1:3,7) = [11.000000000000000_rk, 5.500000000000000_rk, 1.000000000000000_rk]
       plt_filename = validation_folder//'Arbitrary_data.png'
+
     else if (example_curve == 11) then
+      example_name='airfoil section'
       degree = 3
+      threeD = .true.
       allocate(curve_example(3,129))
       curve_example(1:3,  1)=[9.03255390e+04,   3.83720531e+02,  -4.43478461e+03]
       curve_example(1:3,  2)=[9.03257093e+04,   3.78839028e+02,  -4.43334241e+03]
@@ -269,6 +292,10 @@ module example_data
       curve_example(1:3,128)=[9.03253979e+04,   3.78657174e+02,  -4.43597997e+03]
       curve_example(1:3,129)=[9.03253056e+04,   3.83622067e+02,  -4.43676227e+03]
       plt_filename = validation_folder//'airfoil_data.png'
+    
+    else
+      write(*,*) 'Error: No example data set for this number available.'
+      stop
     end if
 
   end subroutine get_curve_example_data

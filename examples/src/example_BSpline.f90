@@ -15,8 +15,8 @@ program example_BSpline
   implicit none
 
   type(b_spline_interpolation)      :: bspline_crv(2)
-  type(bas_func_t)                  :: basis_functions   !< basis functions from 1st to nth order
-  type(bas_func_t)                  :: basis_functions_der!< basis functions from 1st to nth derivativ at highest order
+  type(bas_func_t)                  :: basis_functions     !< basis functions from 1st to nth order
+  type(bas_func_t)                  :: basis_functions_der !< basis functions from 1st to nth derivativ at highest order
   real(rk), allocatable             :: curve_points(:,:)
   integer                           :: degree
   character(len=100)                :: plt_filename
@@ -27,22 +27,47 @@ program example_BSpline
   type(pyplot)                      :: plt1              !< pytplot handler
   logical                           :: threeD
   integer                           :: plot_basis
+  integer                           :: num_args
+  integer                           :: example_data_id
+  character(len=200)                :: arg_temp
   character(len=200)                :: t_order
-  character(len=200)                :: t_knot_vector
+  character(len=2000)               :: t_knot_vector
   character(len=400)                :: title
+  character(len=200)                :: example_name
   real(rk)                          :: arclength
 
-  !> Get example data for B-spline curve
-  call get_example_data(1, curve_points, degree, plt_filename)
+  !> set defaults
+  example_data_id = 1
+  plot_basis = 0
+  threeD = .false.
+  
+  !> parse command line arguments
+  num_args = command_argument_count()
+  if (num_args > 0) then
+    call get_command_argument(1, arg_temp)
+    if (trim(arg_temp) == '--example') then
+      call get_command_argument(2, arg_temp)
+      read(arg_temp,*) example_data_id
+    else if (trim(arg_temp) == '--plot_basis') then
+      call get_command_argument(2, arg_temp)
+      read(arg_temp,*) plot_basis
+    else if (trim(arg_temp) == '-h' .or. trim(arg_temp) == '--help') then
+      write(*,'("Usage: example_BSpline [--example <id>] [--plot_basis <0|1>] [-h]")')
+      stop
+    end if
+  end if
 
-  !> Set options
-  plot_basis = 0  ! 1 = plot basis functions, 0 = no plot
-  threeD = .false.  ! 3D or 2D plot
+  !> Get example data for B-spline curve
+  call get_example_data(example_data_id, curve_points, degree, plt_filename,example_name,threeD)
+
 
   !---------------------------------------------------------------------------------
 
   write(*,'("B-Spline test")')
   write(*,'("-------------")')
+  write(*,'("Example data ID: ",I0," - ",A)') example_data_id, trim(example_name)
+  write(*,'("Degree of B-Spline: ",I0)') degree
+  write(*,'("Plot basis functions: ",I0)') plot_basis
 
   !---------------------------------------------------------------------------------
   ! method 2: centripetal parameterization
@@ -111,15 +136,17 @@ program example_BSpline
   end if
   call plt1%showfig(pyfile='example_BSpline.py')
 
+  ! test arclength
+  arclength = bspline_crv(1)%arclength()
+  write(*,'(A,F12.6)') 'Arc length of centripetal parameterization:', arclength
+  arclength = bspline_crv(2)%arclength()
+  write(*,'(A,F12.6)') 'Arc length of chord length parameterization:', arclength
+
   !---------------------------------------------------------------------------------
   ! export to IGES and BREP
   !---------------------------------------------------------------------------------
   call export_to_iges_curve(bspline_crv,'./example_curve_iges')
-  call export_to_brep_curve(bspline_crv,'./example_curve_brep')
-
-  ! test arclength
-  arclength = bspline_crv(2)%arclength()
-  write(*,*) 'Arc length:', arclength
+  !call export_to_brep_curve(bspline_crv,'./example_curve_brep')
 
   ! Clean up
   deallocate(res_pts)

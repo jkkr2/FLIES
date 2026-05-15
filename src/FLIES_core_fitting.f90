@@ -46,7 +46,6 @@ module FLIES_core_fitting
                                                                                      !! 'chord_length', 'centripetal'
 
     logical :: fo_end_deriv  !< true if first order end derivatives are defined later
-    logical :: rational      !< rational or non-rational b-spline
 
     ! -------------
     if (present(deriv_s) .or. present(deriv_e)) then
@@ -96,8 +95,6 @@ module FLIES_core_fitting
     real(rk)                     , intent(in   ), optional :: tangent_2(this%dimension) !< tangent of ending   point derivative
 
     integer, parameter  :: degree = 3    !< fixed to 3 for cubic C² b-spline interpolation
-    logical             :: fo_end_deriv  !< true if first order end derivatives are defined later
-    logical             :: rational      !< rational or non-rational b-spline
 
     ! -------------
 

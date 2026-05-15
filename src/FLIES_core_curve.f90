@@ -1194,8 +1194,8 @@ contains
   end subroutine insert_knot_b_spline_curve
 
   !####################################################################################################
-  !>@brief   Wrapper that initializes the curve, creates the knot vector and calculates the
-  !!         control points in a single call.
+  !>@brief   Wrapper for a natural B-spline interpolant that initializes the curve, creates the knot 
+  !!         vector and calculates the control points in a single call.
   !!@author  Johannes Rieke
   !!@version 0.1
   !!@date    04.05.2026

@@ -19,14 +19,16 @@ program example_Bezier
   integer, parameter                :: nres = 500        !< resolution of plot
   character(len=200)                :: title
   character(len=100)                :: plt_filename
+  character(len=200)                :: example_name
   type(pyplot)                      :: plt
   real(rk)                          :: deriv_s(3)
   real(rk)                          :: deriv_e(3)
   real(rk)                          :: factor
   logical                           :: calc_deriv
+  logical                           :: threeD
 
   !> Get example data for Bezier curve
-  call get_example_data(1, curve_points, degree, plt_filename)
+  call get_example_data(1, curve_points, degree, plt_filename, example_name, threeD)
 
   !---------------------------------------------------------------------------------
 
