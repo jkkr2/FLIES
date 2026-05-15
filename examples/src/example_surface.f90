@@ -12,26 +12,18 @@ program example_surface
   implicit none
 
   ! Variables
-  integer                :: degree, degree_s(2)
+  integer                :: degree_s(2)
   real(rk)               :: point(3)
   real(rk)               :: distance_result, para_result
-  real(rk), allocatable  :: curve_points(:,:  )
   real(rk), allocatable  :: surface_points(:,:,:)
   real(rk), allocatable  :: eval_points(:,:,:)
 
   type(b_spline_curve)   :: my_u_curve, curve_1, curve_2
   type(b_spline_surface) :: my_surface, surface_left, surface_right
 
-  integer                :: i
-
-  !
-  ! --- output flags
-  logical, parameter     :: threeD = .false.
-  integer, parameter     :: example_surface = 1
-
   !
   !> Get example data for surface creation
-  call get_example_data(example_surface,surface_points,degree_s)
+  call get_example_data(example_surface=1, surface_points=surface_points, degree_s=degree_s)
   !
   !> Create a bspline surface approximation of the given grid points and split it in u direction at parameter 0.2.
   call my_surface%create(degree=degree_s, grid_points=surface_points)

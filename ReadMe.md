@@ -4,9 +4,9 @@
 
 **FLIES** *Fortran Library for Interpolating and Evaluating Splines*
 
-A lightweight, pure Fortran, object based, open source spline library without any further dependencies.It 
-is written in modern Fortran (Fortran 2003/2008) and has the goal to provide an easy-to-use interface with high
-level interfaces.
+A lightweight, pure Fortran, object based, open source spline library without any further dependencies.
+It is written in modern Fortran (Fortran 2003/2008) and has the goal to provide an easy-to-use objects
+with high level interfaces.
 
 The B-spline and NURBS theory is based on following literature:
 
@@ -14,7 +14,7 @@ The B-spline and NURBS theory is based on following literature:
 * 'Shape Interrogation for Computer Aided Design and Manufacturing' from Patrikalakis and Maekawa [Patrikalakis2001].
 * [DT_NURBS](http://www.sai.msu.su/sal/B/0/DT_NURBS.html), The David Taylor Non-Uniform Rational B-Spline Geometry Subroutine Library, US Naval Surface Warfare Center.
 * [SISL](https://github.com/SINTEF-Geometry/SISL) The SINTEF Spline Library.
-* 'Aspects of Intersection Algorithms and Approximation', Tor Dokken, 1997, University of Oslo, [Dokken1997](https://www.sintef.no/globalassets/upload/ikt/9011/geometri/gaia-ii/ph_d_dokken_1997.pdf)
+* 'Aspects of Intersection Algorithms and Approximation', Tor Dokken, 1997, University of Oslo, [[Dokken1997]](https://www.sintef.no/globalassets/upload/ikt/9011/geometri/gaia-ii/ph_d_dokken_1997.pdf)
 * 'Parameterization Method on B-Spline Curve' H. Haron et. al. 2012 [Haron2012].
 
 The aim of the code is to provide basic B-spline functionalities, which are typically used to create
@@ -97,7 +97,7 @@ A [Code::Blocks](https://cbfortran.sourceforge.io/) project file for building th
 The source code is documented with Doxygen. The documentation can be build with Doxygen with [doxyfile](./doc/doxyfile).
 
 ## Disclaimer
-The project icon as well newer part of the code was created with help of AI.
+The project icon as well as commits starting 2026 were created with help of AI.
 
 ## License
 The FLIES source code and related files and documentation are distributed under a permissive free software license (BSD-style). For details look into [LICENSE](LICENSE).

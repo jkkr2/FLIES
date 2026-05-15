@@ -65,5 +65,26 @@
       "displayName": "Build Intel ifx - Release",
       "configurePreset": "ifx-release"
     }
+    ,
+    {
+      "name": "examples-debug",
+      "displayName": "Build example executables (debug)",
+      "configurePreset": "debug",
+      "targets": [
+        "example_Bezier",
+        "example_BSpline",
+        "example_surface"
+      ]
+    },
+    {
+      "name": "examples-release",
+      "displayName": "Build example executables (release)",
+      "configurePreset": "release",
+      "targets": [
+        "example_Bezier",
+        "example_BSpline",
+        "example_surface"
+      ]
+    }
   ]
 }

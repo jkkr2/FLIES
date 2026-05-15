@@ -43,37 +43,66 @@ set(PYPLOT_SOURCES
 add_library(pyplot ${PYPLOT_SOURCES})
 target_include_directories(pyplot PUBLIC ${CMAKE_Fortran_MODULE_DIRECTORY})
 
-# Create the driver executable
-set(DRIVER_SOURCES
-  examples/src/FLIES_driver.f90
-  examples/src/plot_base_functions.f90
-  examples/src/example_Bezier.f90
-  examples/src/example_BSpline.f90
+# Create per-example executables (link against FLIES and pyplot)
+# Helper modules needed by examples
+set(EXAMPLE_HELPERS
   examples/src/example_data.f90
+  examples/src/plot_base_functions.f90
 )
 
-add_executable(examples ${DRIVER_SOURCES})
-target_link_libraries(examples PRIVATE FLIES pyplot)
-target_include_directories(examples PRIVATE
+# Create standalone example_Bezier executable
+add_executable(example_Bezier 
+  examples/src/example_Bezier.f90 
+  ${EXAMPLE_HELPERS}
+)
+target_link_libraries(example_Bezier PRIVATE FLIES pyplot)
+target_include_directories(example_Bezier PRIVATE
   ${CMAKE_Fortran_MODULE_DIRECTORY}
   ${CMAKE_BINARY_DIR}/modules
 )
-
-# Ensure proper build order
-add_dependencies(examples FLIES pyplot)
-
-# Set output directories
-set_target_properties(examples PROPERTIES
+add_dependencies(example_Bezier FLIES pyplot)
+set_target_properties(example_Bezier PROPERTIES
   RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
 )
+install(TARGETS example_Bezier DESTINATION bin)
 
-# Optional: Install targets
+# Create standalone example_BSpline executable
+add_executable(example_BSpline 
+  examples/src/example_BSpline.f90 
+  ${EXAMPLE_HELPERS}
+)
+target_link_libraries(example_BSpline PRIVATE FLIES pyplot)
+target_include_directories(example_BSpline PRIVATE
+  ${CMAKE_Fortran_MODULE_DIRECTORY}
+  ${CMAKE_BINARY_DIR}/modules
+)
+add_dependencies(example_BSpline FLIES pyplot)
+set_target_properties(example_BSpline PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
+)
+install(TARGETS example_BSpline DESTINATION bin)
+
+# Create standalone example_surface executable
+add_executable(example_surface 
+  examples/src/example_surface.f90 
+  ${EXAMPLE_HELPERS}
+)
+target_link_libraries(example_surface PRIVATE FLIES pyplot)
+target_include_directories(example_surface PRIVATE
+  ${CMAKE_Fortran_MODULE_DIRECTORY}
+  ${CMAKE_BINARY_DIR}/modules
+)
+add_dependencies(example_surface FLIES pyplot)
+set_target_properties(example_surface PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
+)
+install(TARGETS example_surface DESTINATION bin)
+
+# Optional: Install FLIES library
 install(TARGETS FLIES
   LIBRARY DESTINATION lib
   ARCHIVE DESTINATION lib
 )
-
-install(TARGETS examples DESTINATION bin)
 
 # Optional: Create a custom 'clean' target
 if(UNIX)

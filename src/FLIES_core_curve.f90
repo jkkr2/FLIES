@@ -962,15 +962,23 @@ contains
     real(rk), allocatable :: roots_and_weights(:,:)
 
     ! get start and end
-    t_0 = 0.0_rk
-    t_1 = 1.0_rk
-
-    ! get roots and weights for number of integration points == order
-    roots_and_weights = gaussquad(this%order)
+    if (present(t_0_in)) then
+      t_0 = t_0_in
+    else
+      t_0 = 0.0_rk
+    end if
+    if (present(t_1_in)) then
+      t_1 = t_1_in
+    else
+      t_1 = 1.0_rk
+    end if
 
     ! unique knots
     !<@todo handle special case with internal knot multiplicitiy
     num_unique_knots = this%num_knots - (this%order-1) * 2
+
+    ! get roots and weights for number of integration points == number of unique knot intervals
+    roots_and_weights = gaussquad(num_unique_knots-1)
     allocate(unique_knots(num_unique_knots))
     unique_knots = this%knot_vector(this%order:this%order+num_unique_knots-1)
 
