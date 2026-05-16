@@ -4,13 +4,14 @@
 !####################################################################################################
 program example_BSpline
   use FLIES_precision, only : rk
-  use example_data, only : get_example_data
+  use example_data, only : get_example_data, parse_common_args, print_example_help
   use FLIES_core_curve, only : b_spline_curve
   use FLIES_core_basis_functions, only : bas_func_t, calc_all_basis_functions, calc_all_basis_functions_der
   use FLIES_core_fitting, only : b_spline_interpolation
   use FLIES_export, only : export_to_iges_curve, export_to_brep_curve
   use FLIES_aux_math, only : gaussquad
   use pyplot_module, only : pyplot
+  use ISO_FORTRAN_ENV, only : ERROR_UNIT, OUTPUT_UNIT
   use mod_plot_base_functions
   implicit none
 
@@ -25,55 +26,65 @@ program example_BSpline
   real(rk), allocatable             :: res_pts(:,:), res_pts2(:,:)
   real(rk)                          :: para
   type(pyplot)                      :: plt1              !< pytplot handler
-  logical                           :: threeD
-  integer                           :: plot_basis
+  logical                           :: threeD            !< flag for 3D data
+  logical                           :: plot_basis_opt    !< Option to plot basis functions
   integer                           :: num_args
-  integer                           :: example_data_id
-  character(len=200)                :: arg_temp
-  character(len=200)                :: t_order
+  integer                           :: example_data_id_opt !< Option for example ID
+  character(len=256)                :: arg_val
+  integer                           :: iarg, ierr
+  logical                           :: handled
   character(len=2000)               :: t_knot_vector
   character(len=400)                :: title
   character(len=200)                :: example_name
+  character(len=2)                  :: t_order
   real(rk)                          :: arclength
 
   !> set defaults
-  example_data_id = 1
-  plot_basis = 0
-  threeD = .false.
+  example_data_id_opt = 1
+  plot_basis_opt = .false.
   
   !> parse command line arguments
   num_args = command_argument_count()
-  if (num_args > 0) then
-    call get_command_argument(1, arg_temp)
-    if (trim(arg_temp) == '--example') then
-      call get_command_argument(2, arg_temp)
-      read(arg_temp,*) example_data_id
-    else if (trim(arg_temp) == '--plot_basis') then
-      call get_command_argument(2, arg_temp)
-      read(arg_temp,*) plot_basis
-    else if (trim(arg_temp) == '-h' .or. trim(arg_temp) == '--help') then
-      write(*,'("Usage: example_BSpline [--example <id>] [--plot_basis <0|1>] [-h]")')
-      stop
+  iarg = 1
+  do while (iarg <= num_args)
+    call GET_COMMAND_ARGUMENT(iarg, arg_val, status=ierr)
+    if (ierr /= 0) then
+      write(ERROR_UNIT, *) "Error getting command argument ", iarg
+      iarg = iarg + 1
+      cycle
     end if
-  end if
+
+    call parse_common_args(arg_val, iarg, num_args, example_data_id_opt, handled, &
+                           "example_BSpline", ["  -p, --plot-basis         Enable plotting of basis functions (default: disabled)"])
+    if (handled) cycle
+
+    select case (trim(arg_val))
+    case ("-p", "--plot-basis")
+      plot_basis_opt = .true.
+      iarg = iarg + 1
+    case default
+      write(ERROR_UNIT, *) "Unknown argument: ", trim(arg_val)
+      call print_example_help("example_BSpline", ["  -p, --plot-basis         Enable plotting of basis functions (default: disabled)"])
+      stop 1
+    end select
+  end do
 
   !> Get example data for B-spline curve
-  call get_example_data(example_data_id, curve_points, degree, plt_filename,example_name,threeD)
+  call get_example_data(example_data_id_opt, curve_points, degree, plt_filename,example_name,threeD)
 
 
   !---------------------------------------------------------------------------------
 
   write(*,'("B-Spline test")')
   write(*,'("-------------")')
-  write(*,'("Example data ID: ",I0," - ",A)') example_data_id, trim(example_name)
-  write(*,'("Degree of B-Spline: ",I0)') degree
-  write(*,'("Plot basis functions: ",I0)') plot_basis
-
-  !---------------------------------------------------------------------------------
-  ! method 2: centripetal parameterization
-  !---------------------------------------------------------------------------------
-
-  write(*,'("- Running B-Spline global interpolation with centripetal parameterization...",/)')
+  write(*,'("Selected settings:")')
+  write(*,'("  - Example ID       : ", I0, " - ", A)') example_data_id_opt, trim(example_name)
+  write(*,'("  - Degree           : ", I0)') degree
+  write(*,'("  - Plot basis       : ", L1)') plot_basis_opt
+  write(*,'("  - 3D mode          : ", L1)') threeD
+  write(*,*)
+  
+  write(*,'("- Running B-Spline global interpolation with centripetal parameterization...")')
 
   !> Initialize: parameterization and base parameters
   call bspline_crv(1)%interpolate(curve_points, degree)
@@ -101,7 +112,7 @@ program example_BSpline
   end do
 
   !> make control plots of basis functions
-  if (plot_basis == 1) then
+  if (plot_basis_opt) then
     basis_functions = calc_all_basis_functions(bspline_crv(2)%order, bspline_crv(2)%knot_vector, 400)
     call plot_base_functions(bspline_crv(2)%order,bspline_crv(2)%knot_vector,basis_functions)
     basis_functions_der = calc_all_basis_functions_der(bspline_crv(2)%order, bspline_crv(2)%knot_vector, 2, 400)
@@ -117,7 +128,7 @@ program example_BSpline
   i = size(bspline_crv(1)%knot_vector,dim=1)
   write(t_knot_vector,'(F6.3,*(";",F6.3))') bspline_crv(1)%knot_vector(1), bspline_crv(1)%knot_vector(2:i)
   write(t_order,'(i0.2)') bspline_crv(1)%order
-  title = 'Plot of b-spline for knot vector$=['//trim(t_knot_vector)//']$ \n with order '//t_order
+  title = 'Plot of B-spline for knot vector$=['//trim(t_knot_vector)//']$ \n with order '//t_order
   if (.not.threeD) then
     call plt1%initialize(grid=.true.,xlabel='x dim',figsize=[15,10],&
                         title=trim(title),legend=.true.,axis_equal=.true.)

@@ -1,15 +1,75 @@
 module example_data
+  use ISO_FORTRAN_ENV, only : OUTPUT_UNIT
   implicit none
 
   private
   public :: get_example_data
+  public :: print_example_help
+  public :: parse_common_args
 
-   interface get_example_data
+  interface get_example_data
     module procedure get_curve_example_data
     module procedure get_surface_example_data
   end interface get_example_data
 
   contains
+
+
+  !####################################################################################################
+  !>@brief Print help for command line options.
+  !!@author Johannes Rieke
+  !####################################################################################################
+  subroutine print_example_help(prog_name, extra_opts)
+    character(len=*), intent(in)           :: prog_name
+    character(len=*), intent(in), optional :: extra_opts(:)
+    integer :: i
+    write(OUTPUT_UNIT, *) "Usage: ", trim(prog_name), " [OPTIONS]"
+    write(OUTPUT_UNIT, *) "Options:"
+    write(OUTPUT_UNIT, *) "  -e <id>, --example <id>  Select example data set (default: 1)"
+    if (present(extra_opts)) then
+      do i = 1, size(extra_opts)
+        write(OUTPUT_UNIT, *) trim(extra_opts(i))
+      end do
+    end if
+    write(OUTPUT_UNIT, *) "  -h, --help               Display this help message"
+  end subroutine
+
+  
+  !####################################################################################################
+  !>@brief Helper routine for parsing command line arguments.
+  !!@author Johannes Rieke
+  !####################################################################################################
+  subroutine parse_common_args(arg, iarg, num_args, id, handled, prog_name, extra_opts)
+    ! parameters
+    character(len=*), intent(in)           :: arg           !< argument name              
+    integer         , intent(inout)        :: iarg          !< argument number
+    integer         , intent(in)           :: num_args      !< number of arguments
+    integer         , intent(inout)        :: id            !< selected example data set ID
+    logical         , intent(out)          :: handled       !< true if the argument was processed by this routine
+    character(len=*), intent(in)           :: prog_name     !< name of the program to display in help output
+    character(len=*), intent(in), optional :: extra_opts(:) !< program-specific option strings for the help message
+
+    ! locals
+    character(len=256)           :: val_arg
+    integer                      :: ierr
+    
+    handled = .true.
+    select case (trim(arg))
+    case ("-e", "--example")
+      if (iarg + 1 <= num_args) then
+        call GET_COMMAND_ARGUMENT(iarg + 1, val_arg, status=ierr)
+        read(val_arg, *, iostat=ierr) id
+        iarg = iarg + 2
+      else
+        iarg = iarg + 1
+      end if
+    case ("-h", "--help")
+      call print_example_help(prog_name, extra_opts)
+      stop
+    case default
+      handled = .false.
+    end select
+  end subroutine
 
 
   !####################################################################################################
