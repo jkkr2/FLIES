@@ -3,6 +3,8 @@
     "${workspaceFolder}/build/debug/modules",
     "${workspaceFolder}/build/release/modules"
   ],
+  "fortran.languageServer": "fortls",
+  "fortran.fortls.path": "${workspaceFolder}/.venv/bin/fortls",
   "cmake.configurePreset": "debug",
   "cmake.buildPreset": "debug",
   "cmake.sourceDirectory": "${workspaceFolder}",

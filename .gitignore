@@ -45,3 +45,6 @@ bin/
 */validation/*
 *.py
 *.igs
+
+# virtual Python environment
+.venv
