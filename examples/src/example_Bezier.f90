@@ -48,8 +48,15 @@ program example_Bezier
       cycle
     end if
 
-    call parse_common_args(arg_val, iarg, num_args, example_id_opt, handled, &
-                           "example_Bezier", ["  -d, --no-deriv           Disable first derivative calculation (default: enabled)"])
+    call parse_common_args(&
+      arg=arg_val, &
+      iarg=iarg, &
+      num_args=num_args, &
+      id=example_id_opt, &
+      handled=handled, &
+      prog_name="example_Bezier", &
+      extra_opts=["  -d, --no-deriv           Disable first derivative calculation (default: enabled)"] &
+    )
     if (handled) cycle
 
     select case (trim(arg_val))

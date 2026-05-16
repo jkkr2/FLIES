@@ -54,8 +54,15 @@ program example_BSpline
       cycle
     end if
 
-    call parse_common_args(arg_val, iarg, num_args, example_data_id_opt, handled, &
-                           "example_BSpline", ["  -p, --plot-basis         Enable plotting of basis functions (default: disabled)"])
+    call parse_common_args(&
+      arg=arg_val, &
+      iarg=iarg, &
+      num_args=num_args, &
+      id=example_data_id_opt, &
+      handled=handled, &
+      prog_name="example_BSpline", &
+      extra_opts=["  -p, --plot-basis         Enable plotting of basis functions (default: disabled)"]&
+    )
     if (handled) cycle
 
     select case (trim(arg_val))
@@ -70,7 +77,7 @@ program example_BSpline
   end do
 
   !> Get example data for B-spline curve
-  call get_example_data(example_data_id_opt, curve_points, degree, plt_filename,example_name,threeD)
+  call get_example_data(example_data_id_opt, curve_points, degree, plt_filename, example_name, threeD)
 
 
   !---------------------------------------------------------------------------------

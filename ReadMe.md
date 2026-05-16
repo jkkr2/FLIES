@@ -78,7 +78,6 @@ cmake --preset ifx-release
 cmake --build --preset examples-ifx-release
 ```
 
-For detailed instructions, see [README_CMAKE.md](doc/README_CMAKE.md).
 
 ### Work with VSCode
 
