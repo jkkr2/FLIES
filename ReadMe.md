@@ -45,7 +45,7 @@ Further, CMake is needed to build the library.
 
   * [GNU Fortran (`gfortran`)](https://gcc.gnu.org/fortran/)
   * [Intel Fortran Compiler (`ifx`)](https://www.intel.com/content/www/us/en/developer/tools/oneapi/hpc-toolkit.html)
-  * [CMake](https://cmake.org/) >= version 3.2
+  * [CMake](https://cmake.org/) >= version 3.20
   * Optionally, for visualisation Jacob Williams' [pyplot-fortran](https://github.com/jacobwilliams/pyplot-fortran) can be used.
 
 ### Build with CMake (Recommended)
@@ -54,28 +54,28 @@ A modern CMake-based build system is now available. This is the recommended appr
 
 ```sh
 cmake --preset debug
-cmake --build --preset debug
+cmake --build --preset examples-debug
 ```
 
 For a release build, use:
 
 ```sh
 cmake --preset release
-cmake --build --preset release
+cmake --build --preset examples-release
 ```
 
 For Intel oneAPI `ifx`, use:
 
 ```sh
 cmake --preset ifx-debug
-cmake --build --preset ifx-debug
+cmake --build --preset examples-ifx-debug
 ```
 
 and
 
 ```sh
 cmake --preset ifx-release
-cmake --build --preset ifx-release
+cmake --build --preset examples-ifx-release
 ```
 
 For detailed instructions, see [README_CMAKE.md](doc/README_CMAKE.md).

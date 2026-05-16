@@ -46,27 +46,6 @@
   ],
   "buildPresets": [
     {
-      "name": "debug",
-      "displayName": "Build default compiler - Debug",
-      "configurePreset": "debug"
-    },
-    {
-      "name": "release",
-      "displayName": "Build default compiler - Release",
-      "configurePreset": "release"
-    },
-    {
-      "name": "ifx-debug",
-      "displayName": "Build Intel ifx - Debug",
-      "configurePreset": "ifx-debug"
-    },
-    {
-      "name": "ifx-release",
-      "displayName": "Build Intel ifx - Release",
-      "configurePreset": "ifx-release"
-    }
-    ,
-    {
       "name": "examples-debug",
       "displayName": "Build example executables (debug)",
       "configurePreset": "debug",
@@ -80,6 +59,26 @@
       "name": "examples-release",
       "displayName": "Build example executables (release)",
       "configurePreset": "release",
+      "targets": [
+        "example_Bezier",
+        "example_BSpline",
+        "example_surface"
+      ]
+    },
+    {
+      "name": "examples-ifx-debug",
+      "displayName": "Build example executables (Intel ifx debug)",
+      "configurePreset": "ifx-debug",
+      "targets": [
+        "example_Bezier",
+        "example_BSpline",
+        "example_surface"
+      ]
+    },
+    {
+      "name": "examples-ifx-release",
+      "displayName": "Build example executables (Intel ifx release)",
+      "configurePreset": "ifx-release",
       "targets": [
         "example_Bezier",
         "example_BSpline",
