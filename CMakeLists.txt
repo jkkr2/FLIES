@@ -28,8 +28,8 @@ set(FLIES_SOURCES
   src/FLIES_core_surface.f90
   src/FLIES_core_Bezier.f90
   src/FLIES_core_fitting.f90
+  src/FLIES_core_wrappers.f90
   src/FLIES_export.f90
-  src/FLIES_wrappers.f90
 )
 
 add_library(FLIES ${FLIES_SOURCES})
@@ -56,10 +56,6 @@ add_executable(example_Bezier
   ${EXAMPLE_HELPERS}
 )
 target_link_libraries(example_Bezier PRIVATE FLIES pyplot)
-target_include_directories(example_Bezier PRIVATE
-  ${CMAKE_Fortran_MODULE_DIRECTORY}
-  ${CMAKE_BINARY_DIR}/modules
-)
 add_dependencies(example_Bezier FLIES pyplot)
 set_target_properties(example_Bezier PROPERTIES
   RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
@@ -72,10 +68,6 @@ add_executable(example_BSpline
   ${EXAMPLE_HELPERS}
 )
 target_link_libraries(example_BSpline PRIVATE FLIES pyplot)
-target_include_directories(example_BSpline PRIVATE
-  ${CMAKE_Fortran_MODULE_DIRECTORY}
-  ${CMAKE_BINARY_DIR}/modules
-)
 add_dependencies(example_BSpline FLIES pyplot)
 set_target_properties(example_BSpline PROPERTIES
   RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
@@ -88,10 +80,6 @@ add_executable(example_surface
   ${EXAMPLE_HELPERS}
 )
 target_link_libraries(example_surface PRIVATE FLIES pyplot)
-target_include_directories(example_surface PRIVATE
-  ${CMAKE_Fortran_MODULE_DIRECTORY}
-  ${CMAKE_BINARY_DIR}/modules
-)
 add_dependencies(example_surface FLIES pyplot)
 set_target_properties(example_surface PROPERTIES
   RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
