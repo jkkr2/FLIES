@@ -70,7 +70,9 @@ program example_surface
   !> Export the curves and surfaces to IGES format for visualization in CAD software.
   !  All surfaces are now class(b_spline_surface), so array constructor works
   call export_to_iges_curve([my_u_curve, curve_1, curve_2], 'my_test_curves')
-  call export_to_iges_surface([my_surface, surface_left, surface_right, my_datum_plane], 'my_test_surface')
+  allocate(surface_array(4))
+  surface_array = [my_surface, surface_left, surface_right, my_datum_plane]
+  call export_to_iges_surface(surface_array, 'my_test_surface')
 
   !
   !> Evaluate the surface at a given parameter pair and evaluate multiple points at once.
