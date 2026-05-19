@@ -29,6 +29,7 @@ set(FLIES_SOURCES
   src/FLIES_core_Bezier.f90
   src/FLIES_core_fitting.f90
   src/FLIES_core_wrappers.f90
+  src/FLIES_core_intersection.f90
   src/FLIES_export.f90
 )
 
@@ -85,6 +86,18 @@ set_target_properties(example_surface PROPERTIES
   RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
 )
 install(TARGETS example_surface DESTINATION bin)
+
+# Create standalone example_intersection executable
+add_executable(example_intersection 
+  examples/src/example_intersection.f90 
+  ${EXAMPLE_HELPERS}
+)
+target_link_libraries(example_intersection PRIVATE FLIES pyplot)
+add_dependencies(example_intersection FLIES pyplot)
+set_target_properties(example_intersection PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
+)
+install(TARGETS example_intersection DESTINATION bin)
 
 # Optional: Install FLIES library
 install(TARGETS FLIES

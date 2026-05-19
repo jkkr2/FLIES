@@ -52,7 +52,8 @@
       "targets": [
         "example_Bezier",
         "example_BSpline",
-        "example_surface"
+        "example_surface",
+        "example_intersection"
       ]
     },
     {
@@ -62,7 +63,8 @@
       "targets": [
         "example_Bezier",
         "example_BSpline",
-        "example_surface"
+        "example_surface",
+        "example_intersection"
       ]
     },
     {
@@ -72,7 +74,8 @@
       "targets": [
         "example_Bezier",
         "example_BSpline",
-        "example_surface"
+        "example_surface",
+        "example_intersection"
       ]
     },
     {
@@ -82,7 +85,8 @@
       "targets": [
         "example_Bezier",
         "example_BSpline",
-        "example_surface"
+        "example_surface",
+        "example_intersection"
       ]
     }
   ]
