@@ -45,6 +45,7 @@ module FLIES_core_curve
     procedure, pass(this), public  :: smallest_distance => find_smallest_distance_to_point   !< minimum distance of a point to the curve and corresponding parameter
     procedure, pass(this), public  :: arclength                                              !< get the arclength of the curve
     procedure, pass(this), public  :: split => split_b_spline_curve                          !< split the curve into two sections at a parameter
+    procedure, pass(this), public  :: compute_bbox => compute_curve_bbox                     !< compute axis-aligned bounding box of the curve
     !>@todo procedure :: check_integrity ! implement as hidden utility procedure
   end type b_spline_curve
 
@@ -1192,6 +1193,72 @@ contains
 
     return
   end subroutine insert_knot_b_spline_curve
+
+  !####################################################################################################
+  !>@brief   Compute the axis-aligned bounding box of a B-spline curve.
+  !!         Returns the minimum and maximum coordinates in each dimension by sampling the curve.
+  !!         Optionally computes bbox for a specific parameter interval.
+  !!@author  Johannes Rieke
+  !!@version 0.2
+  !!@date    16.05.2026
+  !####################################################################################################
+  subroutine compute_curve_bbox(this, bbox_min, bbox_max, t_start, t_end, n_samples)
+    implicit none
+    ! parameter
+    class(b_spline_curve), intent(in)            :: this         !< b-spline curve class
+    real(rk)             , intent(out)           :: bbox_min(this%dimension) !< minimum coordinates of bounding box
+    real(rk)             , intent(out)           :: bbox_max(this%dimension) !< maximum coordinates of bounding box
+    real(rk), optional   , intent(in)            :: t_start      !< start parameter (default: 0)
+    real(rk), optional   , intent(in)            :: t_end        !< end parameter (default: 1)
+    integer,  optional   , intent(in)            :: n_samples    !< number of samples (default: based on control points)
+
+    ! locals
+    integer               :: i
+    integer               :: num_samples
+    real(rk)              :: para, para_start, para_end, dpara
+    real(rk)              :: curve_point(this%dimension)
+
+    if (.not. allocated(this%knot_vector) .or. .not. allocated(this%c_points)) then
+      write(*,'("compute_curve_bbox: knot vector and control points must be available! Abort!")')
+      read(*,*)
+      stop
+    end if
+
+    ! Set parameter range
+    if (present(t_start)) then
+      para_start = t_start
+    else
+      para_start = this%knot_vector(1)
+    end if
+
+    if (present(t_end)) then
+      para_end = t_end
+    else
+      para_end = this%knot_vector(size(this%knot_vector))
+    end if
+
+    ! Set number of samples
+    if (present(n_samples)) then
+      num_samples = max(2, n_samples)
+    else
+      num_samples = max(100, 10*this%num_cpoints)
+    end if
+
+    ! Initialize bounding box with first point
+    bbox_min = evaluate_at_parameter(this, para_start)
+    bbox_max = bbox_min
+
+    ! Sample curve and expand bbox
+    dpara = (para_end - para_start) / real(num_samples - 1, rk)
+    do i = 1, num_samples
+      para = para_start + real(i - 1, rk) * dpara
+      curve_point = evaluate_at_parameter(this, para)
+      bbox_min = min(bbox_min, curve_point)
+      bbox_max = max(bbox_max, curve_point)
+    end do
+
+    return
+  end subroutine compute_curve_bbox
 
   !####################################################################################################
   !>@brief   Wrapper for a natural B-spline interpolant that initializes the curve, creates the knot 
