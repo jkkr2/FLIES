@@ -147,15 +147,17 @@ contains
     integer,  optional,           intent(in)    :: num_subdivisions
     logical,  optional,           intent(in)    :: use_bbox
     ! local variables
-    real(rk) :: tol, u_start, u_end, du
-    integer  :: max_iter, num_subdiv, num_found
-    integer  :: i, iter, num_rejected
+    real(rk) :: tol, u_start, u_end, du, u_prev, f_prev, u_next, f_next, f_deriv_prev, f_deriv_next, f_deriv_low_val, f_deriv_high_val
+    real(rk) :: u_ext, f_ext, u_bisect_low, u_bisect_high, f_deriv_mid
+    integer  :: max_iter, num_subdiv, num_found, n_guesses
+    integer  :: i, k, j, iter, num_rejected
     real(rk), allocatable :: u_samples(:), f_samples(:)
     real(rk), allocatable :: u_intersections(:)
     real(rk) :: u_curr, f_curr, f_deriv, delta_u
     real(rk) :: point(3), deriv(3)
     real(rk) :: bbox_min(3), bbox_max(3)
     logical  :: converged, bbox_check, skip_interval
+    real(rk) :: guesses(2)
     integer  :: alloc_stat
 
     ! Initialize output
@@ -181,98 +183,143 @@ contains
     ! Sample the curve and evaluate plane equation
     allocate(u_samples(num_subdiv + 1), stat=alloc_stat)
     allocate(f_samples(num_subdiv + 1), stat=alloc_stat)
-    allocate(u_intersections(num_subdiv), stat=alloc_stat)
+    ! Capacity for multiple intersections (dips/arcs)
+    allocate(u_intersections(num_subdiv * 8), stat=alloc_stat)
 
     ! Sample at subdivision points and evaluate distance to plane
-    ! For datum_plane_surface: use plane equation N · (P - P0) = 0
     do i = 1, num_subdiv + 1
       u_samples(i) = u_start + real(i - 1, rk) * du
       point = curve%evaluate(u_samples(i))
-      ! Distance to plane: N · (P - P0)
       f_samples(i) = dot_product(plane%normal, point - plane%reference_point)
     end do
 
-    ! Find sign changes indicating potential intersections
     num_found = 0
     num_rejected = 0
     do i = 1, num_subdiv
       skip_interval = .false.
 
-      ! bounding box pre-filtering
+      ! 1. Segmented Bounding Box Pre-filtering
       if (bbox_check) then
-        ! Compute bounding box for this interval
         call curve%compute_bbox(bbox_min, bbox_max, u_samples(i), u_samples(i+1))
-
-        ! Check if bbox intersects plane
         if (.not. bbox_intersects_plane(bbox_min, bbox_max, plane)) then
           skip_interval = .true.
           num_rejected = num_rejected + 1
         end if
       end if
 
-      ! Skip if bbox test rejected the interval
       if (skip_interval) cycle
 
-      ! Check for sign change between consecutive samples
-      if (f_samples(i) * f_samples(i+1) < 0.0_rk .or. abs(f_samples(i)) < tol) then
-        ! Use midpoint as initial guess
-        u_curr = 0.5_rk * (u_samples(i) + u_samples(i+1))
+      ! 2. Identify candidate starting points using Extrema Detection
+      ! We check if the distance function C(u).N is monotonic in this segment.
+      ! If it isn't, there might be a "dip" causing two intersections.
+      u_prev = u_samples(i)
+      f_prev = f_samples(i)
+      deriv = curve%evaluate_deriv(u_prev)
+      f_deriv_prev = dot_product(plane%normal, deriv)
+      
+      do k = 1, 5 ! Sub-sampling the segment
+        u_next = u_samples(i) + real(k, rk) * (du / 5.0_rk)
+        point = curve%evaluate(u_next)
+        f_next = dot_product(plane%normal, point - plane%reference_point)
+        deriv = curve%evaluate_deriv(u_next)
+        f_deriv_next = dot_product(plane%normal, deriv)
 
-        ! Newton-Raphson iteration
-        converged = .false.
-        do iter = 1, max_iter
-          ! Evaluate curve at current parameter
-          point = curve%evaluate(u_curr)
-          f_curr = dot_product(plane%normal, point - plane%reference_point)
+        n_guesses = 0
+        if (f_prev * f_next <= 0.0_rk) then
+          ! Case A: Standard crossing detected
+          n_guesses = 1
+          guesses(1) = 0.5_rk * (u_prev + u_next)
+        else if (f_deriv_prev * f_deriv_next < 0.0_rk) then
+          ! Case B: Potential "Dip" (extremum inside segment)
+          ! Use bisection to find the extremum u_ext where f_deriv = 0
+          ! Initialize bisection interval
+          u_bisect_low = u_prev
+          u_bisect_high = u_next
+          f_deriv_low_val = f_deriv_prev
+          f_deriv_high_val = f_deriv_next
 
-          ! Check convergence
-          if (abs(f_curr) < tol) then
-            converged = .true.
-            exit
+          do j = 1, 10 
+            u_ext = 0.5_rk * (u_bisect_low + u_bisect_high)
+            deriv = curve%evaluate_deriv(u_ext)
+            f_deriv_mid = dot_product(plane%normal, deriv)
+            if (f_deriv_low_val * f_deriv_mid < 0.0_rk) then
+              u_bisect_high = u_ext
+              f_deriv_high_val = f_deriv_mid
+            else
+              u_bisect_low = u_ext
+              f_deriv_low_val = f_deriv_mid
+            end if
+          end do
+          u_ext = 0.5_rk * (u_bisect_low + u_bisect_high) ! Final approximation of extremum
+
+          ! Evaluate distance at the peak/valley
+          point = curve%evaluate(u_ext)
+          f_ext = dot_product(plane%normal, point - plane%reference_point)
+          ! If the peak crossed the plane, we have TWO intersections
+          if (f_prev * f_ext < 0.0_rk) then
+            n_guesses = 2
+            guesses(1) = 0.5_rk * (u_prev + u_ext)
+            guesses(2) = 0.5_rk * (u_ext + u_next)
           end if
+        end if
 
-          ! Evaluate curve derivative
-          deriv = curve%evaluate_deriv(u_curr)
+        ! 3. Refine candidate points with Newton-Raphson
+        do j = 1, n_guesses
+          u_curr = guesses(j)
+          converged = .false.
+          
+          do iter = 1, max_iter
+            point = curve%evaluate(u_curr)
+            f_curr = dot_product(plane%normal, point - plane%reference_point)
+            if (abs(f_curr) < tol) then
+              converged = .true.
+              exit
+            end if
 
-          ! Calculate derivative of plane equation: N · C'(u)
-          f_deriv = dot_product(plane%normal, deriv)
+            deriv = curve%evaluate_deriv(u_curr)
+            f_deriv = dot_product(plane%normal, deriv)
+            if (abs(f_deriv) < eps) exit
+            
+            delta_u = f_curr / f_deriv
+            u_curr = u_curr - delta_u
+            
+            ! Clamp to curve bounds
+            if (u_curr < u_start) u_curr = u_start
+            if (u_curr > u_end)   u_curr = u_end
+            
+            if (abs(delta_u) < tol) then
+              converged = .true.
+              exit
+            end if
+          end do
 
-          ! Check if derivative is too small (tangential case)
-          if (abs(f_deriv) < eps) then
-            exit
-          end if
-
-          ! Newton-Raphson update: u_new = u - f/f'
-          delta_u = f_curr / f_deriv
-          u_curr = u_curr - delta_u
-
-          ! Check if parameter is still in valid range
-          if (u_curr < u_start .or. u_curr > u_end) then
-            exit
-          end if
-
-          ! Check parameter convergence
-          if (abs(delta_u) < tol) then
-            converged = .true.
-            exit
-          end if
-        end do
-
-        ! Store if converged and not a duplicate
-        if (converged) then
-          ! Check for duplicates (within tolerance)
-          if (num_found == 0) then
-            num_found = num_found + 1
-            u_intersections(num_found) = u_curr
-          else
-            if (minval(abs(u_intersections(1:num_found) - u_curr)) > tol) then
+          if (converged) then
+            if (num_found == 0) then
+              num_found = 1
+              u_intersections(1) = u_curr
+            else if (minval(abs(u_intersections(1:num_found) - u_curr)) > tol) then
               num_found = num_found + 1
               u_intersections(num_found) = u_curr
             end if
           end if
-        end if
-      end if
+        end do
+
+        u_prev = u_next
+        f_prev = f_next
+      end do
     end do
+    
+    ! Final check for the very last sample point (u_end)
+    if (abs(f_samples(num_subdiv + 1)) < tol) then
+       u_curr = u_samples(num_subdiv + 1)
+       if (num_found == 0) then
+          num_found = 1
+          u_intersections(1) = u_curr
+       else if (minval(abs(u_intersections(1:num_found) - u_curr)) > tol) then
+          num_found = num_found + 1
+          u_intersections(num_found) = u_curr
+       end if
+    end if
 
     ! Allocate and fill output arrays
     n_intersect = num_found
