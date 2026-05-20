@@ -145,7 +145,7 @@ contains
     real(rk) :: f_start, f_end, deriv_start(3), deriv_end(3)
     real(rk) :: f_deriv_start, f_deriv_end
     logical  :: converged, bbox_check, skip_interval
-    logical  :: is_endpoint_crossing
+    logical  :: is_endpoint_crossing, is_duplicate
     integer  :: alloc_stat
 
     ! Initialize output
@@ -289,12 +289,14 @@ contains
 
         ! Store intersection if converged and not a duplicate
         if (converged) then
-          ! Check for duplicates (within tolerance)
           if (num_found == 0) then
             num_found = num_found + 1
             u_intersections(num_found) = u_curr
           else
-            if (minval(abs(u_intersections(1:num_found) - u_curr)) > tol) then
+            ! Check for duplicates using both parameter and geometric distance
+            is_duplicate = check_duplicate_curve_plane(curve, u_curr, u_intersections(1:num_found), &
+                                                       num_found, 1000.0_rk * tol, gtol)
+            if (.not. is_duplicate) then
               num_found = num_found + 1
               u_intersections(num_found) = u_curr
             end if
@@ -311,9 +313,13 @@ contains
             if (num_found == 0) then
               num_found = num_found + 1
               u_intersections(num_found) = u_curr
-            else if (minval(abs(u_intersections(1:num_found) - u_curr)) > tol) then
-              num_found = num_found + 1
-              u_intersections(num_found) = u_curr
+            else
+              is_duplicate = check_duplicate_curve_plane(curve, u_curr, u_intersections(1:num_found), &
+                                                         num_found, 1000.0_rk * tol, gtol)
+              if (.not. is_duplicate) then
+                num_found = num_found + 1
+                u_intersections(num_found) = u_curr
+              end if
             end if
           end if
         end if
@@ -336,10 +342,17 @@ contains
         end if
 
         if (is_endpoint_crossing) then
-          ! Check for duplicate with last found intersection
-          if (num_found == 0 .or. abs(u_intersections(num_found) - u_end) > tol) then
+          ! Check for duplicate with existing intersections
+          if (num_found == 0) then
             num_found = num_found + 1
             u_intersections(num_found) = u_end
+          else
+            is_duplicate = check_duplicate_curve_plane(curve, u_end, u_intersections(1:num_found), &
+                                                       num_found, 1000.0_rk * tol, gtol)
+            if (.not. is_duplicate) then
+              num_found = num_found + 1
+              u_intersections(num_found) = u_end
+            end if
           end if
         end if
       end if
@@ -626,11 +639,11 @@ contains
         else
           ! Check for duplicates by comparing both parameters and geometric distance
           ! Use relaxed parameter tolerance for duplicate detection (1000x numerical tolerance)
-          call check_duplicate_intersection(curve, t_curr, u_curr, v_curr, &
-                                           t_intersections(1:num_found), &
-                                           u_intersections(1:num_found), &
-                                           v_intersections(1:num_found), &
-                                           num_found, 1000.0_rk * tol, gtol, is_duplicate)
+          is_duplicate = check_duplicate_intersection(curve, t_curr, u_curr, v_curr, &
+                                                      t_intersections(1:num_found), &
+                                                      u_intersections(1:num_found), &
+                                                      v_intersections(1:num_found), &
+                                                      num_found, 1000.0_rk * tol, gtol)
 
           if (.not. is_duplicate) then
             num_found = num_found + 1
@@ -674,6 +687,62 @@ contains
   end subroutine intersect_curve_surface
 
   !####################################################################################################
+  !>@brief Check if a new curve-plane intersection is a duplicate of existing ones.
+  !!
+  !! A point is considered a duplicate if:
+  !! 1. The parameter distance is within 1000× numerical tolerance, OR
+  !! 2. The geometric distance between the points is within 10× geometric tolerance
+  !!
+  !! The relaxed tolerances are used for the same reasons as in curve-surface intersections.
+  !!
+  !!@author Johannes Rieke
+  !####################################################################################################
+  function check_duplicate_curve_plane(curve, t_new, t_existing, n_existing, &
+                                       param_tol, geom_tol) result(is_duplicate)
+    implicit none
+    ! parameters
+    class(b_spline_curve), intent(in) :: curve         !< The B-spline curve
+    real(rk),              intent(in) :: t_new         !< New curve parameter
+    real(rk),              intent(in) :: t_existing(:) !< Array of existing curve parameters
+    integer,               intent(in) :: n_existing    !< Number of existing intersections
+    real(rk),              intent(in) :: param_tol     !< Parameter tolerance
+    real(rk),              intent(in) :: geom_tol      !< Geometric tolerance (will be multiplied by 10)
+    logical                           :: is_duplicate  !< True if new point is a duplicate
+    ! local variables
+    integer  :: i
+    real(rk) :: p_new(3), p_existing(3), dist
+    real(rk) :: param_dist
+
+    is_duplicate = .false.
+
+    ! Get new point coordinates
+    p_new = curve%evaluate(t_new)
+
+    ! Check against all existing intersections
+    do i = 1, n_existing
+      ! Check parameter distance
+      param_dist = abs(t_new - t_existing(i))
+
+      ! If parameters are very close, it's likely a duplicate
+      if (param_dist < param_tol) then
+        is_duplicate = .true.
+        return
+      end if
+
+      ! Also check geometric distance
+      p_existing = curve%evaluate(t_existing(i))
+      dist = sqrt(sum((p_new - p_existing)**2))
+
+      ! If points are geometrically very close, it's a duplicate
+      if (dist < 10.0_rk * geom_tol) then
+        is_duplicate = .true.
+        return
+      end if
+    end do
+
+  end function check_duplicate_curve_plane
+
+  !####################################################################################################
   !>@brief Check if a new intersection is a duplicate of existing ones.
   !!
   !! A point is considered a duplicate if:
@@ -689,22 +758,22 @@ contains
   !!
   !!@author Johannes Rieke
   !####################################################################################################
-  subroutine check_duplicate_intersection(curve, t_new, u_new, v_new, &
-                                         t_existing, u_existing, v_existing, &
-                                         n_existing, param_tol, geom_tol, is_duplicate)
+  function check_duplicate_intersection(curve, t_new, u_new, v_new, &
+                                        t_existing, u_existing, v_existing, &
+                                        n_existing, param_tol, geom_tol) result(is_duplicate)
     implicit none
     ! parameters
-    class(b_spline_curve), intent(in)  :: curve         !< The B-spline curve
-    real(rk),              intent(in)  :: t_new         !< New curve parameter
-    real(rk),              intent(in)  :: u_new         !< New surface u parameter
-    real(rk),              intent(in)  :: v_new         !< New surface v parameter
-    real(rk),              intent(in)  :: t_existing(:) !< Array of existing curve parameters
-    real(rk),              intent(in)  :: u_existing(:) !< Array of existing u parameters
-    real(rk),              intent(in)  :: v_existing(:) !< Array of existing v parameters
-    integer,               intent(in)  :: n_existing    !< Number of existing intersections
-    real(rk),              intent(in)  :: param_tol     !< Parameter tolerance (will be applied to 3D distance)
-    real(rk),              intent(in)  :: geom_tol      !< Geometric tolerance (will be multiplied by 10)
-    logical,               intent(out) :: is_duplicate  !< True if new point is a duplicate
+    class(b_spline_curve), intent(in) :: curve         !< The B-spline curve
+    real(rk),              intent(in) :: t_new         !< New curve parameter
+    real(rk),              intent(in) :: u_new         !< New surface u parameter
+    real(rk),              intent(in) :: v_new         !< New surface v parameter
+    real(rk),              intent(in) :: t_existing(:) !< Array of existing curve parameters
+    real(rk),              intent(in) :: u_existing(:) !< Array of existing u parameters
+    real(rk),              intent(in) :: v_existing(:) !< Array of existing v parameters
+    integer,               intent(in) :: n_existing    !< Number of existing intersections
+    real(rk),              intent(in) :: param_tol     !< Parameter tolerance (will be applied to 3D distance)
+    real(rk),              intent(in) :: geom_tol      !< Geometric tolerance (will be multiplied by 10)
+    logical                           :: is_duplicate  !< True if new point is a duplicate
     ! local variables
     integer  :: i
     real(rk) :: p_new(3), p_existing(3), dist
@@ -741,6 +810,6 @@ contains
       end if
     end do
 
-  end subroutine check_duplicate_intersection
+  end function check_duplicate_intersection
 
 end module FLIES_core_intersection
