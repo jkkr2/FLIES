@@ -12,6 +12,7 @@ module FLIES_aux_math
   public :: factorial
   public :: gaussquad
   public :: cross_product
+  public :: invert_3x3_matrix
 
   contains
 
@@ -138,5 +139,52 @@ module FLIES_aux_math
 
     return
   end function cross_product
+
+  !####################################################################################################
+  !>@brief Invert a 3x3 matrix using analytical formula.
+  !!
+  !!@param[in]  A      Input 3x3 matrix
+  !!@param[out] A_inv  Inverted matrix
+  !!@param[out] det    Determinant of input matrix
+  !!
+  !!@author Johannes Rieke
+  !!@version 0.5
+  !!@date 2024
+  !####################################################################################################
+  subroutine invert_3x3_matrix(A, A_inv, det)
+    use FLIES_precision, only : rk, eps
+    implicit none
+    ! parameters
+    real(rk), intent(in)  :: A(3,3)
+    real(rk), intent(out) :: A_inv(3,3)
+    real(rk), intent(out) :: det
+    ! local variables
+    real(rk) :: cofactor(3,3)
+
+    ! Compute determinant
+    det = A(1,1) * (A(2,2)*A(3,3) - A(2,3)*A(3,2)) &
+        - A(1,2) * (A(2,1)*A(3,3) - A(2,3)*A(3,1)) &
+        + A(1,3) * (A(2,1)*A(3,2) - A(2,2)*A(3,1))
+
+    if (abs(det) < eps) then
+      A_inv = 0.0_rk
+      return
+    end if
+
+    ! Compute cofactor matrix
+    cofactor(1,1) =  (A(2,2)*A(3,3) - A(2,3)*A(3,2))
+    cofactor(1,2) = -(A(2,1)*A(3,3) - A(2,3)*A(3,1))
+    cofactor(1,3) =  (A(2,1)*A(3,2) - A(2,2)*A(3,1))
+    cofactor(2,1) = -(A(1,2)*A(3,3) - A(1,3)*A(3,2))
+    cofactor(2,2) =  (A(1,1)*A(3,3) - A(1,3)*A(3,1))
+    cofactor(2,3) = -(A(1,1)*A(3,2) - A(1,2)*A(3,1))
+    cofactor(3,1) =  (A(1,2)*A(2,3) - A(1,3)*A(2,2))
+    cofactor(3,2) = -(A(1,1)*A(2,3) - A(1,3)*A(2,1))
+    cofactor(3,3) =  (A(1,1)*A(2,2) - A(1,2)*A(2,1))
+
+    ! Transpose cofactor matrix and divide by determinant
+    A_inv = transpose(cofactor) / det
+
+  end subroutine invert_3x3_matrix
 
 end module FLIES_aux_math
