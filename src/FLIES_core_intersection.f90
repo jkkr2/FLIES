@@ -395,13 +395,26 @@ contains
   !####################################################################################################
   !>@brief Find intersection points between a B-spline curve and a B-spline surface.
   !!
-  !! This routine finds points where a curve intersects a surface using standard iterative
-  !! approaches documented in computational geometry literature:
-  !! 1. Subdivide curve parameter space
-  !! 2. Find candidate points near the surface
-  !! 3. Use Newton-Raphson in 3D to refine: minimize ||C(t) - S(u,v)||
+  !! This routine finds points where a curve intersects a surface using Newton-Raphson iteration
+  !! in 3D parameter space (t for curve, u,v for surface). The method follows standard approaches
+  !! documented in computational geometry literature:
   !!
-  !! This is a placeholder implementation for future development.
+  !! Algorithm:
+  !! 1. Subdivide curve parameter space and sample distance to surface
+  !! 2. Find candidate regions where curve is close to surface (sign changes or local minima)
+  !! 3. For each candidate, use Newton-Raphson to minimize distance ||C(t) - S(u,v)||
+  !! 4. Converged solutions with distance < geom_tol are intersection points
+  !!
+  !! The Newton-Raphson system solves:
+  !!   [C'(t)]     [C(t) - S(u,v)]
+  !!   [-Su(u,v)] · [dt]  = 0
+  !!   [-Sv(u,v)]   [du]
+  !!                [dv]
+  !!
+  !! References:
+  !! - SINTEF SISL library: s1310.c (curve-surface intersection)
+  !! - Patrikalakis & Maekawa: "Shape Interrogation for CAD/CAM"
+  !! - OpenCASCADE: Extrema_ExtCS (curve-surface extrema)
   !!
   !!@param[in]  curve           The B-spline curve to intersect
   !!@param[in]  surface         The B-spline surface to intersect with
@@ -412,14 +425,16 @@ contains
   !!@param[out] status          Status: 0=success, 1=no intersections, <0=error
   !!@param[in]  tolerance       Optional: convergence tolerance (default: 1e-10)
   !!@param[in]  max_iterations  Optional: maximum Newton iterations (default: 50)
+  !!@param[in]  num_subdivisions Optional: initial subdivisions (default: 100)
+  !!@param[in]  geom_tol        Optional: geometric tolerance for "on surface" (default: 1e-6)
   !!
   !!@author Johannes Rieke
-  !!@version 0.4
+  !!@version 0.5
   !!@date 2024
-  !!@todo Implement full curve-surface intersection algorithm
   !####################################################################################################
   subroutine intersect_curve_surface(curve, surface, points, par_curve, par_surface, n_intersect, status, &
-                                     tolerance, max_iterations)
+                                     tolerance, max_iterations, num_subdivisions, geom_tol)
+    use FLIES_aux_math, only: invert_3x3_matrix
     implicit none
     ! parameters
     class(b_spline_curve),        intent(in)    :: curve
@@ -431,35 +446,373 @@ contains
     integer,                      intent(out)   :: status
     real(rk), optional,           intent(in)    :: tolerance
     integer,  optional,           intent(in)    :: max_iterations
+    integer,  optional,           intent(in)    :: num_subdivisions
+    real(rk), optional,           intent(in)    :: geom_tol
     ! local variables
-    real(rk) :: tol
-    integer  :: max_iter
-    integer  :: alloc_stat
+    real(rk) :: tol, gtol, t_start, t_end, dt
+    integer  :: max_iter, num_subdiv, num_found
+    integer  :: i, iter, alloc_stat
+    real(rk), allocatable :: t_samples(:), dist_samples(:)
+    real(rk), allocatable :: t_intersections(:), u_intersections(:), v_intersections(:)
+    real(rk) :: t_curr, u_curr, v_curr
+    real(rk) :: c_point(3), s_point(3), diff(3)
+    real(rk) :: c_deriv(3), s_deriv_u(3), s_deriv_v(3)
+    real(rk) :: dist_curr, dist_prev
+    real(rk) :: jacobian(3,3), rhs(3), delta(3)
+    real(rk) :: det, inv_jac(3,3)
+    logical  :: converged, is_duplicate
+    integer  :: num_candidates
+    integer, allocatable :: candidate_idx(:)
+
+    ! Initialize output
+    n_intersect = 0
+    status = 0
 
     ! Set default parameters
-    tol      = 1.0e-10_rk
-    max_iter = 50
+    tol        = 1.0e-10_rk      ! Numerical tolerance for Newton convergence
+    gtol       = 1.0e-6_rk       ! Geometric tolerance for "on surface" check
+    max_iter   = 50
+    num_subdiv = 100
 
-    if (present(tolerance))      tol      = tolerance
-    if (present(max_iterations)) max_iter = max_iterations
+    if (present(tolerance))        tol        = tolerance
+    if (present(max_iterations))   max_iter   = max_iterations
+    if (present(num_subdivisions)) num_subdiv = num_subdivisions
+    if (present(geom_tol))         gtol       = geom_tol
 
-    ! Initialize output - allocate empty arrays
-    n_intersect = 0
-    allocate(points(3, 0), stat=alloc_stat)
-    allocate(par_curve(0), stat=alloc_stat)
-    allocate(par_surface(2, 0), stat=alloc_stat)
-    status = -1  ! Error: not implemented
+    ! Get curve parameter bounds
+    t_start = curve%knot_vector(1)
+    t_end   = curve%knot_vector(size(curve%knot_vector))
+    dt      = (t_end - t_start) / real(num_subdiv, rk)
 
-    write(*,'(A)') 'ERROR: intersect_curve_surface is not yet implemented.'
-    write(*,'(A)') '       This is a placeholder for future development.'
-    write(*,'(A)') '       Please use intersect_curve_plane for datum plane intersections.'
+    ! Allocate arrays
+    allocate(t_samples(num_subdiv + 1), stat=alloc_stat)
+    allocate(dist_samples(num_subdiv + 1), stat=alloc_stat)
+    allocate(candidate_idx(num_subdiv + 1), stat=alloc_stat)
+    allocate(t_intersections(num_subdiv + 1), stat=alloc_stat)
+    allocate(u_intersections(num_subdiv + 1), stat=alloc_stat)
+    allocate(v_intersections(num_subdiv + 1), stat=alloc_stat)
 
-    !> @todo Implement curve-surface intersection using:
-    !! 1. Projection method: Project curve onto surface tangent plane
-    !! 2. Newton iteration in 3 parameters (t for curve, u,v for surface)
-    !! 3. Minimize distance ||C(t) - S(u,v)|| with constraint
-    !! 4. See Patrikalakis & Maekawa for detailed algorithms
+    ! ============================================================================
+    ! Step 1: Sample curve and compute closest point on surface for each sample
+    ! ============================================================================
+    do i = 1, num_subdiv + 1
+      t_samples(i) = t_start + real(i - 1, rk) * dt
+      c_point = curve%evaluate(t_samples(i))
+
+      ! Find closest point on surface using gradient descent
+      ! Initialize with surface center
+      u_curr = 0.5_rk
+      v_curr = 0.5_rk
+      call surface%closest_point(c_point, u_curr, v_curr, dist_samples(i))
+    end do
+
+    ! ============================================================================
+    ! Step 2: Find candidate regions (local minima and near-zero distances)
+    ! ============================================================================
+    num_candidates = 0
+
+    ! Check first sample point
+    if (dist_samples(1) < gtol .or. &
+        (dist_samples(1) <= dist_samples(2))) then
+      num_candidates = num_candidates + 1
+      candidate_idx(num_candidates) = 1
+    end if
+
+    ! Check interior points for local minima
+    do i = 2, num_subdiv
+      if (dist_samples(i) < gtol .or. &
+          (dist_samples(i) <= dist_samples(i-1) .and. &
+           dist_samples(i) <= dist_samples(i+1))) then
+        num_candidates = num_candidates + 1
+        candidate_idx(num_candidates) = i
+      end if
+    end do
+
+    ! Check last sample point
+    if (dist_samples(num_subdiv+1) < gtol .or. &
+        (dist_samples(num_subdiv+1) <= dist_samples(num_subdiv))) then
+      num_candidates = num_candidates + 1
+      candidate_idx(num_candidates) = num_subdiv + 1
+    end if
+
+    ! If no candidates found, use global minimum
+    if (num_candidates == 0) then
+      num_candidates = 1
+      candidate_idx(1) = minloc(dist_samples, dim=1)
+    end if
+
+    num_found = 0
+
+    ! ============================================================================
+    ! Step 3: Refine each candidate using Newton-Raphson iteration
+    ! ============================================================================
+    do i = 1, num_candidates
+      ! Initialize from candidate
+      t_curr = t_samples(candidate_idx(i))
+      c_point = curve%evaluate(t_curr)
+      u_curr = 0.5_rk
+      v_curr = 0.5_rk
+      call surface%closest_point(c_point, u_curr, v_curr, dist_curr)
+
+      converged = .false.
+
+      ! Newton-Raphson iteration
+      do iter = 1, max_iter
+        ! Evaluate curve point and derivative
+        c_point = curve%evaluate(t_curr)
+        c_deriv = curve%evaluate_deriv(t_curr)
+
+        ! Evaluate surface point and partial derivatives
+        s_point = surface%evaluate(u_curr, v_curr)
+        call evaluate_surface_derivatives(surface, u_curr, v_curr, s_deriv_u, s_deriv_v)
+
+        ! Compute difference vector
+        diff = c_point - s_point
+        dist_prev = dist_curr
+        dist_curr = sqrt(dot_product(diff, diff))
+
+        ! Check convergence: distance close to zero
+        if (dist_curr < gtol) then
+          converged = .true.
+          exit
+        end if
+
+        ! Check if iteration is making progress
+        if (iter > 5 .and. abs(dist_curr - dist_prev) < tol * dist_curr) then
+          exit  ! Stalled without converging
+        end if
+
+        ! Build Jacobian matrix: [C'(t), -Su(u,v), -Sv(u,v)]^T
+        jacobian(1, 1) = c_deriv(1)
+        jacobian(1, 2) = -s_deriv_u(1)
+        jacobian(1, 3) = -s_deriv_v(1)
+        jacobian(2, 1) = c_deriv(2)
+        jacobian(2, 2) = -s_deriv_u(2)
+        jacobian(2, 3) = -s_deriv_v(2)
+        jacobian(3, 1) = c_deriv(3)
+        jacobian(3, 2) = -s_deriv_u(3)
+        jacobian(3, 3) = -s_deriv_v(3)
+
+        ! Right-hand side: -diff
+        rhs = -diff
+
+        ! Solve: Jacobian * delta = rhs using 3x3 matrix inversion
+        call invert_3x3_matrix(jacobian, inv_jac, det)
+
+        ! Check if Jacobian is singular
+        if (abs(det) < eps) then
+          exit  ! Singular Jacobian, cannot continue
+        end if
+
+        ! Compute parameter update
+        delta = matmul(inv_jac, rhs)
+
+        ! Update parameters with damping
+        t_curr = t_curr + delta(1)
+        u_curr = u_curr + delta(2)
+        v_curr = v_curr + delta(3)
+
+        ! Clamp parameters to valid range
+        t_curr = max(t_start, min(t_end, t_curr))
+        u_curr = max(0.0_rk, min(1.0_rk, u_curr))
+        v_curr = max(0.0_rk, min(1.0_rk, v_curr))
+
+        ! Check parameter convergence
+        if (sqrt(dot_product(delta, delta)) < tol) then
+          ! Re-check geometric convergence
+          c_point = curve%evaluate(t_curr)
+          s_point = surface%evaluate(u_curr, v_curr)
+          diff = c_point - s_point
+          dist_curr = sqrt(dot_product(diff, diff))
+
+          if (dist_curr < gtol) then
+            converged = .true.
+          end if
+          exit
+        end if
+      end do
+
+      ! Store intersection if converged and not a duplicate
+      if (converged) then
+        if (num_found == 0) then
+          num_found = num_found + 1
+          t_intersections(num_found) = t_curr
+          u_intersections(num_found) = u_curr
+          v_intersections(num_found) = v_curr
+        else
+          ! Check for duplicates by comparing both parameters and geometric distance
+          ! Use relaxed parameter tolerance for duplicate detection (1000x numerical tolerance)
+          call check_duplicate_intersection(curve, t_curr, u_curr, v_curr, &
+                                           t_intersections(1:num_found), &
+                                           u_intersections(1:num_found), &
+                                           v_intersections(1:num_found), &
+                                           num_found, 1000.0_rk * tol, gtol, is_duplicate)
+
+          if (.not. is_duplicate) then
+            num_found = num_found + 1
+            t_intersections(num_found) = t_curr
+            u_intersections(num_found) = u_curr
+            v_intersections(num_found) = v_curr
+          end if
+        end if
+      end if
+    end do
+
+    ! Allocate and fill output arrays
+    n_intersect = num_found
+
+    if (num_found > 0) then
+      allocate(points(3, num_found), stat=alloc_stat)
+      allocate(par_curve(num_found), stat=alloc_stat)
+      allocate(par_surface(2, num_found), stat=alloc_stat)
+
+      do i = 1, num_found
+        par_curve(i) = t_intersections(i)
+        par_surface(1, i) = u_intersections(i)
+        par_surface(2, i) = v_intersections(i)
+        points(:, i) = curve%evaluate(t_intersections(i))
+      end do
+
+      status = 0  ! Success
+    else
+      ! Allocate empty arrays
+      allocate(points(3, 0), stat=alloc_stat)
+      allocate(par_curve(0), stat=alloc_stat)
+      allocate(par_surface(2, 0), stat=alloc_stat)
+
+      status = 1  ! Warning: no intersections found
+    end if
+
+    ! Cleanup temporary arrays
+    deallocate(t_samples, dist_samples, candidate_idx)
+    deallocate(t_intersections, u_intersections, v_intersections)
 
   end subroutine intersect_curve_surface
+
+  !####################################################################################################
+  !>@brief Evaluate partial derivatives of a B-spline surface at (u,v).
+  !!
+  !! Computes dS/du and dS/dv using finite differences (for now).
+  !!
+  !!@param[in]  surface    The B-spline surface
+  !!@param[in]  u          Parameter u
+  !!@param[in]  v          Parameter v
+  !!@param[out] deriv_u    Partial derivative dS/du
+  !!@param[out] deriv_v    Partial derivative dS/dv
+  !!
+  !!@author Johannes Rieke
+  !!@version 0.5
+  !!@date 2024
+  !!@todo Replace finite differences with analytical derivatives
+  !####################################################################################################
+  subroutine evaluate_surface_derivatives(surface, u, v, deriv_u, deriv_v)
+    implicit none
+    ! parameters
+    type(b_spline_surface), intent(in)  :: surface
+    real(rk),               intent(in)  :: u, v
+    real(rk),               intent(out) :: deriv_u(3), deriv_v(3)
+    ! local variables
+    real(rk) :: h, u_plus, u_minus, v_plus, v_minus
+    real(rk) :: s_u_plus(3), s_u_minus(3), s_v_plus(3), s_v_minus(3)
+
+    h = 1.0e-7_rk
+
+    ! Central finite difference for u direction
+    u_plus  = min(u + h, 1.0_rk)
+    u_minus = max(u - h, 0.0_rk)
+    s_u_plus  = surface%evaluate(u_plus, v)
+    s_u_minus = surface%evaluate(u_minus, v)
+    deriv_u = (s_u_plus - s_u_minus) / (u_plus - u_minus)
+
+    ! Central finite difference for v direction
+    v_plus  = min(v + h, 1.0_rk)
+    v_minus = max(v - h, 0.0_rk)
+    s_v_plus  = surface%evaluate(u, v_plus)
+    s_v_minus = surface%evaluate(u, v_minus)
+    deriv_v = (s_v_plus - s_v_minus) / (v_plus - v_minus)
+
+  end subroutine evaluate_surface_derivatives
+
+  !####################################################################################################
+  !>@brief Check if a new intersection is a duplicate of existing ones.
+  !!
+  !! A point is considered a duplicate if:
+  !! 1. The 3D parameter distance is within 1000× numerical tolerance, OR
+  !! 2. The geometric distance between the points is within 10× geometric tolerance
+  !!
+  !! The relaxed tolerances (1000× and 10×) are used because:
+  !! - Different initial guesses can converge to the same solution with small numerical variations
+  !! - Finite precision arithmetic can produce slightly different parameter values
+  !! - We want to filter duplicates more aggressively than we check convergence
+  !!
+  !! This prevents reporting nearly identical intersections multiple times.
+  !!
+  !!@param[in]  curve            The B-spline curve
+  !!@param[in]  t_new            New curve parameter
+  !!@param[in]  u_new            New surface u parameter
+  !!@param[in]  v_new            New surface v parameter
+  !!@param[in]  t_existing       Array of existing curve parameters
+  !!@param[in]  u_existing       Array of existing u parameters
+  !!@param[in]  v_existing       Array of existing v parameters
+  !!@param[in]  n_existing       Number of existing intersections
+  !!@param[in]  param_tol        Parameter tolerance (will be applied to 3D distance)
+  !!@param[in]  geom_tol         Geometric tolerance (will be multiplied by 10)
+  !!@param[out] is_duplicate     True if new point is a duplicate
+  !!
+  !!@author Johannes Rieke
+  !!@version 0.6
+  !!@date 2024
+  !####################################################################################################
+  subroutine check_duplicate_intersection(curve, t_new, u_new, v_new, &
+                                         t_existing, u_existing, v_existing, &
+                                         n_existing, param_tol, geom_tol, is_duplicate)
+    implicit none
+    ! parameters
+    class(b_spline_curve), intent(in)  :: curve
+    real(rk),              intent(in)  :: t_new, u_new, v_new
+    real(rk),              intent(in)  :: t_existing(:)
+    real(rk),              intent(in)  :: u_existing(:)
+    real(rk),              intent(in)  :: v_existing(:)
+    integer,               intent(in)  :: n_existing
+    real(rk),              intent(in)  :: param_tol
+    real(rk),              intent(in)  :: geom_tol
+    logical,               intent(out) :: is_duplicate
+    ! local variables
+    integer  :: i
+    real(rk) :: p_new(3), p_existing(3), dist
+    real(rk) :: param_dist
+
+    is_duplicate = .false.
+
+    ! Get new point coordinates
+    p_new = curve%evaluate(t_new)
+
+    ! Check against all existing intersections
+    do i = 1, n_existing
+      ! Check parameter distance in 3D parameter space
+      param_dist = sqrt((t_new - t_existing(i))**2 + &
+                       (u_new - u_existing(i))**2 + &
+                       (v_new - v_existing(i))**2)
+
+      ! If parameters are very close, it's likely a duplicate
+      ! Use relaxed tolerance to catch numerical variations
+      if (param_dist < param_tol) then
+        is_duplicate = .true.
+        return
+      end if
+
+      ! Also check geometric distance
+      p_existing = curve%evaluate(t_existing(i))
+      dist = sqrt(sum((p_new - p_existing)**2))
+
+      ! If points are geometrically very close, it's a duplicate
+      ! Use 10x geometric tolerance to be more forgiving
+      if (dist < 10.0_rk * geom_tol) then
+        is_duplicate = .true.
+        return
+      end if
+    end do
+
+  end subroutine check_duplicate_intersection
 
 end module FLIES_core_intersection
