@@ -26,8 +26,6 @@
 !!   - status - Status code: 0=success, 1=no intersections, <0=error
 !!
 !!@author Johannes Rieke
-!!@version 0.4
-!!@date 2024
 !####################################################################################################
 module FLIES_core_intersection
   use FLIES_precision    , only: rk, eps
@@ -50,21 +48,15 @@ contains
   !! side of the plane, there's no intersection. This is a standard geometric test used
   !! in computational geometry and computer graphics for efficient culling.
   !!
-  !!@param[in] bbox_min    Minimum corner of bbox
-  !!@param[in] bbox_max    Maximum corner of bbox
-  !!@param[in] plane       The datum plane
-  !!@return                True if bbox potentially intersects plane
-  !!
   !!@author Johannes Rieke
-  !!@version 0.4
-  !!@date 2024
   !####################################################################################################
   function bbox_intersects_plane(bbox_min, bbox_max, plane) result(intersects)
     implicit none
     ! parameters
-    real(rk),                  intent(in) :: bbox_min(3), bbox_max(3)
-    type(datum_plane_surface), intent(in) :: plane
-    logical                               :: intersects
+    real(rk),                  intent(in) :: bbox_min(3) !< Minimum corner of bbox
+    real(rk),                  intent(in) :: bbox_max(3) !< Maximum corner of bbox
+    type(datum_plane_surface), intent(in) :: plane       !< The datum plane
+    logical                               :: intersects  !< True if bbox potentially intersects plane
     ! local
     real(rk) :: corners(3, 8), dist(8)
     integer  :: i
@@ -97,7 +89,7 @@ contains
   !####################################################################################################
   !>@brief Find intersection points between a B-spline curve and a datum plane.
   !!
-  !! This routine implements subdivision and Newton-Raphson refinement following approaches
+  !! This routine implements subdivision and Newton-Raphson refinement inspired approaches
   !! used in SINTEF SISL library and documented in computational geometry literature.
   !!
   !! Intersection Classification (following CAD industry standards):
@@ -118,39 +110,29 @@ contains
   !! - par_curve(1:n_intersect) contains parameter t on curve
   !! - par_surface(1:2, 1:n_intersect) contains (u,v) on surface (not used for plane, set to 0)
   !!
-  !!@param[in]  curve           The B-spline curve to intersect
-  !!@param[in]  plane           The datum plane surface to intersect with
-  !!@param[out] points          Array of intersection point coordinates (3, n_intersect)
-  !!@param[out] par_curve       Array of curve parameters t at intersections (n_intersect)
-  !!@param[out] par_surface     Array of surface parameters (u,v) - not used for plane (2, n_intersect)
-  !!@param[out] n_intersect     Number of intersection points found
-  !!@param[out] status          Status: 0=success, 1=no intersections, <0=error
-  !!@param[in]  tolerance       Optional: convergence tolerance (default: 1e-10)
-  !!@param[in]  max_iterations  Optional: maximum Newton iterations (default: 50)
-  !!@param[in]  num_subdivisions Optional: initial subdivisions (default: 100)
-  !!@param[in]  use_bbox        Optional: enable bounding box pre-filtering (default: true)
-  !!@param[in]  geom_tol        Optional: geometric tolerance for "on plane" (default: 1e-6)
-  !!
   !!@author Johannes Rieke
-  !!@version 0.6
-  !!@date 2024
   !####################################################################################################
-  subroutine intersect_curve_plane(curve, plane, points, par_curve, par_surface, n_intersect, status, &
+  subroutine intersect_curve_plane(curve, plane, &
+    !                              ----------------------------------------------------------------
+                                   points, par_curve, par_surface, n_intersect, status, &
+    !                              ----------------------------------------------------------------
                                    tolerance, max_iterations, num_subdivisions, use_bbox, geom_tol)
     implicit none
+
     ! parameters
-    class(b_spline_curve),        intent(in)    :: curve
-    type(datum_plane_surface),    intent(in)    :: plane
-    real(rk), allocatable,        intent(out)   :: points(:,:)      !< (3, n_intersect)
-    real(rk), allocatable,        intent(out)   :: par_curve(:)     !< (n_intersect)
-    real(rk), allocatable,        intent(out)   :: par_surface(:,:) !< (2, n_intersect)
-    integer,                      intent(out)   :: n_intersect
-    integer,                      intent(out)   :: status
-    real(rk), optional,           intent(in)    :: tolerance
-    integer,  optional,           intent(in)    :: max_iterations
-    integer,  optional,           intent(in)    :: num_subdivisions
-    logical,  optional,           intent(in)    :: use_bbox
-    real(rk), optional,           intent(in)    :: geom_tol
+    class(b_spline_curve),        intent(in)    :: curve            !< The B-spline curve to intersect
+    type(datum_plane_surface),    intent(in)    :: plane            !< The datum plane surface to intersect with
+    real(rk), allocatable,        intent(out)   :: points(:,:)      !< Array of intersection point coordinates (3, n_intersect)
+    real(rk), allocatable,        intent(out)   :: par_curve(:)     !< Array of curve parameters t at intersections (n_intersect)
+    real(rk), allocatable,        intent(out)   :: par_surface(:,:) !< Array of surface parameters (u,v) - not used for plane (2, n_intersect)
+    integer,                      intent(out)   :: n_intersect      !< Number of intersection points found
+    integer,                      intent(out)   :: status           !< Status: 0=success, 1=no intersections, <0=error
+    real(rk), optional,           intent(in)    :: tolerance        !< Optional: convergence tolerance (default: 1e-10)
+    integer,  optional,           intent(in)    :: max_iterations   !< Optional: maximum Newton iterations (default: 50)
+    integer,  optional,           intent(in)    :: num_subdivisions !< Optional: initial subdivisions (default: 100)
+    logical,  optional,           intent(in)    :: use_bbox         !< Optional: enable bounding box pre-filtering (default: true)
+    real(rk), optional,           intent(in)    :: geom_tol         !< Optional: geometric tolerance for "on plane" (default: 1e-6)
+
     ! local variables
     real(rk) :: tol, u_start, u_end, du, gtol
     integer  :: max_iter, num_subdiv, num_found
@@ -402,52 +384,54 @@ contains
   !! Algorithm:
   !! 1. Subdivide curve parameter space and sample distance to surface
   !! 2. Find candidate regions where curve is close to surface (sign changes or local minima)
-  !! 3. For each candidate, use Newton-Raphson to minimize distance ||C(t) - S(u,v)||
+  !! 3. For each candidate, use Newton-Raphson to minimize distance \f$\|C(t) - S(u,v)\|\f$
   !! 4. Converged solutions with distance < geom_tol are intersection points
   !!
   !! The Newton-Raphson system solves:
-  !!   [C'(t)]     [C(t) - S(u,v)]
-  !!   [-Su(u,v)] · [dt]  = 0
-  !!   [-Sv(u,v)]   [du]
-  !!                [dv]
+  !! \f[
+  !!   \begin{bmatrix}
+  !!     C'(t) \\
+  !!     -S_u(u,v) \\
+  !!     -S_v(u,v)
+  !!   \end{bmatrix}
+  !!   \cdot
+  !!   \begin{bmatrix}
+  !!     dt \\
+  !!     du \\
+  !!     dv
+  !!   \end{bmatrix}
+  !!   = C(t) - S(u,v)
+  !! \f]
   !!
   !! References:
-  !! - SINTEF SISL library: s1310.c (curve-surface intersection)
+  !! - Inspired by SINTEF SISL library (curve-surface intersection)
   !! - Patrikalakis & Maekawa: "Shape Interrogation for CAD/CAM"
-  !! - OpenCASCADE: Extrema_ExtCS (curve-surface extrema)
-  !!
-  !!@param[in]  curve           The B-spline curve to intersect
-  !!@param[in]  surface         The B-spline surface to intersect with
-  !!@param[out] points          Array of intersection point coordinates (3, n_intersect)
-  !!@param[out] par_curve       Array of curve parameters t at intersections (n_intersect)
-  !!@param[out] par_surface     Array of surface parameters (u,v) at intersections (2, n_intersect)
-  !!@param[out] n_intersect     Number of intersection points found
-  !!@param[out] status          Status: 0=success, 1=no intersections, <0=error
-  !!@param[in]  tolerance       Optional: convergence tolerance (default: 1e-10)
-  !!@param[in]  max_iterations  Optional: maximum Newton iterations (default: 50)
-  !!@param[in]  num_subdivisions Optional: initial subdivisions (default: 100)
-  !!@param[in]  geom_tol        Optional: geometric tolerance for "on surface" (default: 1e-6)
+  !! - Inspired by OpenCASCADE: Extrema_ExtCS (curve-surface extrema)
   !!
   !!@author Johannes Rieke
-  !!@version 0.5
-  !!@date 2024
   !####################################################################################################
-  subroutine intersect_curve_surface(curve, surface, points, par_curve, par_surface, n_intersect, status, &
+  subroutine intersect_curve_surface(curve, surface, &
+    !                                ------------------------------------------------------
+                                     points, par_curve, par_surface, n_intersect, status, &
+    !                                ------------------------------------------------------
                                      tolerance, max_iterations, num_subdivisions, geom_tol)
+
     use FLIES_aux_math, only: invert_3x3_matrix
     implicit none
+
     ! parameters
-    class(b_spline_curve),        intent(in)    :: curve
-    type(b_spline_surface),       intent(in)    :: surface
-    real(rk), allocatable,        intent(out)   :: points(:,:)      !< (3, n_intersect)
-    real(rk), allocatable,        intent(out)   :: par_curve(:)     !< (n_intersect)
-    real(rk), allocatable,        intent(out)   :: par_surface(:,:) !< (2, n_intersect)
-    integer,                      intent(out)   :: n_intersect
-    integer,                      intent(out)   :: status
-    real(rk), optional,           intent(in)    :: tolerance
-    integer,  optional,           intent(in)    :: max_iterations
-    integer,  optional,           intent(in)    :: num_subdivisions
-    real(rk), optional,           intent(in)    :: geom_tol
+    class(b_spline_curve),        intent(in)    :: curve            !< The B-spline curve to intersect
+    type(b_spline_surface),       intent(in)    :: surface          !< The B-spline surface to intersect with
+    real(rk), allocatable,        intent(out)   :: points(:,:)      !< Array of intersection point coordinates (3, n_intersect)
+    real(rk), allocatable,        intent(out)   :: par_curve(:)     !< Array of curve parameters t at intersections (n_intersect)
+    real(rk), allocatable,        intent(out)   :: par_surface(:,:) !< Array of surface parameters (u,v) at intersections (2, n_intersect)
+    integer,                      intent(out)   :: n_intersect      !< Number of intersection points found
+    integer,                      intent(out)   :: status           !< Status: 0=success, 1=no intersections, <0=error
+    real(rk), optional,           intent(in)    :: tolerance        !< Optional: convergence tolerance (default: 1e-10)
+    integer,  optional,           intent(in)    :: max_iterations   !< Optional: maximum Newton iterations (default: 50)
+    integer,  optional,           intent(in)    :: num_subdivisions !< Optional: initial subdivisions (default: 100)
+    real(rk), optional,           intent(in)    :: geom_tol         !< Optional: geometric tolerance for "on surface" (default: 1e-6)
+
     ! local variables
     real(rk) :: tol, gtol, t_start, t_end, dt
     integer  :: max_iter, num_subdiv, num_found
@@ -485,9 +469,9 @@ contains
     dt      = (t_end - t_start) / real(num_subdiv, rk)
 
     ! Allocate arrays
-    allocate(t_samples(num_subdiv + 1), stat=alloc_stat)
-    allocate(dist_samples(num_subdiv + 1), stat=alloc_stat)
-    allocate(candidate_idx(num_subdiv + 1), stat=alloc_stat)
+    allocate(t_samples      (num_subdiv + 1), stat=alloc_stat)
+    allocate(dist_samples   (num_subdiv + 1), stat=alloc_stat)
+    allocate(candidate_idx  (num_subdiv + 1), stat=alloc_stat)
     allocate(t_intersections(num_subdiv + 1), stat=alloc_stat)
     allocate(u_intersections(num_subdiv + 1), stat=alloc_stat)
     allocate(v_intersections(num_subdiv + 1), stat=alloc_stat)
@@ -564,7 +548,7 @@ contains
 
         ! Evaluate surface point and partial derivatives
         s_point = surface%evaluate(u_curr, v_curr)
-        call evaluate_surface_derivatives(surface, u_curr, v_curr, s_deriv_u, s_deriv_v)
+        call surface%evaluate_derivs(u_curr, v_curr, s_deriv_u, s_deriv_v)
 
         ! Compute difference vector
         diff = c_point - s_point
@@ -583,13 +567,13 @@ contains
         end if
 
         ! Build Jacobian matrix: [C'(t), -Su(u,v), -Sv(u,v)]^T
-        jacobian(1, 1) = c_deriv(1)
+        jacobian(1, 1) =  c_deriv(1)
         jacobian(1, 2) = -s_deriv_u(1)
         jacobian(1, 3) = -s_deriv_v(1)
-        jacobian(2, 1) = c_deriv(2)
+        jacobian(2, 1) =  c_deriv(2)
         jacobian(2, 2) = -s_deriv_u(2)
         jacobian(2, 3) = -s_deriv_v(2)
-        jacobian(3, 1) = c_deriv(3)
+        jacobian(3, 1) =  c_deriv(3)
         jacobian(3, 2) = -s_deriv_u(3)
         jacobian(3, 3) = -s_deriv_v(3)
 
@@ -690,50 +674,6 @@ contains
   end subroutine intersect_curve_surface
 
   !####################################################################################################
-  !>@brief Evaluate partial derivatives of a B-spline surface at (u,v).
-  !!
-  !! Computes dS/du and dS/dv using finite differences (for now).
-  !!
-  !!@param[in]  surface    The B-spline surface
-  !!@param[in]  u          Parameter u
-  !!@param[in]  v          Parameter v
-  !!@param[out] deriv_u    Partial derivative dS/du
-  !!@param[out] deriv_v    Partial derivative dS/dv
-  !!
-  !!@author Johannes Rieke
-  !!@version 0.5
-  !!@date 2024
-  !!@todo Replace finite differences with analytical derivatives
-  !####################################################################################################
-  subroutine evaluate_surface_derivatives(surface, u, v, deriv_u, deriv_v)
-    implicit none
-    ! parameters
-    type(b_spline_surface), intent(in)  :: surface
-    real(rk),               intent(in)  :: u, v
-    real(rk),               intent(out) :: deriv_u(3), deriv_v(3)
-    ! local variables
-    real(rk) :: h, u_plus, u_minus, v_plus, v_minus
-    real(rk) :: s_u_plus(3), s_u_minus(3), s_v_plus(3), s_v_minus(3)
-
-    h = 1.0e-7_rk
-
-    ! Central finite difference for u direction
-    u_plus  = min(u + h, 1.0_rk)
-    u_minus = max(u - h, 0.0_rk)
-    s_u_plus  = surface%evaluate(u_plus, v)
-    s_u_minus = surface%evaluate(u_minus, v)
-    deriv_u = (s_u_plus - s_u_minus) / (u_plus - u_minus)
-
-    ! Central finite difference for v direction
-    v_plus  = min(v + h, 1.0_rk)
-    v_minus = max(v - h, 0.0_rk)
-    s_v_plus  = surface%evaluate(u, v_plus)
-    s_v_minus = surface%evaluate(u, v_minus)
-    deriv_v = (s_v_plus - s_v_minus) / (v_plus - v_minus)
-
-  end subroutine evaluate_surface_derivatives
-
-  !####################################################################################################
   !>@brief Check if a new intersection is a duplicate of existing ones.
   !!
   !! A point is considered a duplicate if:
@@ -747,36 +687,24 @@ contains
   !!
   !! This prevents reporting nearly identical intersections multiple times.
   !!
-  !!@param[in]  curve            The B-spline curve
-  !!@param[in]  t_new            New curve parameter
-  !!@param[in]  u_new            New surface u parameter
-  !!@param[in]  v_new            New surface v parameter
-  !!@param[in]  t_existing       Array of existing curve parameters
-  !!@param[in]  u_existing       Array of existing u parameters
-  !!@param[in]  v_existing       Array of existing v parameters
-  !!@param[in]  n_existing       Number of existing intersections
-  !!@param[in]  param_tol        Parameter tolerance (will be applied to 3D distance)
-  !!@param[in]  geom_tol         Geometric tolerance (will be multiplied by 10)
-  !!@param[out] is_duplicate     True if new point is a duplicate
-  !!
   !!@author Johannes Rieke
-  !!@version 0.6
-  !!@date 2024
   !####################################################################################################
   subroutine check_duplicate_intersection(curve, t_new, u_new, v_new, &
                                          t_existing, u_existing, v_existing, &
                                          n_existing, param_tol, geom_tol, is_duplicate)
     implicit none
     ! parameters
-    class(b_spline_curve), intent(in)  :: curve
-    real(rk),              intent(in)  :: t_new, u_new, v_new
-    real(rk),              intent(in)  :: t_existing(:)
-    real(rk),              intent(in)  :: u_existing(:)
-    real(rk),              intent(in)  :: v_existing(:)
-    integer,               intent(in)  :: n_existing
-    real(rk),              intent(in)  :: param_tol
-    real(rk),              intent(in)  :: geom_tol
-    logical,               intent(out) :: is_duplicate
+    class(b_spline_curve), intent(in)  :: curve         !< The B-spline curve
+    real(rk),              intent(in)  :: t_new         !< New curve parameter
+    real(rk),              intent(in)  :: u_new         !< New surface u parameter
+    real(rk),              intent(in)  :: v_new         !< New surface v parameter
+    real(rk),              intent(in)  :: t_existing(:) !< Array of existing curve parameters
+    real(rk),              intent(in)  :: u_existing(:) !< Array of existing u parameters
+    real(rk),              intent(in)  :: v_existing(:) !< Array of existing v parameters
+    integer,               intent(in)  :: n_existing    !< Number of existing intersections
+    real(rk),              intent(in)  :: param_tol     !< Parameter tolerance (will be applied to 3D distance)
+    real(rk),              intent(in)  :: geom_tol      !< Geometric tolerance (will be multiplied by 10)
+    logical,               intent(out) :: is_duplicate  !< True if new point is a duplicate
     ! local variables
     integer  :: i
     real(rk) :: p_new(3), p_existing(3), dist
@@ -791,8 +719,8 @@ contains
     do i = 1, n_existing
       ! Check parameter distance in 3D parameter space
       param_dist = sqrt((t_new - t_existing(i))**2 + &
-                       (u_new - u_existing(i))**2 + &
-                       (v_new - v_existing(i))**2)
+                        (u_new - u_existing(i))**2 + &
+                        (v_new - v_existing(i))**2   )
 
       ! If parameters are very close, it's likely a duplicate
       ! Use relaxed tolerance to catch numerical variations
