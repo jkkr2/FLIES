@@ -16,7 +16,8 @@ program example_intersection
   use FLIES_core_fitting      , only: b_spline_interpolation
   use FLIES_core_wrappers     , only: datum_plane_surface
   use FLIES_core_intersection , only: intersect_curve_plane
-  use FLIES_export            , only: export_to_iges_curve, export_to_iges_surface
+  use FLIES_export            , only: export_to_iges_curve, export_to_iges_surface, &
+                                      export_curve_points_to_vtk
 
   implicit none
 
@@ -55,6 +56,11 @@ program example_intersection
 
   write(*,'(A,I0)') '  - Curve degree: ', curve%degree
   write(*,'(A,I0)') '  - Number of control points: ', curve%num_cpoints
+  !write(*,*) curve%c_points
+  !write(*,*)
+  !write(*,*) curve%evaluate(0.0_rk)
+  !write(*,*) curve%evaluate(0.5_rk)
+  !write(*,*) curve%evaluate(1.0_rk)
   write(*,*)
 
   ! ============================================================================
@@ -63,7 +69,7 @@ program example_intersection
   write(*,'(A)') 'Step 2: Defining datum plane...'
 
   call plane%create_datum_plane(reference_point=[0.0_rk, 0.0_rk, 0.0_rk], &
-                                normal=[0.0_rk, 0.0_rk, 1.0_rk], &
+                                normal=[0.0_rk, 1.0_rk, 0.0_rk], &
                                 dimensions=[10.0_rk, 10.0_rk])
 
   write(*,'(A,3F10.4)') '  - Plane reference point: ', plane%reference_point
@@ -120,6 +126,9 @@ program example_intersection
   write(*,'(" - Exporting results to IGES format...")')
   call export_to_iges_curve([curve], 'intersection_example_curve')
   call export_to_iges_surface([plane], 'intersection_example_plane')
+
+  write(*,'(" - Exporting discrete curve points to VTK format...")')
+  call export_curve_points_to_vtk(curve, 'intersection_example_curve_discrete', 100)
 
   write(*,*)
   write(*,'(A)') '========================================='
