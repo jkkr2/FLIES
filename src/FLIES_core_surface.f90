@@ -1,4 +1,4 @@
-!####################################################################################################
+﻿!####################################################################################################
 !>@brief Surface-specific B-spline classes and procedures split from FLIES_core.
 !####################################################################################################
 module FLIES_core_surface
@@ -28,7 +28,7 @@ module FLIES_core_surface
   !####################################################################################################
   !>@brief This is the extended class b-spline shape for surfaces (two independent parameters u and v).
   !!@author Johannes Rieke
-  !!@version�0.3
+  !!@version 0.3
   !!@date 11.01.2018
   !!@todo b_spline_surface: Implement the same functionality as for curves.
   !####################################################################################################
@@ -51,7 +51,8 @@ module FLIES_core_surface
     procedure, pass(this), private :: evaluate_surface_at_parameter
     procedure, pass(this), private :: evaluate_surface_at_parameters
     generic, public :: evaluate => evaluate_surface_at_parameter, evaluate_surface_at_parameters
-    procedure, pass(this), public  :: area => calc_surface_area
+    procedure, pass(this), public  :: area                     => calc_surface_area
+    procedure, pass(this), public  :: closest_point            => find_closest_point
   end type b_spline_surface
 
 contains
@@ -59,7 +60,7 @@ contains
   !####################################################################################################
   !>@brief Initializes the b-spline class with basic data. Surface version.
   !!@author Johannes Rieke
-  !!@version�0.1
+  !!@version 0.1
   !!@date 20.12.2017
   !####################################################################################################
   subroutine initialize_b_spline_surface(this, degree, rational, grid_points)
@@ -126,7 +127,7 @@ contains
   !!       to curves.
   !!
   !>@author  Johannes Rieke
-  !!@version�0.5
+  !!@version 0.5
   !!@date    13.01.2018
   !####################################################################################################
   subroutine create_knots_from_grid_points(this, grid_points, method)
@@ -1073,5 +1074,107 @@ contains
 
     return
   end subroutine create_b_spline_surface
+
+  !####################################################################################################
+  !>@brief Find the closest point on a B-spline surface to a given 3D point.
+  !!
+  !! Uses gradient descent in parameter space to minimize the squared distance between
+  !! the surface and the target point. This is a numerical optimization method that
+  !! iteratively moves in the direction of steepest descent of the distance function.
+  !!
+  !! The gradient of squared distance D² = ||S(u,v) - P||² is:
+  !!   ∂D²/∂u = 2(S - P) · ∂S/∂u
+  !!   ∂D²/∂v = 2(S - P) · ∂S/∂v
+  !!
+  !! This method is useful for:
+  !! - Point projection onto surfaces
+  !! - Initial guess generation for intersection algorithms
+  !! - Closest point queries in geometric modeling
+  !!
+  !!@param[in]    this      The B-spline surface object
+  !!@param[in]    point     The 3D point to project onto the surface
+  !!@param[inout] u         Input: initial guess for u parameter, Output: refined u parameter
+  !!@param[inout] v         Input: initial guess for v parameter, Output: refined v parameter
+  !!@param[out]   distance  Minimum distance found between point and surface
+  !!@param[in]    max_iter  Optional: maximum iterations (default: 30)
+  !!@param[in]    step_size Optional: gradient descent step size (default: 0.1)
+  !!
+  !!@author Johannes Rieke
+  !!@version 0.6
+  !!@date 2024
+  !####################################################################################################
+  subroutine find_closest_point(this, point, u, v, distance, max_iter, step_size)
+    implicit none
+    ! parameters
+    class(b_spline_surface), intent(in)    :: this
+    real(rk),                intent(in)    :: point(3)
+    real(rk),                intent(inout) :: u, v
+    real(rk),                intent(out)   :: distance
+    integer,  optional,      intent(in)    :: max_iter
+    real(rk), optional,      intent(in)    :: step_size
+    ! local variables
+    integer  :: iter, max_iterations
+    real(rk) :: s_point(3), diff(3), s_deriv_u(3), s_deriv_v(3)
+    real(rk) :: grad_u, grad_v, step
+    real(rk) :: dist_curr, dist_prev
+    real(rk) :: h, u_plus, u_minus, v_plus, v_minus
+    real(rk) :: s_u_plus(3), s_u_minus(3), s_v_plus(3), s_v_minus(3)
+    real(rk), parameter :: convergence_tol = 1.0e-8_rk
+
+    ! Set default parameters
+    max_iterations = 30
+    step = 0.1_rk
+
+    if (present(max_iter)) max_iterations = max_iter
+    if (present(step_size)) step = step_size
+
+    dist_curr = 0.0_rk
+    h = 1.0e-7_rk
+
+    ! Gradient descent iteration
+    do iter = 1, max_iterations
+      ! Evaluate surface point
+      s_point = this%evaluate(u, v)
+
+      ! Compute difference and distance
+      diff = s_point - point
+      dist_prev = dist_curr
+      dist_curr = sqrt(dot_product(diff, diff))
+
+      ! Compute partial derivatives using central finite differences
+      ! ∂S/∂u
+      u_plus  = min(u + h, 1.0_rk)
+      u_minus = max(u - h, 0.0_rk)
+      s_u_plus  = this%evaluate(u_plus, v)
+      s_u_minus = this%evaluate(u_minus, v)
+      s_deriv_u = (s_u_plus - s_u_minus) / (u_plus - u_minus)
+
+      ! ∂S/∂v
+      v_plus  = min(v + h, 1.0_rk)
+      v_minus = max(v - h, 0.0_rk)
+      s_v_plus  = this%evaluate(u, v_plus)
+      s_v_minus = this%evaluate(u, v_minus)
+      s_deriv_v = (s_v_plus - s_v_minus) / (v_plus - v_minus)
+
+      ! Compute gradient of squared distance: 2 * (S - P) · ∂S/∂u and ∂S/∂v
+      grad_u = 2.0_rk * dot_product(diff, s_deriv_u)
+      grad_v = 2.0_rk * dot_product(diff, s_deriv_v)
+
+      ! Update parameters using gradient descent
+      u = u - step * grad_u
+      v = v - step * grad_v
+
+      ! Clamp to valid parameter range [0, 1]
+      u = max(0.0_rk, min(1.0_rk, u))
+      v = max(0.0_rk, min(1.0_rk, v))
+
+      ! Check convergence: if distance change is very small, we've converged
+      if (iter > 1 .and. abs(dist_curr - dist_prev) < convergence_tol) exit
+    end do
+
+    ! Return final distance
+    distance = dist_curr
+
+  end subroutine find_closest_point
 
 end module FLIES_core_surface
