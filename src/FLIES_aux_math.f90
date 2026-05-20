@@ -2,8 +2,6 @@
 !####################################################################################################
 !>@brief Part of FLIES_core module contains the auxiliary mathematical functions.
 !!@author  Johannes Rieke
-!!@version 0.2
-!!@date    08.03.2021
 !####################################################################################################
 module FLIES_aux_math
   implicit none
@@ -13,6 +11,7 @@ module FLIES_aux_math
   public :: gaussquad
   public :: cross_product
   public :: invert_3x3_matrix
+  public :: quicksort
 
   contains
 
@@ -186,5 +185,60 @@ module FLIES_aux_math
     A_inv = transpose(cofactor) / det
 
   end subroutine invert_3x3_matrix
+
+
+  !##################################################################################################
+  !>@brief Simple quicksort for sorting knot values.
+  !##################################################################################################
+  recursive subroutine quicksort(a, lo, hi)
+    use FLIES_precision, only : rk
+    implicit none
+    real(rk), intent(inout) :: a(:) !< Array to sort
+    integer , intent(in)    :: lo   !< Lower indices
+    integer , intent(in)    :: hi   !< Upper indices
+
+    integer :: pivot_index
+
+    if (lo < hi) then
+      call partition(a, lo, hi, pivot_index)
+      call quicksort(a, lo, pivot_index - 1)
+      call quicksort(a, pivot_index + 1, hi)
+    end if
+
+  end subroutine quicksort
+
+
+  !##################################################################################################
+  !>@brief Partition function for quicksort.
+  !##################################################################################################
+  subroutine partition(a, lo, hi, pivot_index)
+    use FLIES_precision, only : rk
+    implicit none
+    real(rk), intent(inout) :: a(:)        !< Array to partition
+    integer , intent(in)    :: lo, hi      !< Lower and upper indices
+    integer , intent(out)   :: pivot_index !< Index of the pivot after partitioning
+
+    real(rk) :: pivot, temp
+    integer :: i, j
+
+    pivot = a(hi)
+    i = lo - 1
+
+    do j = lo, hi - 1
+      if (a(j) <= pivot) then
+        i = i + 1
+        temp = a(i)
+        a(i) = a(j)
+        a(j) = temp
+      end if
+    end do
+
+    temp = a(i + 1)
+    a(i + 1) = a(hi)
+    a(hi) = temp
+
+    pivot_index = i + 1
+
+  end subroutine partition
 
 end module FLIES_aux_math
