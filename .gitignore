@@ -47,6 +47,7 @@ bin/
 *.igs
 *.vtk
 *.vtp
+*.vtu
 
 # virtual Python environment
 .venv
