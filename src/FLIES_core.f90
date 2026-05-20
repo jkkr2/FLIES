@@ -53,6 +53,7 @@ module FLIES_core
 
   private
   public :: get_greville_from_knot_vector
+  public :: create_clamped_uniform_knot_vector
 
   ! -------------------------------------------------------------------------------------------------
   ! private parameter
@@ -123,5 +124,62 @@ contains
 
     return
   end function get_greville_from_knot_vector
+
+  !####################################################################################################
+  !>@brief Creates a uniform, clamped knot vector for the v-direction.
+  !!
+  !!@details Creates a knot vector with multiplicity = degree+1 at the start and end (clamped),
+  !!         and uniform spacing for interior knots. This is the standard approach for
+  !!         creating open B-spline knot vectors.
+  !!
+  !!         Formula:
+  !!         - First (degree+1) knots = 0.0
+  !!         - Last (degree+1) knots = 1.0
+  !!         - Interior knots uniformly spaced
+  !!
+  !!         inspired by SISL's s1713() and OpenCascade's BSplCLib::BuildKnots().
+  !!
+  !!@author Johannes Rieke
+  !####################################################################################################
+  pure function create_clamped_uniform_knot_vector(num_knots, degree) result(knot_vector)
+    implicit none
+
+    ! parameter
+    integer, intent(in)       :: num_knots          !< total number of knots
+    integer, intent(in)       :: degree             !< degree of spline in v-direction
+    real(rk)                  :: knot_vector(num_knots) !< output knot vector
+
+    ! locals
+    integer :: i
+    integer :: num_interior_knots
+    integer :: order
+
+    order = degree + 1
+
+    ! Compute number of interior knots
+    ! Total knots = (degree+1) + num_interior_knots + (degree+1)
+    num_interior_knots = num_knots - 2 * order
+
+    if (num_interior_knots < 0) then
+      knot_vector = 0.0_rk
+      return
+    end if
+
+    ! Clamped start: first (degree+1) knots = 0.0
+    knot_vector(1:order) = 0.0_rk
+
+    ! Interior knots: uniformly spaced between 0 and 1
+    if (num_interior_knots > 0) then
+      do i = 1, num_interior_knots
+        knot_vector(order + i) = real(i, rk) / real(num_interior_knots + 1, rk)
+      end do
+    end if
+
+    ! Clamped end: last (degree+1) knots = 1.0
+    knot_vector(num_knots - degree:num_knots) = 1.0_rk
+
+    return
+
+  end function create_clamped_uniform_knot_vector
 
 end module FLIES_core
