@@ -52,6 +52,7 @@ module FLIES_export
   public  :: export_to_iges_curve
   public  :: export_to_iges_surface
   public  :: export_to_brep_curve
+  public  :: export_curve_points_to_vtk
 
 
   contains
@@ -460,19 +461,19 @@ module FLIES_export
       else
         i_rational = 1
       end if
-      write(t_field_72,'(7(i0,","),3(ES15.8,","))') IGES_curve_entity,curve_objects(i)%num_cpoints-1,curve_objects(i)%order-1,0,0,&
-                                                    i_rational,0,curve_objects(i)%knot_vector(1:3)
+      write(t_field_72,'(7(i0,","))') IGES_curve_entity,curve_objects(i)%num_cpoints-1,curve_objects(i)%order-1,0,0,&
+                                                    i_rational,0
 
       write(uio,'(a,i0.7,a,i0.7)') t_field_72(1:65),(i-1)*2+1,Parameter_Section,p_count
-      k = k + 3
+      ! k stays at 1 - we write ALL of r1dummy starting from position 1
 
       !>2.3.2 knots, weights and coefficients
-      do j = 1, (size(r1dummy,dim=1)-3)/4
+      do j = 1, (size(r1dummy,dim=1))/4
         p_count = p_count + 1
         write(uio,'(4(ES15.8,","),1X,i0.7,a,i0.7)') r1dummy(k:k+3),(i-1)*2+1,Parameter_Section,p_count
         k = k + 4
       end do
-      remainder = mod((size(r1dummy,dim=1)-3),4)
+      remainder = mod(size(r1dummy,dim=1),4)
       if (remainder.eq.1) then
         p_count = p_count + 1
         write(uio,'(1(ES15.8,";"),49X,i0.7,a,i0.7)') r1dummy(k),  &
@@ -1163,6 +1164,122 @@ module FLIES_export
     return
   end subroutine export_to_brep_curve
 
+
+  !####################################################################################################
+  !>@brief Export discrete curve points to VTK PolyData format (.vtp file).
+  !!
+  !! This subroutine evaluates a B-spline curve at a specified number of points
+  !! and exports them as a polyline in VTK XML PolyData format. Optionally, control
+  !! points can be exported as vertices (rendered as spheres in ParaView).
+  !!
+  !!@author  Johannes Rieke
+  !!@version 0.2
+  !!@date    2024
+  !####################################################################################################
+  subroutine export_curve_points_to_vtk(curve, filename, num_points, plot_c_points)
+    use FLIES_core_curve, only: b_spline_curve
+    implicit none
+
+    ! Parameters
+    class(b_spline_curve), intent(in)           :: curve          !< FLIES curve object
+    character(len=*)     , intent(in)           :: filename       !< filename for VTK file without extension
+    integer              , intent(in)           :: num_points     !< number of points to evaluate along curve
+    logical              , intent(in), optional :: plot_c_points  !< if true, export control points as vertices
+
+    ! Local variables
+    integer                           :: i, uio, total_points, num_c_points
+    real(rk)                          :: param
+    real(rk), dimension(3)            :: point
+    logical                           :: export_c_points
+    character(len=*), parameter       :: file_extension = '.vtp'
+
+    ! Handle optional parameter
+    export_c_points = .true.
+    if (present(plot_c_points)) export_c_points = plot_c_points
+
+    ! Calculate total number of points
+    num_c_points = 0
+    if (export_c_points) num_c_points = curve%num_cpoints
+    total_points = num_points + num_c_points
+
+    ! Open file
+    open(newunit=uio, file=trim(filename)//file_extension)
+
+    ! Write VTK XML header
+    write(uio,'(A)') '<?xml version="1.0"?>'
+    write(uio,'(A)') '<VTKFile type="PolyData" version="1.0" byte_order="LittleEndian">'
+    write(uio,'(A)') '  <PolyData>'
+    write(uio,'(A,I0,A,I0,A,I0,A)') '    <Piece NumberOfPoints="', total_points, &
+                                    '" NumberOfLines="1" NumberOfVerts="', num_c_points, '">'
+
+    ! Write points
+    write(uio,'(A)') '      <Points>'
+    write(uio,'(A)') '        <DataArray type="Float64" NumberOfComponents="3" format="ascii">'
+
+    ! Curve points
+    do i = 1, num_points
+      param = real(i - 1, rk) / real(num_points - 1, rk)
+      point = curve%evaluate(param)
+      write(uio,'(A,3(ES23.15E3,X))') '          ', point(1), point(2), point(3)
+    end do
+
+    ! Control points (if requested)
+    if (export_c_points) then
+      do i = 1, curve%num_cpoints
+        write(uio,'(A,3(ES23.15E3,X))') '          ', curve%c_points(1,i), &
+                                                      curve%c_points(2,i), &
+                                                      curve%c_points(3,i)
+      end do
+    end if
+
+    write(uio,'(A)') '        </DataArray>'
+    write(uio,'(A)') '      </Points>'
+
+    ! Write lines (connectivity for the curve)
+    write(uio,'(A)') '      <Lines>'
+    write(uio,'(A)') '        <DataArray type="Int32" Name="connectivity" format="ascii">'
+    write(uio,'(A)',advance='no') '          '
+    do i = 0, num_points - 1
+      write(uio,'(I0,X)',advance='no') i
+    end do
+    write(uio,'(A)') ''
+    write(uio,'(A)') '        </DataArray>'
+
+    write(uio,'(A)') '        <DataArray type="Int32" Name="offsets" format="ascii">'
+    write(uio,'(A,I0)') '          ', num_points
+    write(uio,'(A)') '        </DataArray>'
+    write(uio,'(A)') '      </Lines>'
+
+    ! Write verts (control points as individual vertices)
+    if (export_c_points) then
+      write(uio,'(A)') '      <Verts>'
+      write(uio,'(A)') '        <DataArray type="Int32" Name="connectivity" format="ascii">'
+      write(uio,'(A)',advance='no') '          '
+      do i = num_points, total_points - 1
+        write(uio,'(I0,X)',advance='no') i
+      end do
+      write(uio,'(A)') ''
+      write(uio,'(A)') '        </DataArray>'
+
+      write(uio,'(A)') '        <DataArray type="Int32" Name="offsets" format="ascii">'
+      write(uio,'(A)',advance='no') '          '
+      do i = 1, num_c_points
+        write(uio,'(I0,X)',advance='no') i
+      end do
+      write(uio,'(A)') ''
+      write(uio,'(A)') '        </DataArray>'
+      write(uio,'(A)') '      </Verts>'
+    end if
+
+    ! Close tags
+    write(uio,'(A)') '    </Piece>'
+    write(uio,'(A)') '  </PolyData>'
+    write(uio,'(A)') '</VTKFile>'
+
+    close(uio)
+
+    return
+  end subroutine export_curve_points_to_vtk
 
 
 end module FLIES_export
