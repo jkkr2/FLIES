@@ -51,6 +51,7 @@ module FLIES_core_surface
     procedure, pass(this), private :: evaluate_surface_at_parameter
     procedure, pass(this), private :: evaluate_surface_at_parameters
     generic, public :: evaluate => evaluate_surface_at_parameter, evaluate_surface_at_parameters
+    procedure, pass(this), public  :: evaluate_derivs          => evaluate_surface_derivatives
     procedure, pass(this), public  :: area                     => calc_surface_area
     procedure, pass(this), public  :: closest_point            => find_closest_point
   end type b_spline_surface
@@ -620,6 +621,79 @@ contains
   end function extract_curve_from_surface
 
   !####################################################################################################
+  !>@brief Evaluate partial derivatives of a B-spline surface at (u,v).
+  !!
+  !! Computes dS/du and dS/dv analytically using the B-spline derivative basis functions.
+  !! This method uses the analytical derivative formula (Piegl & Tiller, Eq. A2.3):
+  !! \f[
+  !!   \frac{\partial \mathbf{S}}{\partial u}(u,v) = \sum_i \sum_j N'_{i,p}(u) \, N_{j,q}(v) \, \mathbf{P}_{i,j}
+  !! \f]
+  !! \f[
+  !!   \frac{\partial \mathbf{S}}{\partial v}(u,v) = \sum_i \sum_j N_{i,p}(u) \, N'_{j,q}(v) \, \mathbf{P}_{i,j}
+  !! \f]
+  !!
+  !!@author Johannes Rieke
+  !####################################################################################################
+  subroutine evaluate_surface_derivatives(this, u, v, deriv_u, deriv_v)
+    use FLIES_core_basis_functions, only: BasisFunctionAllFO, BasisFunctionDerAllFO
+    implicit none
+    ! parameters
+    class(b_spline_surface), intent(in)  :: this       !< The B-spline surface
+    real(rk),                intent(in)  :: u          !< Parameter u
+    real(rk),                intent(in)  :: v          !< Parameter v
+    real(rk),                intent(out) :: deriv_u(3) !< Partial derivative dS/du
+    real(rk),                intent(out) :: deriv_v(3) !< Partial derivative dS/dv
+    ! local variables
+    integer  :: kidx_u, kidx_v
+    integer  :: iu, iv
+    real(rk), allocatable :: BasU(:), BasV(:)
+    real(rk), allocatable :: DerBasU(:), DerBasV(:)
+
+    if (u < 0.0_rk .or. u > 1.0_rk) then
+      write(*,'("evaluate_surface_derivatives: u parameter outside [0,1]: ",ES16.8)') u
+      deriv_u = 0.0_rk
+      deriv_v = 0.0_rk
+      return
+    end if
+    if (v < 0.0_rk .or. v > 1.0_rk) then
+      write(*,'("evaluate_surface_derivatives: v parameter outside [0,1]: ",ES16.8)') v
+      deriv_u = 0.0_rk
+      deriv_v = 0.0_rk
+      return
+    end if
+
+    ! Find knot span indices
+    kidx_u = find_knot_span_index_surface(this%degree(1), this%knot_vector%u, u)
+    kidx_v = find_knot_span_index_surface(this%degree(2), this%knot_vector%v, v)
+
+    ! Evaluate basis functions and their derivatives
+    allocate(BasU(this%order(1)))
+    allocate(BasV(this%order(2)))
+    allocate(DerBasU(this%order(1)))
+    allocate(DerBasV(this%order(2)))
+
+    BasU    = BasisFunctionAllFO   (this%degree(1), this%knot_vector%u, kidx_u, u)
+    BasV    = BasisFunctionAllFO   (this%degree(2), this%knot_vector%v, kidx_v, v)
+    DerBasU = BasisFunctionDerAllFO(this%degree(1), this%knot_vector%u, kidx_u, u)
+    DerBasV = BasisFunctionDerAllFO(this%degree(2), this%knot_vector%v, kidx_v, v)
+
+    ! Compute partial derivatives
+    deriv_u = 0.0_rk
+    deriv_v = 0.0_rk
+    do iv = 1, this%order(2)
+      do iu = 1, this%order(1)
+        deriv_u = deriv_u + DerBasU(iu) * BasV(iv) * &
+                  this%c_points(1:this%dimension, kidx_u-this%order(1)+iu, kidx_v-this%order(2)+iv)
+        deriv_v = deriv_v + BasU(iu) * DerBasV(iv) * &
+                  this%c_points(1:this%dimension, kidx_u-this%order(1)+iu, kidx_v-this%order(2)+iv)
+      end do
+    end do
+
+    deallocate(BasU, BasV, DerBasU, DerBasV)
+
+  end subroutine evaluate_surface_derivatives
+
+  !####################################################################################################
   !>@brief   Insert a knot r times into a B-spline surface in u- or v-direction.
   !!@author  Johannes Rieke
   !!@version 0.1
@@ -1082,9 +1156,13 @@ contains
   !! the surface and the target point. This is a numerical optimization method that
   !! iteratively moves in the direction of steepest descent of the distance function.
   !!
-  !! The gradient of squared distance D² = ||S(u,v) - P||² is:
-  !!   ∂D²/∂u = 2(S - P) · ∂S/∂u
-  !!   ∂D²/∂v = 2(S - P) · ∂S/∂v
+  !! The gradient of squared distance \f$D^2 = \|\mathbf{S}(u,v) - \mathbf{P}\|^2\f$ is:
+  !! \f[
+  !!   \frac{\partial D^2}{\partial u} = 2(\mathbf{S} - \mathbf{P}) \cdot \frac{\partial \mathbf{S}}{\partial u}
+  !! \f]
+  !! \f[
+  !!   \frac{\partial D^2}{\partial v} = 2(\mathbf{S} - \mathbf{P}) \cdot \frac{\partial \mathbf{S}}{\partial v}
+  !! \f]
   !!
   !! This method is useful for:
   !! - Point projection onto surfaces
