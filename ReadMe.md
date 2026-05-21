@@ -45,10 +45,10 @@ Further, CMake is needed to build the library.
 
   * [GNU Fortran (`gfortran`)](https://gcc.gnu.org/fortran/)
   * [Intel Fortran Compiler (`ifx`)](https://www.intel.com/content/www/us/en/developer/tools/oneapi/hpc-toolkit.html)
-  * [CMake](https://cmake.org/) >= version 3.20
+  * [CMake](https://cmake.org/) >= version 3.20 or [Fortran Package Manager (fpm)](https://fpm.fortran-lang.org/) >= version 0.8.0
   * Optionally, for visualisation Jacob Williams' [pyplot-fortran](https://github.com/jacobwilliams/pyplot-fortran) can be used.
 
-### Build with CMake (Recommended)
+### Build with CMake
 
 A modern CMake-based build system is now available. This is the recommended approach for building on GNU/Linux and other platforms:
 
@@ -77,6 +77,57 @@ and
 cmake --preset ifx-release
 cmake --build --preset examples-ifx-release
 ```
+
+### Build with Fortran Package Manager (fpm)
+
+An alternative build system using the Fortran Package Manager (fpm) is also available. This provides a simpler, more portable build experience.
+
+#### GNU/Linux with gfortran (default)
+
+Build the library:
+```sh
+fpm build
+```
+
+Build and run examples:
+```sh
+fpm run --example example_Bezier
+fpm run --example example_BSpline
+fpm run --example example_surface
+fpm run --example example_intersection
+fpm run --example example_blend_curve
+fpm run --example example_cs_intersection
+```
+
+For a release build with optimizations:
+```sh
+fpm build --profile release
+fpm run --example example_Bezier --profile release
+```
+
+#### GNU/Linux with Intel ifx
+
+Use the `ifx-linux` profile:
+```sh
+fpm build --profile release --flag "-compiler ifx"
+fpm run --example example_Bezier --profile ifx-linux
+```
+
+#### Windows with Intel ifx
+
+Use the `ifx-windows` profile:
+```sh
+fpm build --profile ifx-windows
+fpm run --example example_Bezier --profile ifx-windows
+```
+
+For debug builds on Windows:
+```sh
+fpm build --profile debug --compiler ifx
+fpm run --example example_Bezier --profile debug
+```
+
+**Note:** The examples use [pyplot-fortran](https://github.com/jacobwilliams/pyplot-fortran) for visualization, which is automatically fetched by fpm as a dev-dependency. No manual installation is required.
 
 
 ### Work with VSCode

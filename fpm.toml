@@ -1,0 +1,141 @@
+name = "FLIES"
+version = "0.1.0"
+license = "BSD-3-Clause"
+author = "Johannes Rieke"
+maintainer = "jkkr2@github.com"
+copyright = "2026 Johannes Rieke"
+description = "FLIES - Fortran Library for Interpolating and Evaluating Splines"
+categories = ["mathematics", "geometry", "splines"]
+keywords = ["fortran", "splines", "b-splines", "nurbs", "interpolation", "geometry"]
+homepage = "https://github.com/jkkr2/FLIES"
+
+[build]
+auto-executables = false
+auto-tests = false
+auto-examples = false
+
+[install]
+library = true
+
+[fortran]
+implicit-typing = false
+implicit-external = false
+source-form = "free"
+
+[preprocess]
+[preprocess.cpp]
+
+[dependencies]
+openmp = "*"
+
+[dev-dependencies]
+# pyplot-fortran for visualization in examples
+pyplot-fortran = { git = "https://github.com/jacobwilliams/pyplot-fortran.git" }
+
+# Library configuration
+[library]
+source-dir = "src"
+include-dir = "include"
+build-script = ""
+
+# Example executables
+[[example]]
+name = "example_Bezier"
+source-dir = "examples/src"
+main = "example_Bezier.f90"
+
+[[example]]
+name = "example_BSpline"
+source-dir = "examples/src"
+main = "example_BSpline.f90"
+
+[[example]]
+name = "example_surface"
+source-dir = "examples/src"
+main = "example_surface.f90"
+
+[[example]]
+name = "example_intersection"
+source-dir = "examples/src"
+main = "example_intersection.f90"
+
+[[example]]
+name = "example_blend_curve"
+source-dir = "examples/src"
+main = "example_blend_curve.f90"
+
+[[example]]
+name = "example_cs_intersection"
+source-dir = "examples/src"
+main = "example_cs_intersection.f90"
+
+# ============================================================================
+# Compiler Configuration
+# ============================================================================
+# NOTE: fpm version 0.13 does not support [profile] sections.
+# Profile support was added in fpm 0.10+. Please upgrade fpm if you need it.
+#
+# For fpm 0.13, use the --compiler and --flag options directly:
+#
+# USAGE EXAMPLES:
+# ---------------
+#
+# GNU Fortran (gfortran):
+#   Release build:
+#     fpm build --compiler gfortran --flag "-O2 -fimplicit-none -Wrealloc-lhs -fopenmp -ffree-form -ffree-line-length-none"
+#   Debug build:
+#     fpm build --compiler gfortran --flag "-g -fcheck=all -fimplicit-none -Wall -Wextra -Wrealloc-lhs -fopenmp -ffree-form -ffree-line-length-none -fbacktrace"
+#   Run example:
+#     fpm run example_BSpline --compiler gfortran --flag "-O2 -fimplicit-none -Wrealloc-lhs -fopenmp -ffree-form -ffree-line-length-none"
+#
+#   Note: If you get line-truncation warnings, the -ffree-line-length-none flag should handle it.
+#         If you still see errors, explicitly disable the warning:
+#     fpm build --compiler gfortran --flag "-O2 -fimplicit-none -Wrealloc-lhs -fopenmp -ffree-form -ffree-line-length-none -Wno-error=line-truncation"
+#
+# Intel Fortran Compiler (ifx) - Linux/macOS:
+#   Release:
+#     fpm build --compiler ifx --flag "-O2 -implicitnone -qopenmp -free -extend-source -assume realloc_lhs"
+#   Debug:
+#     fpm build --compiler ifx --flag "-g -traceback -check all -implicitnone -warn all -free -extend-source -assume realloc_lhs"
+#
+# Intel Fortran Compiler (ifx) - Windows:
+#   Release:
+#     fpm build --compiler ifx --flag "/O2 /Qimplicit-none /Qopenmp /free /extend-source /assume:realloc_lhs"
+#   Debug:
+#     fpm build --compiler ifx --flag "/debug:full /traceback /check:all /Qimplicit-none /warn:all /free /extend-source /assume:realloc_lhs"
+#
+# Intel Fortran Compiler Classic (ifort) - Linux/macOS:
+#   Release:
+#     fpm build --compiler ifort --flag "-O2 -implicitnone -qopenmp -free -extend-source -assume realloc_lhs"
+#   Debug:
+#     fpm build --compiler ifort --flag "-g -traceback -check all -implicitnone -warn all -free -extend-source -assume realloc_lhs"
+#
+# Intel Fortran Compiler Classic (ifort) - Windows:
+#   Release:
+#     fpm build --compiler ifort --flag "/O2 /Qimplicit-none /Qopenmp /free /extend-source /assume:realloc_lhs"
+#   Debug:
+#     fpm build --compiler ifort --flag "/debug:full /traceback /check:all /Qimplicit-none /warn:all /free /extend-source /assume:realloc_lhs"
+#
+# NVIDIA Fortran Compiler (nvfortran):
+#   Release:
+#     fpm build --compiler nvfortran --flag "-O2 -Mdclchk -mp -Mfree"
+#   Debug:
+#     fpm build --compiler nvfortran --flag "-g -C -Mdclchk -Mbounds -Mchkptr -Minform=inform -Mfree -traceback"
+#
+# NAG Fortran Compiler (nagfor):
+#   Release:
+#     fpm build --compiler nagfor --flag "-O2 -free -openmp"
+#   Debug:
+#     fpm build --compiler nagfor --flag "-g -C=all -free -openmp -gline"
+#
+# TIPS:
+# - For fpm 0.13, set FPM_COMPILER environment variable:
+#     Windows:   set FPM_COMPILER=ifx
+#     Linux/Mac: export FPM_COMPILER=ifx
+# - Set FPM_FFLAGS for default flags:
+#     Windows:   set FPM_FFLAGS="/O2 /Qopenmp /free /extend-source /assume:realloc_lhs"
+#     Linux/Mac: export FPM_FFLAGS="-O2 -qopenmp -free -extend-source -assume realloc_lhs"
+# - Or use --compiler flag directly: fpm build --compiler ifx --flag "..."
+# - Multiple --flag options can be used: --flag "-O2" --flag "-fopenmp"
+# - Upgrade fpm to version 0.10+ for [profile] section support
+# ============================================================================
