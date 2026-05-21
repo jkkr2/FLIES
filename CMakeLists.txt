@@ -30,6 +30,8 @@ set(FLIES_SOURCES
   src/FLIES_core_fitting.f90
   src/FLIES_core_wrappers.f90
   src/FLIES_core_intersection.f90
+  src/FLIES_blend_curves.f90
+  src/FLIES_curve_refinement.f90
   src/FLIES_export.f90
 )
 
@@ -98,6 +100,30 @@ set_target_properties(example_intersection PROPERTIES
   RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
 )
 install(TARGETS example_intersection DESTINATION bin)
+
+# Create standalone example_blend_curve executable
+add_executable(example_blend_curve 
+  examples/src/example_blend_curve.f90 
+  ${EXAMPLE_HELPERS}
+)
+target_link_libraries(example_blend_curve PRIVATE FLIES pyplot)
+add_dependencies(example_blend_curve FLIES pyplot)
+set_target_properties(example_blend_curve PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
+)
+install(TARGETS example_blend_curve DESTINATION bin)
+
+# Create standalone example_cs_intersection executable
+add_executable(example_cs_intersection 
+  examples/src/example_cs_intersection.f90 
+  ${EXAMPLE_HELPERS}
+)
+target_link_libraries(example_cs_intersection PRIVATE FLIES pyplot)
+add_dependencies(example_cs_intersection FLIES pyplot)
+set_target_properties(example_cs_intersection PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
+)
+install(TARGETS example_cs_intersection DESTINATION bin)
 
 # Optional: Install FLIES library
 install(TARGETS FLIES
