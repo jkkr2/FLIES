@@ -10,9 +10,9 @@ program example_BSpline
   use FLIES_core_fitting, only : b_spline_interpolation
   use FLIES_export, only : export_to_iges_curve, export_to_brep_curve
   use FLIES_aux_math, only : gaussquad
-  use pyplot_module, only : pyplot
   use ISO_FORTRAN_ENV, only : ERROR_UNIT, OUTPUT_UNIT
   use mod_plot_base_functions
+  use pyplot_module, only : pyplot
   implicit none
 
   type(b_spline_interpolation)      :: bspline_crv(2)
@@ -42,7 +42,7 @@ program example_BSpline
   !> set defaults
   example_data_id_opt = 1
   plot_basis_opt = .false.
-  
+
   !> parse command line arguments
   num_args = command_argument_count()
   iarg = 1
@@ -90,7 +90,7 @@ program example_BSpline
   write(*,'("  - Plot basis       : ", L1)') plot_basis_opt
   write(*,'("  - 3D mode          : ", L1)') threeD
   write(*,*)
-  
+
   write(*,'("- Running B-Spline global interpolation with centripetal parameterization...")')
 
   !> Initialize: parameterization and base parameters
