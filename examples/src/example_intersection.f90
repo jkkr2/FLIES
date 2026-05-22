@@ -14,7 +14,7 @@
 program example_intersection
   use FLIES_precision         , only: rk
   use FLIES_core_fitting      , only: b_spline_interpolation
-  use FLIES_core_wrappers     , only: datum_plane_surface
+  use FLIES_core_surface      , only: datum_plane_surface
   use FLIES_core_intersection , only: intersect_curve_plane
   use FLIES_export            , only: export_to_iges_curve, export_to_iges_surface, &
                                       export_curve_points_to_vtk

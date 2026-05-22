@@ -30,8 +30,7 @@
 module FLIES_core_intersection
   use FLIES_precision    , only: rk, eps
   use FLIES_core_curve   , only: b_spline_curve
-  use FLIES_core_surface , only: b_spline_surface
-  use FLIES_core_wrappers, only: datum_plane_surface
+  use FLIES_core_surface , only: b_spline_surface, datum_plane_surface
   implicit none
 
   private
