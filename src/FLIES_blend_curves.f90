@@ -39,10 +39,11 @@
 !####################################################################################################
 
 module FLIES_blend_curves
-  use FLIES_precision   , only: rk, eps
-  use FLIES_core        , only: create_clamped_uniform_knot_vector
-  use FLIES_core_curve  , only: b_spline_curve
-  use FLIES_core_surface, only: b_spline_surface
+  use FLIES_precision        , only: rk, eps
+  use FLIES_core             , only: create_clamped_uniform_knot_vector
+  use FLIES_core_curve       , only: b_spline_curve
+  use FLIES_core_surface     , only: b_spline_surface
+  use FLIES_curve_refinement , only: harmonize_curves_by_resampling
   implicit none
 
   private
@@ -288,129 +289,7 @@ contains
   end subroutine blend_curves_to_surface_auto
 
 
-  !####################################################################################################
-  !>@brief Harmonizes curves by resampling at unified parameters and recreating with shared knot vector.
-  !!
-  !!@details This is the key insight for robust curve harmonization:
-  !!         Instead of inserting knots into existing curves (which can accumulate error),
-  !!         we resample all curves at the same parameter values and recreate them with
-  !!         an identical knot vector. This ensures:
-  !!         - All curves have exactly the same knot vector
-  !!         - Control points at the same index represent corresponding geometric locations
-  !!         - Surface blending is geometrically correct
-  !!
-  !!         Algorithm:
-  !!         1. Create unified parameter distribution (uniform spacing)
-  !!         2. Evaluate all input curves at these parameters
-  !!         3. Create first curve from resampled points (establishes reference knot vector)
-  !!         4. Recreate all other curves with the same knot vector and parameterization
-  !!
-  !!@author Johannes Rieke
-  !####################################################################################################
-  subroutine harmonize_curves_by_resampling(curves, num_samples, verbose)
-    implicit none
 
-    ! parameters
-    type(b_spline_curve), intent(inout) :: curves(:)    !< Array of curves to harmonize (modified in place)
-    integer, intent(in)                 :: num_samples  !< Number of points to resample for each curve
-    logical, intent(in)                 :: verbose      !< Print progress information
-
-    ! locals
-    integer :: i, j, num_curves, dimension, degree
-    real(rk), allocatable :: unified_params(:)
-    real(rk), allocatable :: resampled_points(:,:,:)
-    real(rk), allocatable :: unified_knot_vector(:)
-    real(rk), allocatable :: unified_parameter_list(:)
-    real(rk) :: u_param
-
-    num_curves = size(curves)
-    dimension = curves(1)%dimension
-    degree = curves(1)%degree
-
-    ! Validate basic compatibility (degree, dimension, rationality must match)
-    do i = 2, num_curves
-      if (curves(i)%degree /= degree) then
-        write(*,'("harmonize_curves_by_resampling ERROR: Curve ",I0," has degree ",I0,", expected ",I0)') &
-          i, curves(i)%degree, degree
-        stop
-      end if
-      if (curves(i)%dimension /= dimension) then
-        write(*,'("harmonize_curves_by_resampling ERROR: Curve ",I0," has dimension ",I0,", expected ",I0)') &
-          i, curves(i)%dimension, dimension
-        stop
-      end if
-      if (curves(i)%rational .neqv. curves(1)%rational) then
-        write(*,'("harmonize_curves_by_resampling ERROR: Curve ",I0," rationality mismatch")') i
-        stop
-      end if
-    end do
-
-    if (verbose) then
-      write(*,'(A,I0,A,I0,A)') '    Resampling ', num_curves, ' curves at ', num_samples, ' unified parameters...'
-    end if
-
-    ! Step 1: Create unified parameter distribution (uniform)
-    allocate(unified_params(num_samples))
-    do i = 1, num_samples
-      unified_params(i) = real(i - 1, rk) / real(num_samples - 1, rk)
-    end do
-
-    ! Step 2: Resample all curves at unified parameters
-    allocate(resampled_points(dimension, num_samples, num_curves))
-    do i = 1, num_curves
-      do j = 1, num_samples
-        u_param = unified_params(j)
-        resampled_points(:, j, i) = curves(i)%evaluate(u_param)
-      end do
-    end do
-
-    ! Step 3: Recreate first curve to establish unified knot vector
-    if (allocated(curves(1)%knot_vector)) deallocate(curves(1)%knot_vector)
-    if (allocated(curves(1)%parameter_list)) deallocate(curves(1)%parameter_list)
-    if (allocated(curves(1)%c_points)) deallocate(curves(1)%c_points)
-
-    call curves(1)%create(degree, resampled_points(:, :, 1), &
-                          rational=curves(1)%rational, method='centripetal')
-
-    ! Store unified knot vector and parameters
-    allocate(unified_knot_vector(curves(1)%num_knots))
-    allocate(unified_parameter_list(curves(1)%num_cpoints))
-    unified_knot_vector = curves(1)%knot_vector
-    unified_parameter_list = curves(1)%parameter_list
-
-    if (verbose) then
-      write(*,'(A,I0,A)') '    Unified knot vector has ', size(unified_knot_vector), ' knots'
-      write(*,'(A,I0,A)') '    Each curve has ', curves(1)%num_cpoints, ' control points'
-    end if
-
-    ! Step 4: Recreate all other curves with unified knot vector
-    do i = 2, num_curves
-      ! Deallocate old curve data
-      if (allocated(curves(i)%knot_vector)) deallocate(curves(i)%knot_vector)
-      if (allocated(curves(i)%parameter_list)) deallocate(curves(i)%parameter_list)
-      if (allocated(curves(i)%c_points)) deallocate(curves(i)%c_points)
-
-      ! Initialize with resampled points
-      call curves(i)%initialize(degree, .false., .false., resampled_points(:, :, i))
-
-      ! Use unified knot vector and parameters
-      allocate(curves(i)%knot_vector(size(unified_knot_vector)))
-      allocate(curves(i)%parameter_list(size(unified_parameter_list)))
-      curves(i)%knot_vector = unified_knot_vector
-      curves(i)%parameter_list = unified_parameter_list
-      curves(i)%num_knots = size(unified_knot_vector)
-
-      ! Calculate control points with unified parameterization
-      call curves(i)%calculate_control_points(resampled_points(:, :, i))
-    end do
-
-    ! Cleanup
-    deallocate(unified_params)
-    deallocate(resampled_points)
-    deallocate(unified_knot_vector)
-    deallocate(unified_parameter_list)
-
-  end subroutine harmonize_curves_by_resampling
 
 
   !####################################################################################################

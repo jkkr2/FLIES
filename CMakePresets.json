@@ -55,7 +55,8 @@
         "example_surface",
         "example_intersection",
         "example_blend_curve",
-        "example_cs_intersection"
+        "example_cs_intersection",
+        "example_skin_surface"
       ]
     },
     {
@@ -68,7 +69,8 @@
         "example_surface",
         "example_intersection",
         "example_blend_curve",
-        "example_cs_intersection"
+        "example_cs_intersection",
+        "example_skin_surface"
       ]
     },
     {
@@ -81,7 +83,8 @@
         "example_surface",
         "example_intersection",
         "example_blend_curve",
-        "example_cs_intersection"
+        "example_cs_intersection",
+        "example_skin_surface"
       ]
     },
     {
@@ -94,7 +97,8 @@
         "example_surface",
         "example_intersection",
         "example_blend_curve",
-        "example_cs_intersection"
+        "example_cs_intersection",
+        "example_skin_surface"
       ]
     }
   ]

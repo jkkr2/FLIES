@@ -14,7 +14,8 @@
 !!@author Johannes Rieke
 !####################################################################################################
 module FLIES_curve_refinement
-  use FLIES_precision, only: rk, eps
+  use FLIES_precision , only: rk, eps
+  use FLIES_core      , only: get_greville_from_knot_vector
   use FLIES_core_curve, only: b_spline_curve, insert_knot_b_spline_curve
   implicit none
 
@@ -22,6 +23,9 @@ module FLIES_curve_refinement
 
   public :: harmonize_curve_knot_vectors
   public :: refine_curve_to_knot_vector
+  public :: harmonize_curves_by_resampling
+  public :: harmonize_curves_by_lcm_knots
+  public :: merge_knot_vectors_lcm
 
 contains
 
@@ -175,30 +179,338 @@ contains
     real(rk)            , intent(in ) :: target_knots(:) !< Target knot vector to match
     type(b_spline_curve), intent(out) :: refined         !< Refined curve with target knot vector
 
-    integer :: i, j, multiplicity, insertions
+    integer :: i, multiplicity, insertions
     real(rk) :: knot_value
     type(b_spline_curve) :: temp_curve
 
-    ! Start with original curve
     refined = curve
 
-    ! For each knot in target that needs higher multiplicity in current curve
     do i = 1, size(target_knots)
       knot_value = target_knots(i)
 
-      ! Count multiplicity in current refined curve
       multiplicity = count(abs(refined%knot_vector - knot_value) < eps)
 
-      ! Count required multiplicity in target
       insertions = count(abs(target_knots - knot_value) < eps) - multiplicity
 
-      ! Insert knot if needed
       if (insertions > 0) then
         call insert_knot_b_spline_curve(refined, knot_value, insertions, temp_curve)
+
+        if (allocated(refined%knot_vector)) deallocate(refined%knot_vector)
+        if (allocated(refined%c_points)) deallocate(refined%c_points)
+        if (allocated(refined%parameter_list)) deallocate(refined%parameter_list)
+
         refined = temp_curve
       end if
     end do
 
   end subroutine refine_curve_to_knot_vector
+
+
+  !##################################################################################################
+  !>@brief Harmonizes curves by resampling at unified parameters then re-interpolating at
+  !!       the Greville abscissae of the resulting unified basis.
+  !!
+  !!@details Evaluates every curve at num_samples uniformly-spaced parameters, fits the first
+  !!         curve to establish a unified knot vector and Greville abscissae, then re-interpolates
+  !!         every curve (including curve 1) at those Greville sites on the unified basis.
+  !!         This is the Phase-A step of the Lsurf harmonization pipeline.
+  !!
+  !!@param curves      Input/output curves (modified in place)
+  !!@param num_samples Number of uniform sample points used to establish the unified basis
+  !!@param verbose     Print progress
+  !!@author Johannes Rieke
+  !##################################################################################################
+  subroutine harmonize_curves_by_resampling(curves, num_samples, verbose)
+    implicit none
+
+    type(b_spline_curve), intent(inout) :: curves(:)
+    integer             , intent(in   ) :: num_samples
+    logical             , intent(in   ) :: verbose
+
+    integer :: i, j, num_curves, dimension, degree
+    real(rk), allocatable :: unified_params(:)
+    real(rk), allocatable :: resampled_points(:,:,:)
+    real(rk), allocatable :: unified_knot_vector(:)
+    real(rk), allocatable :: unified_parameter_list(:)
+    real(rk), allocatable :: greville_eval(:,:)
+    real(rk) :: u_param
+
+    num_curves = size(curves)
+    dimension  = curves(1)%dimension
+    degree     = curves(1)%degree
+
+    do i = 2, num_curves
+      if (curves(i)%degree /= degree) then
+        write(*,'("harmonize_curves_by_resampling ERROR: degree mismatch at curve ",I0)') i
+        stop
+      end if
+      if (curves(i)%dimension /= dimension) then
+        write(*,'("harmonize_curves_by_resampling ERROR: dimension mismatch at curve ",I0)') i
+        stop
+      end if
+      if (curves(i)%rational .neqv. curves(1)%rational) then
+        write(*,'("harmonize_curves_by_resampling ERROR: rationality mismatch at curve ",I0)') i
+        stop
+      end if
+    end do
+
+    if (verbose) then
+      write(*,'(A,I0,A,I0,A)') '      Resampling ', num_curves, ' curves at ', num_samples, ' unified parameters...'
+    end if
+
+    allocate(unified_params(num_samples))
+    do i = 1, num_samples
+      unified_params(i) = real(i - 1, rk) / real(num_samples - 1, rk)
+    end do
+
+    allocate(resampled_points(dimension, num_samples, num_curves))
+    do i = 1, num_curves
+      do j = 1, num_samples
+        u_param = unified_params(j)
+        resampled_points(:, j, i) = curves(i)%evaluate(u_param)
+      end do
+    end do
+
+    ! Recreate curve 1 to establish the unified knot vector
+    if (allocated(curves(1)%knot_vector))    deallocate(curves(1)%knot_vector)
+    if (allocated(curves(1)%parameter_list)) deallocate(curves(1)%parameter_list)
+    if (allocated(curves(1)%c_points))       deallocate(curves(1)%c_points)
+
+    call curves(1)%create(degree, resampled_points(:, :, 1), &
+                          rational=curves(1)%rational, method='centripetal')
+
+    allocate(unified_knot_vector(curves(1)%num_knots))
+    unified_knot_vector = curves(1)%knot_vector
+
+    ! Use Greville abscissae as interpolation parameters (matches Lsurf: bustar = bu.greville())
+    allocate(unified_parameter_list(curves(1)%num_cpoints))
+    unified_parameter_list = get_greville_from_knot_vector(degree, curves(1)%num_cpoints, unified_knot_vector)
+
+    if (verbose) then
+      write(*,'(A,I0,A)') '      Unified knot vector has ', size(unified_knot_vector), ' knots'
+      write(*,'(A,I0,A)') '      Each curve has ', curves(1)%num_cpoints, ' control points'
+      write(*,'(A)') '      Re-interpolating all curves at Greville abscissae...'
+    end if
+
+    allocate(greville_eval(dimension, curves(1)%num_cpoints))
+
+    ! Re-evaluate curve 1 at its own Greville sites and recompute control points
+    do j = 1, curves(1)%num_cpoints
+      greville_eval(:, j) = curves(1)%evaluate(unified_parameter_list(j))
+    end do
+    deallocate(curves(1)%parameter_list)
+    allocate(curves(1)%parameter_list(size(unified_parameter_list)))
+    curves(1)%parameter_list = unified_parameter_list
+    if (allocated(curves(1)%c_points)) deallocate(curves(1)%c_points)
+    call curves(1)%calculate_control_points(greville_eval)
+
+    ! For curves 2..N: evaluate BEFORE overwriting, then re-interpolate on the unified basis
+    do i = 2, num_curves
+      do j = 1, size(unified_parameter_list)
+        greville_eval(:, j) = curves(i)%evaluate(unified_parameter_list(j))
+      end do
+
+      if (allocated(curves(i)%knot_vector))    deallocate(curves(i)%knot_vector)
+      if (allocated(curves(i)%parameter_list)) deallocate(curves(i)%parameter_list)
+      if (allocated(curves(i)%c_points))       deallocate(curves(i)%c_points)
+
+      call curves(i)%initialize(degree, .false., .false., greville_eval)
+
+      allocate(curves(i)%knot_vector(size(unified_knot_vector)))
+      allocate(curves(i)%parameter_list(size(unified_parameter_list)))
+      curves(i)%knot_vector    = unified_knot_vector
+      curves(i)%parameter_list = unified_parameter_list
+      curves(i)%num_knots      = size(unified_knot_vector)
+
+      call curves(i)%calculate_control_points(greville_eval)
+    end do
+
+    deallocate(unified_params, resampled_points, unified_knot_vector, unified_parameter_list, greville_eval)
+
+  end subroutine harmonize_curves_by_resampling
+
+
+  !##################################################################################################
+  !>@brief Harmonizes curves using the LCM of all knot vectors then re-interpolates at Greville sites.
+  !!
+  !!@details Phase-B of the Lsurf pipeline. Merges all input knot vectors with maximum multiplicity
+  !!         at each break (preserving sharp features), then re-interpolates every curve at the
+  !!         Greville abscissae of the combined basis.
+  !!
+  !!@param curves   Input/output curves (modified in place)
+  !!@param verbose  Print progress
+  !!@author Johannes Rieke
+  !##################################################################################################
+  subroutine harmonize_curves_by_lcm_knots(curves, verbose)
+    implicit none
+
+    type(b_spline_curve), intent(inout) :: curves(:)
+    logical             , intent(in   ) :: verbose
+
+    integer :: i, j, num_curves, dimension, degree, unified_ncp
+    real(rk), allocatable :: lcm_kv(:), merged_kv(:)
+    real(rk), allocatable :: unified_parameter_list(:)
+    real(rk), allocatable :: greville_eval(:,:)
+
+    num_curves = size(curves)
+    dimension  = curves(1)%dimension
+    degree     = curves(1)%degree
+
+    ! Build LCM knot vector: union with max multiplicity at each break
+    allocate(lcm_kv, source=curves(1)%knot_vector)
+    do i = 2, num_curves
+      call merge_knot_vectors_lcm(lcm_kv, curves(i)%knot_vector, merged_kv)
+      call move_alloc(merged_kv, lcm_kv)
+    end do
+
+    unified_ncp = size(lcm_kv) - degree - 1
+
+    if (verbose) then
+      write(*,'(A,I0,A)') '      LCM knot vector has ', size(lcm_kv), ' knots'
+      write(*,'(A,I0,A)') '      Each curve will have ', unified_ncp, ' control points'
+      write(*,'(A)') '      Re-interpolating all curves at Greville abscissae...'
+    end if
+
+    allocate(unified_parameter_list(unified_ncp))
+    unified_parameter_list = get_greville_from_knot_vector(degree, unified_ncp, lcm_kv)
+
+    allocate(greville_eval(dimension, unified_ncp))
+
+    do i = 1, num_curves
+      do j = 1, unified_ncp
+        greville_eval(:, j) = curves(i)%evaluate(unified_parameter_list(j))
+      end do
+
+      if (allocated(curves(i)%knot_vector))    deallocate(curves(i)%knot_vector)
+      if (allocated(curves(i)%parameter_list)) deallocate(curves(i)%parameter_list)
+      if (allocated(curves(i)%c_points))       deallocate(curves(i)%c_points)
+
+      call curves(i)%initialize(degree, .false., .false., greville_eval)
+
+      allocate(curves(i)%knot_vector(size(lcm_kv)))
+      allocate(curves(i)%parameter_list(unified_ncp))
+      curves(i)%knot_vector    = lcm_kv
+      curves(i)%parameter_list = unified_parameter_list
+      curves(i)%num_knots      = size(lcm_kv)
+
+      call curves(i)%calculate_control_points(greville_eval)
+    end do
+
+    deallocate(lcm_kv, unified_parameter_list, greville_eval)
+
+  end subroutine harmonize_curves_by_lcm_knots
+
+
+  !##################################################################################################
+  !>@brief Computes the LCM knot vector of two knot vectors.
+  !!
+  !!@details Knot values present in both inputs are kept with the MAXIMUM multiplicity;
+  !!         knot values present in only one input are included unchanged.
+  !!         Equivalent to lcm_knots() from spline_tools.py.
+  !!         Tolerance: 1e-10.
+  !!
+  !!@author Johannes Rieke
+  !##################################################################################################
+  subroutine merge_knot_vectors_lcm(kv1, kv2, kv_out)
+    implicit none
+
+    real(rk), intent(in)               :: kv1(:), kv2(:)
+    real(rk), allocatable, intent(out) :: kv_out(:)
+
+    integer, parameter  :: MAX_KNOTS = 2048
+    real(rk), parameter :: KV_TOL    = 1.0e-10_rk
+
+    integer  :: n1, n2, i, j, k
+    integer  :: num_breaks1, num_breaks2, num_out
+    real(rk) :: breaks1(MAX_KNOTS), breaks2(MAX_KNOTS)
+    integer  :: mults1(MAX_KNOTS),  mults2(MAX_KNOTS)
+    real(rk) :: tmp_knots(MAX_KNOTS * 2)
+    logical  :: matched(MAX_KNOTS)
+
+    n1 = size(kv1)
+    n2 = size(kv2)
+
+    ! Extract breaks + multiplicities from kv1
+    num_breaks1 = 0
+    i = 1
+    do while (i <= n1)
+      num_breaks1 = num_breaks1 + 1
+      breaks1(num_breaks1) = kv1(i)
+      mults1(num_breaks1)  = 0
+      do while (i <= n1)
+        if (abs(kv1(i) - breaks1(num_breaks1)) > KV_TOL) exit
+        mults1(num_breaks1) = mults1(num_breaks1) + 1
+        i = i + 1
+      end do
+    end do
+
+    ! Extract breaks + multiplicities from kv2
+    num_breaks2 = 0
+    i = 1
+    do while (i <= n2)
+      num_breaks2 = num_breaks2 + 1
+      breaks2(num_breaks2) = kv2(i)
+      mults2(num_breaks2)  = 0
+      do while (i <= n2)
+        if (abs(kv2(i) - breaks2(num_breaks2)) > KV_TOL) exit
+        mults2(num_breaks2) = mults2(num_breaks2) + 1
+        i = i + 1
+      end do
+    end do
+
+    ! Build merged knot vector
+    matched = .false.
+    num_out = 0
+
+    do i = 1, num_breaks1
+      k = 0
+      do j = 1, num_breaks2
+        if (abs(breaks1(i) - breaks2(j)) <= KV_TOL) then
+          k = j
+          exit
+        end if
+      end do
+
+      if (k > 0) then
+        matched(k) = .true.
+        do j = 1, max(mults1(i), mults2(k))
+          num_out = num_out + 1
+          tmp_knots(num_out) = breaks1(i)
+        end do
+      else
+        do j = 1, mults1(i)
+          num_out = num_out + 1
+          tmp_knots(num_out) = breaks1(i)
+        end do
+      end if
+    end do
+
+    do j = 1, num_breaks2
+      if (.not. matched(j)) then
+        do k = 1, mults2(j)
+          num_out = num_out + 1
+          tmp_knots(num_out) = breaks2(j)
+        end do
+      end if
+    end do
+
+    ! Insertion sort (small arrays)
+    block
+      real(rk) :: swap_tmp
+      do i = 2, num_out
+        do j = i, 2, -1
+          if (tmp_knots(j) < tmp_knots(j-1)) then
+            swap_tmp       = tmp_knots(j)
+            tmp_knots(j)   = tmp_knots(j-1)
+            tmp_knots(j-1) = swap_tmp
+          end if
+        end do
+      end do
+    end block
+
+    allocate(kv_out(num_out))
+    kv_out = tmp_knots(1:num_out)
+
+  end subroutine merge_knot_vectors_lcm
 
 end module FLIES_curve_refinement
