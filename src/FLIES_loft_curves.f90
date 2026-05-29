@@ -3,8 +3,7 @@
 !>@brief Module for creating B-spline surfaces by lofting (skinning) through input curves.
 !!@author Johannes Rieke
 !!@description This module provides functionality to create B-spline surfaces by lofting through
-!!            multiple input curves, following the same algorithmic approach used by
-!!            OpenCASCADE's BRepOffsetAPI_ThruSections.
+!!             multiple input curves.
 !!
 !!            Two surface-creation modes are available, selected automatically:
 !!
@@ -28,12 +27,11 @@
 !####################################################################################################
 
 module FLIES_loft_curves
-  use FLIES_precision      , only: rk, eps
-  use FLIES_core           , only: create_clamped_uniform_knot_vector, get_greville_from_knot_vector, &
-                                   find_knot_span, compute_knot_vector_from_params
-  use FLIES_core_curve     , only: b_spline_curve
-  use FLIES_core_surface   , only: b_spline_surface
-  use FLIES_aux_solve      , only: solve_linear_equation
+  use FLIES_precision       , only: rk, eps
+  use FLIES_core            , only: create_clamped_uniform_knot_vector, get_greville_from_knot_vector, &
+                                    find_knot_span, compute_knot_vector_from_params, fit_points_1d
+  use FLIES_core_curve      , only: b_spline_curve
+  use FLIES_core_surface    , only: b_spline_surface
   use FLIES_curve_refinement, only: harmonize_curves_by_resampling, harmonize_curves_by_lcm_knots
   implicit none
 
@@ -41,7 +39,7 @@ module FLIES_loft_curves
 
   public :: loft_curves_to_surface
   public :: compute_curve_chord_lengths
-  public :: compute_skinning_deviation
+  public :: compute_lofting_deviation
   public :: create_trailing_edge_surface
 
 contains
@@ -148,7 +146,7 @@ contains
     call harmonize_curves_by_lcm_knots(curves, print_info)
 
     ! Step 1b: Check if curves are open
-    is_open_curve = check_if_curve_open(curves(1))
+    is_open_curve = curves(1)%is_open()
 
     if (is_open_curve .and. print_info) then
       write(*,'(A)') ''
@@ -269,7 +267,7 @@ contains
         write(*,'(A,2I6)') '    Surface knots:         ', surface%num_knots
       end if
       ! Use only original curves for deviation computation
-      call compute_skinning_deviation(curves, surface, max_dev, rms_dev, print_info)
+      call compute_lofting_deviation(curves, surface, max_dev, rms_dev, print_info)
     end if
 
     if (present(max_deviation)) max_deviation = max_dev
@@ -389,7 +387,7 @@ contains
     else
       ! Approximate each curve with u_ncp control points on the surface u-basis
       do i = 1, num_curves
-        call approximate_curve_control_points(curves(i), u_ncp, u_deg, u_data(:, :, i))
+        call curves(i)%approximate_cpoints(u_ncp, u_deg, u_data(:, :, i))
       end do
     end if
 
@@ -399,8 +397,8 @@ contains
       do i = 1, num_curves
         v_strip(:, i) = u_data(:, j, i)
       end do
-      call approximate_points_1d(v_strip, v_params, num_curves, v_deg, &
-                                  surface%knot_vector%v, surface%c_points(:, j, :))
+      surface%c_points(:, j, :) = fit_points_1d(v_strip, v_params, num_curves, v_deg, &
+                                                 surface%knot_vector%v)
     end do
 
     deallocate(v_params, chord_lengths, u_data, v_strip)
@@ -501,7 +499,7 @@ contains
       if (u_ncp == curves(i)%num_cpoints) then
         data_points(:, :, i) = curves(i)%c_points(:, :)
       else
-        call approximate_curve_control_points(curves(i), u_ncp, u_deg, data_points(:, :, i))
+        call curves(i)%approximate_cpoints(u_ncp, u_deg, data_points(:, :, i))
       end if
     end do
 
@@ -513,8 +511,8 @@ contains
       end do
 
       ! Approximate this strip of points with v_ncp control points
-      call approximate_points_1d(intermediate_points, v_params, v_ncp, v_deg, &
-                                  surface%knot_vector%v, surface%c_points(:, j, :))
+      surface%c_points(:, j, :) = fit_points_1d(intermediate_points, v_params, v_ncp, v_deg, &
+                                                 surface%knot_vector%v)
     end do
 
     deallocate(v_params, chord_lengths, data_points, intermediate_points)
@@ -579,7 +577,7 @@ contains
   !!
   !!@author Johannes Rieke
   !####################################################################################################
-  subroutine compute_skinning_deviation(curves, surface, max_deviation, rms_deviation, verbose)
+  subroutine compute_lofting_deviation(curves, surface, max_deviation, rms_deviation, verbose)
     implicit none
 
     ! Parameters
@@ -674,207 +672,7 @@ contains
 
     deallocate(curve_pt, surf_pt)
 
-  end subroutine compute_skinning_deviation
-
-
-  !####################################################################################################
-  !>@brief Approximates a curve with a different number of control points using least-squares.
-  !!
-  !!@details Evaluates the input curve at sample points and fits a new curve with the desired
-  !!         number of control points. This is used to reduce control point count while
-  !!         maintaining curve shape.
-  !!
-  !!@author Johannes Rieke
-  !####################################################################################################
-  subroutine approximate_curve_control_points(curve_in, num_cp_out, degree_out, cpoints_out)
-    implicit none
-
-    ! Parameters
-    type(b_spline_curve), intent(in)  :: curve_in          !< Input curve to approximate
-    integer             , intent(in)  :: num_cp_out        !< Desired number of control points in output curve
-    integer             , intent(in)  :: degree_out        !< Desired degree of output curve
-    real(rk)            , intent(out) :: cpoints_out(:,:)  !< Output control points (dimension, num_cp_out)
-
-    ! Locals
-    integer, parameter :: num_samples = 50
-    integer :: i, dimension
-    real(rk) :: u_param
-    real(rk), allocatable :: sample_points(:,:)
-    type(b_spline_curve) :: temp_curve
-
-    dimension = curve_in%dimension
-
-    ! Sample the input curve
-    allocate(sample_points(dimension, num_samples))
-    do i = 1, num_samples
-      u_param = real(i-1, rk) / real(num_samples-1, rk)
-      sample_points(:, i) = curve_in%evaluate(u_param)
-    end do
-
-    ! Create new curve from samples
-    call temp_curve%create(degree_out, sample_points, &
-                           rational=curve_in%rational, method='centripetal')
-
-    ! Copy control points
-    if (num_cp_out == temp_curve%num_cpoints) then
-      cpoints_out = temp_curve%c_points
-    else
-      ! Fallback: interpolate control points
-      do i = 1, num_cp_out
-        u_param = real(i-1, rk) / real(num_cp_out-1, rk)
-        cpoints_out(:, i) = temp_curve%evaluate(u_param)
-      end do
-    end if
-
-    deallocate(sample_points)
-
-  end subroutine approximate_curve_control_points
-
-
-  !####################################################################################################
-  !>@brief Solves a 1D B-spline fitting problem: either exact interpolation or endpoint-pinned
-  !!       least-squares approximation.
-  !!
-  !!@details Two paths, selected automatically by comparing num_cp with num_data_points:
-  !!
-  !!         Interpolation (num_cp == num_data):
-  !!           Builds the square collocation matrix N and solves N * P = Q directly
-  !!           (Piegl & Tiller §9.2.1).  Solving the square system is numerically superior
-  !!           to the equivalent normal equations N^T*N * P = N^T*Q used in the old code.
-  !!
-  !!         Endpoint-pinned approximation (num_cp < num_data):
-  !!           The first and last data points are interpolated exactly; interior points
-  !!           are fitted in the least-squares sense (Piegl & Tiller §9.4.1, Algorithm A9.9).
-  !!           1. Fix  P(:,1)      = Q(:,1)
-  !!                   P(:,num_cp) = Q(:,num_data)
-  !!           2. Build the interior sub-matrix N_hat = N(2:m, 2:n-1)
-  !!           3. Compute reduced RHS  R_i = Q(:,i+1) - N(i+1,1)*Q(:,1)
-  !!                                                  - N(i+1,n)*Q(:,num_data)
-  !!           4. Solve  N_hat^T * N_hat * P_int = N_hat^T * R
-  !!
-  !!@author Johannes Rieke
-  !####################################################################################################
-  subroutine approximate_points_1d(data_points, params, num_cp, degree, knot_vector, cpoints)
-    use FLIES_core_basis_functions, only: BasisFunctionAllFO
-    implicit none
-
-    ! Parameters
-    real(rk), intent(in)  :: data_points(:,:)    !< (dimension, num_data_points)
-    real(rk), intent(in)  :: params(:)           !< Parameter values for data points
-    integer , intent(in)  :: num_cp              !< Number of control points
-    integer , intent(in)  :: degree              !< Curve degree
-    real(rk), intent(in)  :: knot_vector(:)      !< Knot vector
-    real(rk), intent(out) :: cpoints(:,:)        !< Output control points (dimension, num_cp)
-
-    ! Locals
-    integer :: num_data, dimension, i, j, k
-    integer :: order, knot_span
-    real(rk), allocatable :: N(:,:)              !< Full basis matrix (num_data x num_cp)
-    real(rk), allocatable :: basis(:)
-    real(rk), allocatable :: rhs(:,:)            !< Multi-column RHS for direct solve
-    real(rk), allocatable :: N_hat(:,:)          !< Interior block of N (constrained approx.)
-    real(rk), allocatable :: NtN(:,:)            !< N_hat^T * N_hat
-    real(rk), allocatable :: R_int(:,:)          !< Reduced RHS after endpoint subtraction
-    integer :: err
-
-    num_data  = size(data_points, 2)
-    dimension = size(data_points, 1)
-    order     = degree + 1
-
-    allocate(N(num_data, num_cp))
-    allocate(basis(order))
-    N = 0.0_rk
-
-    ! Build full basis function matrix
-    do i = 1, num_data
-      knot_span = find_knot_span(params(i), degree, knot_vector)
-      basis     = BasisFunctionAllFO(degree, knot_vector, knot_span, params(i))
-      do j = 1, order
-        k = knot_span - degree + j - 1
-        if (k >= 1 .and. k <= num_cp) N(i, k) = basis(j)
-      end do
-    end do
-
-    if (num_cp == num_data) then
-
-      ! ---- Interpolation: solve N * P = Q directly (square system) ----
-      allocate(rhs(num_data, dimension))
-      rhs = transpose(data_points)
-      call solve_linear_equation(N, b2=rhs, err=err)
-      if (err /= 0) then
-        write(*,'("approximate_points_1d: Interpolation solve failed (singular basis matrix)!")')
-        cpoints = 0.0_rk
-      else
-        cpoints = transpose(rhs)
-      end if
-      deallocate(rhs)
-
-    else
-
-      ! ---- Endpoint-pinned least-squares (OCC ThruSections / Piegl & Tiller §9.4.1) ----
-      ! Pin boundary control points to first and last data points, then solve
-      ! a reduced normal-equations system for the interior control points.
-      cpoints(:, 1)      = data_points(:, 1)
-      cpoints(:, num_cp) = data_points(:, num_data)
-
-      if (num_cp > 2 .and. num_data > 2) then
-        allocate(N_hat(num_data-2, num_cp-2))
-        allocate(R_int(num_data-2, dimension))
-        allocate(NtN  (num_cp-2,   num_cp-2))
-        allocate(rhs  (num_cp-2,   dimension))
-
-        N_hat = N(2:num_data-1, 2:num_cp-1)
-
-        ! Reduce RHS by subtracting fixed endpoint contributions
-        do i = 1, num_data-2
-          R_int(i, :) = data_points(:, i+1)            &
-                      - N(i+1, 1)      * data_points(:, 1)        &
-                      - N(i+1, num_cp) * data_points(:, num_data)
-        end do
-
-        NtN = matmul(transpose(N_hat), N_hat)
-        rhs = matmul(transpose(N_hat), R_int)
-        call solve_linear_equation(NtN, b2=rhs, err=err)
-        if (err /= 0) then
-          write(*,'("approximate_points_1d: Constrained approximation solve failed!")')
-          ! Fallback: linear interpolation for interior control points
-          do i = 2, num_cp-1
-            cpoints(:, i) = data_points(:, 1) + real(i-1, rk) / real(num_cp-1, rk) &
-                          * (data_points(:, num_data) - data_points(:, 1))
-          end do
-        else
-          cpoints(:, 2:num_cp-1) = transpose(rhs)
-        end if
-        deallocate(N_hat, R_int, NtN, rhs)
-      end if
-
-    end if
-
-    deallocate(N, basis)
-
-  end subroutine approximate_points_1d
-
-
-  !####################################################################################################
-  !>@brief Checks if a curve is open (start and end points are not coincident).
-  !!
-  !!@author Johannes Rieke
-  !####################################################################################################
-  function check_if_curve_open(curve) result(is_open)
-    implicit none
-    type(b_spline_curve), intent(in) :: curve
-    logical :: is_open
-    real(rk) :: start_pt(curve%dimension), end_pt(curve%dimension)
-    real(rk) :: distance
-
-    start_pt = curve%evaluate(0.0_rk)
-    end_pt = curve%evaluate(1.0_rk)
-    distance = sqrt(sum((end_pt - start_pt)**2))
-
-    ! Curve is open if distance > tolerance
-    is_open = (distance > 1.0e-6_rk)
-
-  end function check_if_curve_open
+  end subroutine compute_lofting_deviation
 
 
   !####################################################################################################

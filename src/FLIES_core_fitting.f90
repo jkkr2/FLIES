@@ -121,7 +121,7 @@ module FLIES_core_fitting
   end subroutine cubic_interpolate
 
 
-end module FLIES_core_fitting
+  end module FLIES_core_fitting
 
 
 

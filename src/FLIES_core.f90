@@ -48,7 +48,9 @@
 !!@date 14.05.2026
 !####################################################################################################
 module FLIES_core
-  use FLIES_precision, only: rk
+  use FLIES_precision          , only: rk
+  use FLIES_core_basis_functions, only: BasisFunctionAllFO
+  use FLIES_aux_solve          , only: solve_linear_equation
   implicit none
 
   private
@@ -56,6 +58,7 @@ module FLIES_core
   public :: create_clamped_uniform_knot_vector
   public :: find_knot_span
   public :: compute_knot_vector_from_params
+  public :: fit_points_1d
 
   ! -------------------------------------------------------------------------------------------------
   ! private parameter
@@ -274,5 +277,121 @@ contains
     end if
 
   end subroutine compute_knot_vector_from_params
+
+
+  !####################################################################################################
+  !>@brief Solves a 1D B-spline fitting problem: either exact interpolation or endpoint-pinned
+  !!       least-squares approximation.
+  !!
+  !!@details Two paths, selected automatically by comparing num_cp with num_data_points:
+  !!
+  !!         Interpolation (num_cp == num_data):
+  !!           Builds the square collocation matrix N and solves N * P = Q directly
+  !!           (Piegl & Tiller §9.2.1).
+  !!
+  !!         Endpoint-pinned approximation (num_cp < num_data):
+  !!           The first and last data points are interpolated exactly; interior points
+  !!           are fitted in the least-squares sense (Piegl & Tiller §9.4.1, Algorithm A9.9).
+  !!
+  !!@author Johannes Rieke
+  !####################################################################################################
+  function fit_points_1d(data_points, params, num_cp, degree, knot_vector) result(cpoints)
+    implicit none
+
+    ! Parameters
+    real(rk), intent(in) :: data_points(:,:)  !< (dimension, num_data_points)
+    real(rk), intent(in) :: params(:)         !< parameter values for data points
+    integer , intent(in) :: num_cp            !< number of control points
+    integer , intent(in) :: degree            !< curve degree
+    real(rk), intent(in) :: knot_vector(:)    !< knot vector
+
+    ! Result
+    real(rk), allocatable :: cpoints(:,:)     !< output control points (dimension, num_cp)
+
+    ! Locals
+    integer :: num_data, dim, i, j, k
+    integer :: order, knot_span
+    integer :: err
+    real(rk), allocatable :: N(:,:)
+    real(rk), allocatable :: basis(:)
+    real(rk), allocatable :: rhs(:,:)
+    real(rk), allocatable :: N_hat(:,:)
+    real(rk), allocatable :: NtN(:,:)
+    real(rk), allocatable :: R_int(:,:)
+
+    num_data = size(data_points, 2)
+    dim      = size(data_points, 1)
+    order    = degree + 1
+
+    allocate(cpoints(dim, num_cp))
+    allocate(N(num_data, num_cp))
+    allocate(basis(order))
+    N = 0.0_rk
+
+    ! Build full basis function matrix
+    do i = 1, num_data
+      knot_span = find_knot_span(params(i), degree, knot_vector)
+      basis     = BasisFunctionAllFO(degree, knot_vector, knot_span, params(i))
+      do j = 1, order
+        k = knot_span - degree + j - 1
+        if (k >= 1 .and. k <= num_cp) N(i, k) = basis(j)
+      end do
+    end do
+
+    if (num_cp == num_data) then
+
+      ! ---- Interpolation: solve N * P = Q directly (square system) ----
+      allocate(rhs(num_data, dim))
+      rhs = transpose(data_points)
+      call solve_linear_equation(N, b2=rhs, err=err)
+      if (err /= 0) then
+        write(*,'("fit_points_1d: Interpolation solve failed (singular basis matrix)!")')
+        cpoints = 0.0_rk
+      else
+        cpoints = transpose(rhs)
+      end if
+      deallocate(rhs)
+
+    else
+
+      ! ---- Endpoint-pinned least-squares (Piegl & Tiller §9.4.1) ----
+      cpoints(:, 1)      = data_points(:, 1)
+      cpoints(:, num_cp) = data_points(:, num_data)
+
+      if (num_cp > 2 .and. num_data > 2) then
+        allocate(N_hat(num_data-2, num_cp-2))
+        allocate(R_int(num_data-2, dim))
+        allocate(NtN  (num_cp-2,   num_cp-2))
+        allocate(rhs  (num_cp-2,   dim))
+
+        N_hat = N(2:num_data-1, 2:num_cp-1)
+
+        do i = 1, num_data-2
+          R_int(i, :) = data_points(:, i+1)              &
+                      - N(i+1, 1)      * data_points(:, 1)          &
+                      - N(i+1, num_cp) * data_points(:, num_data)
+        end do
+
+        NtN = matmul(transpose(N_hat), N_hat)
+        rhs = matmul(transpose(N_hat), R_int)
+        call solve_linear_equation(NtN, b2=rhs, err=err)
+        if (err /= 0) then
+          write(*,'("fit_points_1d: Constrained approximation solve failed!")')
+          do i = 2, num_cp-1
+            cpoints(:, i) = data_points(:, 1) + real(i-1, rk) / real(num_cp-1, rk) &
+                          * (data_points(:, num_data) - data_points(:, 1))
+          end do
+        else
+          cpoints(:, 2:num_cp-1) = transpose(rhs)
+        end if
+        deallocate(N_hat, R_int, NtN, rhs)
+      end if
+
+    end if
+
+    deallocate(N, basis)
+
+  end function fit_points_1d
+
 
 end module FLIES_core

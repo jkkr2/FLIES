@@ -45,7 +45,9 @@ module FLIES_core_curve
     procedure, pass(this), public  :: smallest_distance => find_smallest_distance_to_point   !< minimum distance of a point to the curve and corresponding parameter
     procedure, pass(this), public  :: arclength                                              !< get the arclength of the curve
     procedure, pass(this), public  :: split => split_b_spline_curve                          !< split the curve into two sections at a parameter
-    procedure, pass(this), public  :: compute_bbox => compute_curve_bbox                     !< compute axis-aligned bounding box of the curve
+    procedure, pass(this), public  :: compute_bbox  => compute_curve_bbox                    !< compute axis-aligned bounding box of the curve
+    procedure, pass(this), public  :: is_open       => check_if_curve_open                   !< returns .true. if start and end points are not coincident
+    procedure, pass(this), public  :: approximate_cpoints => approximate_curve_control_points !< approximate curve with different number of control points
     !>@todo procedure :: check_integrity ! implement as hidden utility procedure
   end type b_spline_curve
 
@@ -144,7 +146,7 @@ contains
     class(b_spline_curve) , intent(in) :: this                                  !< b-spline class
     real(rk)              , intent(in) :: para                                  !< a parameter value between 0...1
     real(rk)                           :: evaluate_at_parameter(this%dimension) !< a point on curve in 2D or 3D
-    
+
     ! locals
     integer  :: i
     integer  :: knot_index
@@ -1261,7 +1263,7 @@ contains
   end subroutine compute_curve_bbox
 
   !####################################################################################################
-  !>@brief   Wrapper for a natural B-spline interpolant that initializes the curve, creates the knot 
+  !>@brief   Wrapper for a natural B-spline interpolant that initializes the curve, creates the knot
   !!         vector and calculates the control points in a single call.
   !!@author  Johannes Rieke
   !!@version 0.1
@@ -1304,5 +1306,75 @@ contains
 
     return
   end subroutine create_b_spline_curve
+
+  !####################################################################################################
+  !>@brief Checks if a curve is open (start and end points are not coincident).
+  !!@author Johannes Rieke
+  !####################################################################################################
+  function check_if_curve_open(this) result(is_open)
+    implicit none
+    class(b_spline_curve), intent(in) :: this
+    logical :: is_open
+    real(rk) :: start_pt(this%dimension), end_pt(this%dimension)
+    real(rk) :: distance
+
+    start_pt = evaluate_at_parameter(this, 0.0_rk)
+    end_pt   = evaluate_at_parameter(this, 1.0_rk)
+    distance = sqrt(sum((end_pt - start_pt)**2))
+
+    is_open = (distance > 1.0e-6_rk)
+
+  end function check_if_curve_open
+
+  !####################################################################################################
+  !>@brief Approximates a curve with a different number of control points using least-squares.
+  !!
+  !!@details Evaluates the input curve at sample points and fits a new curve with the desired
+  !!         number of control points. This is used to reduce control point count while
+  !!         maintaining curve shape.
+  !!
+  !!@author Johannes Rieke
+  !####################################################################################################
+  subroutine approximate_curve_control_points(this, num_cp_out, degree_out, cpoints_out)
+    implicit none
+
+    ! Parameters
+    class(b_spline_curve), intent(in)  :: this              !< Input curve to approximate
+    integer              , intent(in)  :: num_cp_out        !< Desired number of control points in output curve
+    integer              , intent(in)  :: degree_out        !< Desired degree of output curve
+    real(rk)             , intent(out) :: cpoints_out(:,:)  !< Output control points (dimension, num_cp_out)
+
+    ! Locals
+    integer, parameter :: num_samples = 50
+    integer :: i
+    real(rk) :: u_param
+    real(rk), allocatable :: sample_points(:,:)
+    type(b_spline_curve) :: temp_curve
+
+    ! Sample the input curve
+    allocate(sample_points(this%dimension, num_samples))
+    do i = 1, num_samples
+      u_param = real(i-1, rk) / real(num_samples-1, rk)
+      sample_points(:, i) = evaluate_at_parameter(this, u_param)
+    end do
+
+    ! Create new curve from samples
+    call temp_curve%create(degree_out, sample_points, &
+                           rational=this%rational, method='centripetal')
+
+    ! Copy control points
+    if (num_cp_out == temp_curve%num_cpoints) then
+      cpoints_out = temp_curve%c_points
+    else
+      ! Fallback: interpolate control points
+      do i = 1, num_cp_out
+        u_param = real(i-1, rk) / real(num_cp_out-1, rk)
+        cpoints_out(:, i) = evaluate_at_parameter(temp_curve, u_param)
+      end do
+    end if
+
+    deallocate(sample_points)
+
+  end subroutine approximate_curve_control_points
 
 end module FLIES_core_curve
