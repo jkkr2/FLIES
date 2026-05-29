@@ -37,7 +37,7 @@ set(FLIES_SOURCES
   src/FLIES_core_intersection.f90
   src/FLIES_blend_curves.f90
   src/FLIES_curve_refinement.f90
-  src/FLIES_skin_curves.f90
+  src/FLIES_loft_curves.f90
   src/FLIES_export.f90
 )
 
@@ -131,17 +131,17 @@ set_target_properties(example_cs_intersection PROPERTIES
 )
 install(TARGETS example_cs_intersection DESTINATION bin)
 
-# Create standalone example_skin_surface executable
-add_executable(example_skin_surface
-  examples/src/example_skin_surface.f90
+# Create standalone example_loft_surface executable
+add_executable(example_loft_surface
+  examples/src/example_loft_surface.f90
   ${EXAMPLE_HELPERS}
 )
-target_link_libraries(example_skin_surface PRIVATE FLIES pyplot)
-add_dependencies(example_skin_surface FLIES pyplot)
-set_target_properties(example_skin_surface PROPERTIES
+target_link_libraries(example_loft_surface PRIVATE FLIES pyplot)
+add_dependencies(example_loft_surface FLIES pyplot)
+set_target_properties(example_loft_surface PROPERTIES
   RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
 )
-install(TARGETS example_skin_surface DESTINATION bin)
+install(TARGETS example_loft_surface DESTINATION bin)
 
 # Optional: Install FLIES library
 install(TARGETS FLIES
