@@ -48,7 +48,7 @@ bin/
 *.vtk
 *.vtp
 *.vtu
+*.FCStd
 
 # virtual Python environment
 .venv
-/comparison_of_surfaces.FCStd
