@@ -54,7 +54,6 @@
         "example_BSpline",
         "example_surface",
         "example_intersection",
-        "example_blend_curve",
         "example_cs_intersection",
         "example_loft_surface"
       ]
@@ -68,7 +67,6 @@
         "example_BSpline",
         "example_surface",
         "example_intersection",
-        "example_blend_curve",
         "example_cs_intersection",
         "example_loft_surface"
       ]
@@ -82,7 +80,6 @@
         "example_BSpline",
         "example_surface",
         "example_intersection",
-        "example_blend_curve",
         "example_cs_intersection",
         "example_loft_surface"
       ]
@@ -96,7 +93,6 @@
         "example_BSpline",
         "example_surface",
         "example_intersection",
-        "example_blend_curve",
         "example_cs_intersection",
         "example_loft_surface"
       ]

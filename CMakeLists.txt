@@ -35,7 +35,6 @@ set(FLIES_SOURCES
   src/FLIES_core_Bezier.f90
   src/FLIES_core_fitting.f90
   src/FLIES_core_intersection.f90
-  src/FLIES_blend_curves.f90
   src/FLIES_curve_refinement.f90
   src/FLIES_loft_curves.f90
   src/FLIES_export.f90
@@ -60,8 +59,8 @@ set(EXAMPLE_HELPERS
 )
 
 # Create standalone example_Bezier executable
-add_executable(example_Bezier 
-  examples/src/example_Bezier.f90 
+add_executable(example_Bezier
+  examples/src/example_Bezier.f90
   ${EXAMPLE_HELPERS}
 )
 target_link_libraries(example_Bezier PRIVATE FLIES pyplot)
@@ -72,8 +71,8 @@ set_target_properties(example_Bezier PROPERTIES
 install(TARGETS example_Bezier DESTINATION bin)
 
 # Create standalone example_BSpline executable
-add_executable(example_BSpline 
-  examples/src/example_BSpline.f90 
+add_executable(example_BSpline
+  examples/src/example_BSpline.f90
   ${EXAMPLE_HELPERS}
 )
 target_link_libraries(example_BSpline PRIVATE FLIES pyplot)
@@ -84,8 +83,8 @@ set_target_properties(example_BSpline PROPERTIES
 install(TARGETS example_BSpline DESTINATION bin)
 
 # Create standalone example_surface executable
-add_executable(example_surface 
-  examples/src/example_surface.f90 
+add_executable(example_surface
+  examples/src/example_surface.f90
   ${EXAMPLE_HELPERS}
 )
 target_link_libraries(example_surface PRIVATE FLIES pyplot)
@@ -96,8 +95,8 @@ set_target_properties(example_surface PROPERTIES
 install(TARGETS example_surface DESTINATION bin)
 
 # Create standalone example_intersection executable
-add_executable(example_intersection 
-  examples/src/example_intersection.f90 
+add_executable(example_intersection
+  examples/src/example_intersection.f90
   ${EXAMPLE_HELPERS}
 )
 target_link_libraries(example_intersection PRIVATE FLIES pyplot)
@@ -107,21 +106,9 @@ set_target_properties(example_intersection PROPERTIES
 )
 install(TARGETS example_intersection DESTINATION bin)
 
-# Create standalone example_blend_curve executable
-add_executable(example_blend_curve 
-  examples/src/example_blend_curve.f90 
-  ${EXAMPLE_HELPERS}
-)
-target_link_libraries(example_blend_curve PRIVATE FLIES pyplot)
-add_dependencies(example_blend_curve FLIES pyplot)
-set_target_properties(example_blend_curve PROPERTIES
-  RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
-)
-install(TARGETS example_blend_curve DESTINATION bin)
-
 # Create standalone example_cs_intersection executable
-add_executable(example_cs_intersection 
-  examples/src/example_cs_intersection.f90 
+add_executable(example_cs_intersection
+  examples/src/example_cs_intersection.f90
   ${EXAMPLE_HELPERS}
 )
 target_link_libraries(example_cs_intersection PRIVATE FLIES pyplot)
