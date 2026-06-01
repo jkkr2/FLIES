@@ -44,8 +44,6 @@
 
 !####################################################################################################
 !>@author Johannes Rieke
-!!@version 0.3
-!!@date 14.05.2026
 !####################################################################################################
 module FLIES_core
   use FLIES_precision          , only: rk
@@ -67,8 +65,6 @@ module FLIES_core
   !####################################################################################################
   !>@brief This is the super class for a shape.
   !!@author Johannes Rieke
-  !!@version 0.4
-  !!@date 16.10.2018
   !####################################################################################################
   type, public :: shape_class
     integer :: shape_type    = 0        !< definition of the shape type (1 = curve, 2 = surface)
@@ -85,8 +81,6 @@ contains
   !####################################################################################################
   !>@brief Gets the shape type name.
   !!@author Johannes Rieke
-  !!@version 0.1
-  !!@date 16.10.2018
   !####################################################################################################
   function get_shape_type_name(this)
     implicit none
@@ -109,16 +103,14 @@ contains
   !####################################################################################################
   !>@brief   Returns the Greville abscissae for a 1D knot vector.
   !!@author  Johannes Rieke
-  !!@version 0.1
-  !!@date    07.05.2026
   !####################################################################################################
   pure function get_greville_from_knot_vector(degree, num_cpoints, knot_vector)
     implicit none
     ! parameter
-    integer , intent(in) :: degree
-    integer , intent(in) :: num_cpoints
-    real(rk), intent(in) :: knot_vector(:)
-    real(rk)             :: get_greville_from_knot_vector(num_cpoints)
+    integer , intent(in) :: degree                                     !< degree of the spline
+    integer , intent(in) :: num_cpoints                                !< number of control points (num_knots = num_cpoints + degree + 1)
+    real(rk), intent(in) :: knot_vector(:)                             !< knot vector (size should be num_cpoints + degree + 1)
+    real(rk)             :: get_greville_from_knot_vector(num_cpoints) !< output Greville abscissae (size = num_cpoints)
 
     integer :: i
 
@@ -150,8 +142,8 @@ contains
     implicit none
 
     ! parameter
-    integer, intent(in)       :: num_knots          !< total number of knots
-    integer, intent(in)       :: degree             !< degree of spline in v-direction
+    integer, intent(in)       :: num_knots              !< total number of knots
+    integer, intent(in)       :: degree                 !< degree of spline in v-direction
     real(rk)                  :: knot_vector(num_knots) !< output knot vector
 
     ! locals

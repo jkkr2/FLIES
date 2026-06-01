@@ -192,7 +192,7 @@ program example_loft_surface
   end if
   write(OUTPUT_UNIT, '(A)') ''
 
-  ! Use lofting with guide curves for improved boundary control
+  ! Use lofting
   call loft_curves_to_surface( &
     curves = blade_curves, &
     surface = blade_surface, &
