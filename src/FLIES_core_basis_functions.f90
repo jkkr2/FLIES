@@ -21,6 +21,7 @@ module FLIES_core_basis_functions
   public :: BasisFunctionAllFI
   public :: BasisFunctionAllFO
   public :: BasisFunctionDerAllFO
+  public :: BasisFunctionDer2AllFO
 
   !> Bezier related routines
   public :: calc_all_Bernstein_functions
@@ -581,6 +582,56 @@ module FLIES_core_basis_functions
     return
 
   end function BasisFunctionDerAllFO
+
+  !####################################################################################################
+  !>@brief Calculates the second derivatives of the non-vanishing basis functions
+  !!       \f$ \frac{d^2}{du^2} N_{i,p}(para) \f$ at a given knot span index and parameter.
+  !!
+  !! Applies the first-derivative recurrence (Piegl A2.3) a second time to the output of
+  !! BasisFunctionDerAllFO(degree-1,...), giving quadratic-convergence information for
+  !! Newton refinement in surface-plane intersection.
+  !!
+  !!@author  Johannes Rieke
+  !####################################################################################################
+  pure function BasisFunctionDer2AllFO(degree, knot_vector, knot_index, para) result(BasFuncDer2All)
+    use FLIES_precision, only: rk, eps
+    implicit none
+    integer , intent(in)  :: degree
+    real(rk), intent(in)  :: knot_vector(:)
+    integer , intent(in)  :: knot_index
+    real(rk), intent(in)  :: para
+    real(rk), allocatable :: BasFuncDer2All(:)
+    ! locals
+    real(rk) :: BasFuncLower(max(degree, 1))   ! first-deriv basis at degree-1
+    real(rk) :: denom
+    integer  :: l
+
+    allocate(BasFuncDer2All(degree+1))
+    BasFuncDer2All = 0.0_rk
+
+    if (degree < 2) return
+
+    ! First-derivative non-vanishing basis at degree-1
+    BasFuncLower(1:degree) = BasisFunctionDerAllFO(degree-1, knot_vector, knot_index, para)
+
+    ! Apply derivative recurrence once more: same formula as BasisFunctionDerAllFO
+    ! but using the degree-1 derivative basis in place of the degree-1 primal basis
+    do l = 1, degree+1
+      if (l > 1) then
+        denom = knot_vector(knot_index+l-1) - knot_vector(knot_index-degree+l-1)
+        if (abs(denom) > eps) &
+          BasFuncDer2All(l) = BasFuncDer2All(l) + real(degree,rk)/denom * BasFuncLower(l-1)
+      end if
+      if (l <= degree) then
+        denom = knot_vector(knot_index+l) - knot_vector(knot_index-degree+l)
+        if (abs(denom) > eps) &
+          BasFuncDer2All(l) = BasFuncDer2All(l) - real(degree,rk)/denom * BasFuncLower(l)
+      end if
+    end do
+
+    return
+
+  end function BasisFunctionDer2AllFO
 
 
   ! ----- BEZIER -------------

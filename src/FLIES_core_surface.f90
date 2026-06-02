@@ -53,6 +53,7 @@ module FLIES_core_surface
     procedure, pass(this), private :: evaluate_surface_at_parameters
     generic, public :: evaluate => evaluate_surface_at_parameter, evaluate_surface_at_parameters
     procedure, pass(this), public  :: evaluate_derivs          => evaluate_surface_derivatives
+    procedure, pass(this), public  :: evaluate_second_derivs   => evaluate_surface_second_derivatives
     procedure, pass(this), public  :: area                     => calc_surface_area
     procedure, pass(this), public  :: closest_point            => find_closest_point
     procedure, pass(this), public  :: compute_bbox             => compute_surface_bbox
@@ -711,6 +712,67 @@ contains
     deallocate(BasU, BasV, DerBasU, DerBasV)
 
   end subroutine evaluate_surface_derivatives
+
+  !####################################################################################################
+  !>@brief Evaluate second partial derivatives of a B-spline surface at (u,v).
+  !!
+  !! Computes d²S/du², d²S/dudv and d²S/dv² analytically using the B-spline second-derivative
+  !! basis functions (Piegl & Tiller recurrence applied twice).
+  !!
+  !!@author Johannes Rieke
+  !####################################################################################################
+  subroutine evaluate_surface_second_derivatives(this, u, v, deriv_uu, deriv_uv, deriv_vv)
+    use FLIES_core_basis_functions, only: BasisFunctionAllFO, BasisFunctionDerAllFO, &
+                                          BasisFunctionDer2AllFO
+    implicit none
+    class(b_spline_surface), intent(in)  :: this
+    real(rk),                intent(in)  :: u
+    real(rk),                intent(in)  :: v
+    real(rk),                intent(out) :: deriv_uu(3)  !< d²S/du²
+    real(rk),                intent(out) :: deriv_uv(3)  !< d²S/du dv
+    real(rk),                intent(out) :: deriv_vv(3)  !< d²S/dv²
+    ! locals
+    integer  :: kidx_u, kidx_v, iu, iv
+    real(rk), allocatable :: BasU(:), BasV(:)
+    real(rk), allocatable :: DerBasU(:),  DerBasV(:)
+    real(rk), allocatable :: Der2BasU(:), Der2BasV(:)
+
+    deriv_uu = 0.0_rk
+    deriv_uv = 0.0_rk
+    deriv_vv = 0.0_rk
+
+    kidx_u = find_knot_span_index_surface(this%degree(1), this%knot_vector%u, u)
+    kidx_v = find_knot_span_index_surface(this%degree(2), this%knot_vector%v, v)
+
+    allocate(BasU    (this%order(1)))
+    allocate(BasV    (this%order(2)))
+    allocate(DerBasU (this%order(1)))
+    allocate(DerBasV (this%order(2)))
+    allocate(Der2BasU(this%order(1)))
+    allocate(Der2BasV(this%order(2)))
+
+    BasU     = BasisFunctionAllFO   (this%degree(1), this%knot_vector%u, kidx_u, u)
+    BasV     = BasisFunctionAllFO   (this%degree(2), this%knot_vector%v, kidx_v, v)
+    DerBasU  = BasisFunctionDerAllFO (this%degree(1), this%knot_vector%u, kidx_u, u)
+    DerBasV  = BasisFunctionDerAllFO (this%degree(2), this%knot_vector%v, kidx_v, v)
+    Der2BasU = BasisFunctionDer2AllFO(this%degree(1), this%knot_vector%u, kidx_u, u)
+    Der2BasV = BasisFunctionDer2AllFO(this%degree(2), this%knot_vector%v, kidx_v, v)
+
+    do iv = 1, this%order(2)
+      do iu = 1, this%order(1)
+        associate(cp => this%c_points(1:this%dimension, &
+                                      kidx_u-this%order(1)+iu, &
+                                      kidx_v-this%order(2)+iv))
+          deriv_uu = deriv_uu + Der2BasU(iu) * BasV(iv)   * cp
+          deriv_uv = deriv_uv + DerBasU(iu)  * DerBasV(iv) * cp
+          deriv_vv = deriv_vv + BasU(iu)     * Der2BasV(iv) * cp
+        end associate
+      end do
+    end do
+
+    deallocate(BasU, BasV, DerBasU, DerBasV, Der2BasU, Der2BasV)
+
+  end subroutine evaluate_surface_second_derivatives
 
   !####################################################################################################
   !>@brief   Insert a knot r times into a B-spline surface in u- or v-direction.

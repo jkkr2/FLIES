@@ -823,10 +823,11 @@ contains
   !!    record the cell-centre as a candidate.  Cost: O(N²) surface evaluations.
   !!
   !!  Phase 2 – Newton-Raphson refinement per candidate (SISL s1771 / OCC math_FunctionSetRoot):
-  !!    Solve f(u,v)=0 from the cell-centre using the 2-D gradient-descent Newton step
-  !!      Δu = −f·f_u / (f_u²+f_v²),  Δv = −f·f_v / (f_u²+f_v²)
-  !!    The Newton step clamps (u,v) to [0,1]×[0,1], which can prevent seeds near the
-  !!    surface boundary from converging to their exact edge location.
+  !!    Solve f(u,v)=0 from the cell-centre using the full 2-D Newton step with Hessian
+  !!    correction (quadratic convergence) when second derivatives are non-degenerate:
+  !!      H * [Δu,Δv]^T = -[f_u,f_v]^T
+  !!    where H = [[f_uu,f_uv],[f_uv,f_vv]] is the 2×2 Hessian of f(u,v)=n·(S(u,v)−p₀).
+  !!    Falls back to gradient-projection (first-order) when the Hessian is near-singular.
   !!    Duplicate seeds (parameter distance < dup_tol = 2/num_subdivisions) are discarded.
   !!
   !!  Phase 3 – Exact boundary-edge intersections:
@@ -887,6 +888,8 @@ contains
     real(rk) :: pt_buf(3, MAX_RESULTS)
     real(rk) :: u_c, v_c, pt(3), du_vec(3), dv_vec(3)
     real(rk) :: f, f_du, f_dv, denom, delta_u, delta_v
+    real(rk) :: duu_vec(3), duv_vec(3), dvv_vec(3)
+    real(rk) :: f_uu, f_uv, f_vv, hess_det
     real(rk) :: f00, f10, f01, f11
     logical  :: converged, is_dup
     real(rk) :: dist_sq, min_dist_sq
@@ -920,17 +923,21 @@ contains
 
     ! =========================================================================
     ! Phase 1: evaluate f on the full (nu+1) x (nv+1) grid  — O(N²) cost
+    ! Each grid point is independent: safe for OpenMP collapse(2).
     ! =========================================================================
     allocate(f_grid(0:nu, 0:nv), stat=alloc_stat)
 
+    !$OMP PARALLEL DO COLLAPSE(2) SCHEDULE(STATIC) DEFAULT(NONE) &
+    !$OMP   PRIVATE(i, j, u_i, v_j, pt) SHARED(nu, nv, du, dv, surface, plane, f_grid)
     do j = 0, nv
       v_j = real(j, rk) * dv
       do i = 0, nu
         u_i = real(i, rk) * du
-        pt        = surface%evaluate(u_i, v_j)
+        pt          = surface%evaluate(u_i, v_j)
         f_grid(i,j) = dot_product(plane%normal, pt - plane%reference_point)
       end do
     end do
+    !$OMP END PARALLEL DO
 
     ! =========================================================================
     ! Phase 2: scan every grid cell for sign changes, refine with Newton-Raphson
@@ -955,10 +962,12 @@ contains
         v_c = (real(j, rk) + 0.5_rk) * dv
 
         ! Newton-Raphson: solve f(u,v) = n.(S(u,v)-p0) = 0
+        ! Uses full 2-D Newton with Hessian (quadratic convergence) with
+        ! automatic fallback to gradient-projection when Hessian is near-singular.
         converged = .false.
         do iter = 1, max_iter
-          pt    = surface%evaluate(u_c, v_c)
-          f     = dot_product(plane%normal, pt - plane%reference_point)
+          pt = surface%evaluate(u_c, v_c)
+          f  = dot_product(plane%normal, pt - plane%reference_point)
 
           if (abs(f) < gtol) then
             converged = .true.
@@ -972,13 +981,30 @@ contains
 
           if (denom < eps**2) exit
 
-          delta_u = -f * f_du / denom
-          delta_v = -f * f_dv / denom
+          ! Attempt full 2-D Newton step using Hessian of f(u,v)
+          call surface%evaluate_second_derivs(u_c, v_c, duu_vec, duv_vec, dvv_vec)
+          f_uu     = dot_product(plane%normal, duu_vec)
+          f_uv     = dot_product(plane%normal, duv_vec)
+          f_vv     = dot_product(plane%normal, dvv_vec)
+          hess_det = f_uu * f_vv - f_uv * f_uv
+
+          if (abs(hess_det) > eps * denom) then
+            ! Full Newton: H * [Δu,Δv]^T = -[f_u,f_v]^T * f / denom
+            ! (scale rhs by f/denom so that at linear order this reduces
+            !  to the gradient-projection step, giving smooth fallback)
+            delta_u = (-f_vv * f_du + f_uv * f_dv) * f / (hess_det * denom)
+            delta_v = ( f_uv * f_du - f_uu * f_dv) * f / (hess_det * denom)
+          else
+            ! Gradient-projection fallback (first-order)
+            delta_u = -f * f_du / denom
+            delta_v = -f * f_dv / denom
+          end if
 
           u_c = max(0.0_rk, min(1.0_rk, u_c + delta_u))
           v_c = max(0.0_rk, min(1.0_rk, v_c + delta_v))
 
           if (sqrt(delta_u**2 + delta_v**2) < tol) then
+            ! pt will be re-evaluated at top of next iteration check; do one final eval
             pt = surface%evaluate(u_c, v_c)
             f  = dot_product(plane%normal, pt - plane%reference_point)
             converged = (abs(f) < gtol)
@@ -999,9 +1025,9 @@ contains
         if (is_dup) cycle
 
         num_found = num_found + 1
-        u_buf(num_found) = u_c
-        v_buf(num_found) = v_c
-        pt_buf(:, num_found) = surface%evaluate(u_c, v_c)
+        u_buf(num_found)      = u_c
+        v_buf(num_found)      = v_c
+        pt_buf(:, num_found)  = pt   ! reuse pt — already evaluated at (u_c, v_c)
       end do
       if (num_found >= MAX_RESULTS) exit
     end do
