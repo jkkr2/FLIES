@@ -55,11 +55,12 @@
         "example_surface",
         "example_intersection",
         "example_cs_intersection",
-        "example_loft_surface"
+        "example_loft_surface",
+        "example_sp_intersection"
       ]
     },
     {
-      "name": "examples-release",
+      "name": "examples-release"
       "displayName": "Build example executables (release)",
       "configurePreset": "release",
       "targets": [
@@ -68,11 +69,12 @@
         "example_surface",
         "example_intersection",
         "example_cs_intersection",
-        "example_loft_surface"
+        "example_loft_surface",
+        "example_sp_intersection"
       ]
     },
     {
-      "name": "examples-ifx-debug",
+      "name": "examples-ifx-debug"
       "displayName": "Build example executables (Intel ifx debug)",
       "configurePreset": "ifx-debug",
       "targets": [
@@ -81,11 +83,12 @@
         "example_surface",
         "example_intersection",
         "example_cs_intersection",
-        "example_loft_surface"
+        "example_loft_surface",
+        "example_sp_intersection"
       ]
     },
     {
-      "name": "examples-ifx-release",
+      "name": "examples-ifx-release"
       "displayName": "Build example executables (Intel ifx release)",
       "configurePreset": "ifx-release",
       "targets": [
@@ -94,7 +97,8 @@
         "example_surface",
         "example_intersection",
         "example_cs_intersection",
-        "example_loft_surface"
+        "example_loft_surface",
+        "example_sp_intersection"
       ]
     }
   ]

@@ -55,6 +55,7 @@ module FLIES_core_surface
     procedure, pass(this), public  :: evaluate_derivs          => evaluate_surface_derivatives
     procedure, pass(this), public  :: area                     => calc_surface_area
     procedure, pass(this), public  :: closest_point            => find_closest_point
+    procedure, pass(this), public  :: compute_bbox             => compute_surface_bbox
   end type b_spline_surface
 
   !##################################################################################################
@@ -1272,6 +1273,108 @@ contains
     distance = dist_curr
 
   end subroutine find_closest_point
+
+  !####################################################################################################
+  !>@brief   Compute the axis-aligned bounding box of a B-spline surface patch.
+  !!
+  !! Uses the convex hull property of B-splines: the surface is entirely contained within the
+  !! convex hull of its control points. The AABB of the control net therefore strictly contains
+  !! the surface. This is the same approach used by SINTEF SISL and OpenCASCADE for efficient
+  !! bounding-box pre-filtering in intersection algorithms.
+  !!
+  !! Optionally, a sub-patch can be queried by supplying parameter bounds (u_lo, u_hi, v_lo, v_hi).
+  !! In that case the surface is first restricted to the sub-patch and the control-point hull of
+  !! the restricted patch is returned.
+  !!
+  !!@author Johannes Rieke
+  !####################################################################################################
+  subroutine compute_surface_bbox(this, bbox_min, bbox_max, u_lo, u_hi, v_lo, v_hi)
+    implicit none
+    class(b_spline_surface), intent(in)            :: this        !< input b-spline surface
+    real(rk)               , intent(out)           :: bbox_min(3) !< Minimum corner of the axis-aligned bounding box (3)
+    real(rk)               , intent(out)           :: bbox_max(3) !< Maximum corner of the axis-aligned bounding box (3)
+    real(rk), optional     , intent(in)            :: u_lo        !< Optional lower u bound of sub-patch (default 0)
+    real(rk), optional     , intent(in)            :: u_hi        !< Optional upper u bound of sub-patch (default 1)
+    real(rk), optional     , intent(in)            :: v_lo        !< Optional lower v bound of sub-patch (default 0)
+    real(rk), optional     , intent(in)            :: v_hi        !< Optional upper v bound of sub-patch (default 1)
+
+    ! locals
+    type(b_spline_surface) :: sub_patch, tmp, next_patch
+    integer                :: i, j, n_rows
+    real(rk)               :: cp(3)
+    logical                :: need_sub
+    real(rk)               :: lo_u, hi_u, lo_v, hi_v
+
+    if (.not. allocated(this%c_points)) then
+      write(*,'("compute_surface_bbox: control points not allocated! Abort!")')
+      read(*,*)
+      stop
+    end if
+
+    lo_u = 0.0_rk ; if (present(u_lo)) lo_u = u_lo
+    hi_u = 1.0_rk ; if (present(u_hi)) hi_u = u_hi
+    lo_v = 0.0_rk ; if (present(v_lo)) lo_v = v_lo
+    hi_v = 1.0_rk ; if (present(v_hi)) hi_v = v_hi
+
+    need_sub = (abs(lo_u) > eps .or. abs(hi_u-1.0_rk) > eps .or. &
+                abs(lo_v) > eps .or. abs(hi_v-1.0_rk) > eps)
+
+    if (need_sub) then
+      ! Restrict to sub-patch by splitting in each direction where needed.
+      ! split() requires a parameter strictly in the open interval (0,1).
+      if (lo_u > eps) then
+        call this%split(lo_u, 'u', tmp, sub_patch)
+      else
+        sub_patch = this
+      end if
+      if (hi_u < 1.0_rk - eps) then
+        call sub_patch%split((hi_u - lo_u) / (1.0_rk - lo_u), 'u', tmp, next_patch)
+        sub_patch = next_patch
+      end if
+      if (lo_v > eps) then
+        call sub_patch%split(lo_v, 'v', tmp, next_patch)
+        sub_patch = next_patch
+      end if
+      if (hi_v < 1.0_rk - eps) then
+        call sub_patch%split((hi_v - lo_v) / (1.0_rk - lo_v), 'v', tmp, next_patch)
+        sub_patch = next_patch
+      end if
+
+      n_rows = min(3, size(sub_patch%c_points, dim=1))
+      bbox_min(1:n_rows) = sub_patch%c_points(1:n_rows, 1, 1)
+      bbox_max(1:n_rows) = sub_patch%c_points(1:n_rows, 1, 1)
+      if (n_rows < 3) then
+        bbox_min(n_rows+1:3) = 0.0_rk
+        bbox_max(n_rows+1:3) = 0.0_rk
+      end if
+      do j = 1, sub_patch%num_cpoints(2)
+        do i = 1, sub_patch%num_cpoints(1)
+          cp = 0.0_rk
+          cp(1:n_rows) = sub_patch%c_points(1:n_rows, i, j)
+          bbox_min = min(bbox_min, cp)
+          bbox_max = max(bbox_max, cp)
+        end do
+      end do
+    else
+      ! Full patch: iterate directly over all control points
+      n_rows = min(3, size(this%c_points, dim=1))
+      bbox_min(1:n_rows) = this%c_points(1:n_rows, 1, 1)
+      bbox_max(1:n_rows) = this%c_points(1:n_rows, 1, 1)
+      if (n_rows < 3) then
+        bbox_min(n_rows+1:3) = 0.0_rk
+        bbox_max(n_rows+1:3) = 0.0_rk
+      end if
+      do j = 1, this%num_cpoints(2)
+        do i = 1, this%num_cpoints(1)
+          cp = 0.0_rk
+          cp(1:n_rows) = this%c_points(1:n_rows, i, j)
+          bbox_min = min(bbox_min, cp)
+          bbox_max = max(bbox_max, cp)
+        end do
+      end do
+    end if
+
+  end subroutine compute_surface_bbox
 
   !##################################################################################################
   !>@brief Create a datum plane as a degree-1 B-spline surface patch.

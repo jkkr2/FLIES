@@ -37,6 +37,7 @@ module FLIES_core_intersection
 
   public :: intersect_curve_plane
   public :: intersect_curve_surface
+  public :: intersect_surface_plane
 
 contains
 
@@ -810,5 +811,367 @@ contains
     end do
 
   end function check_duplicate_intersection
+
+  !####################################################################################################
+  !>@brief Find the intersection curve(s) between a B-spline surface and a datum plane.
+  !!
+  !! Follows the SISL s1850/s1770 two-phase strategy and the OCC IntPatch framework:
+  !!
+  !!  Phase 1 – Coarse uniform grid scan (SISL "marching init" step):
+  !!    Sample f(u,v) = n·(S(u,v)−p₀) on a regular (num_subdivisions+1)² grid.
+  !!    For every grid cell whose four corners contain a sign change (or a zero),
+  !!    record the cell-centre as a candidate.  Cost: O(N²) surface evaluations.
+  !!
+  !!  Phase 2 – Newton-Raphson refinement per candidate (SISL s1771 / OCC math_FunctionSetRoot):
+  !!    Solve f(u,v)=0 from the cell-centre using the 2-D gradient-descent Newton step
+  !!      Δu = −f·f_u / (f_u²+f_v²),  Δv = −f·f_v / (f_u²+f_v²)
+  !!    The Newton step clamps (u,v) to [0,1]×[0,1], which can prevent seeds near the
+  !!    surface boundary from converging to their exact edge location.
+  !!    Duplicate seeds (parameter distance < dup_tol = 2/num_subdivisions) are discarded.
+  !!
+  !!  Phase 3 – Exact boundary-edge intersections:
+  !!    Each of the four iso-parameter boundary edges of the surface
+  !!      v=0, v=1  (curves varying in u)
+  !!      u=0, u=1  (curves varying in v)
+  !!    is extracted via extract_curve and intersected with the plane using the
+  !!    1-D routine intersect_curve_plane.  This guarantees that crossings on the
+  !!    surface boundary are captured exactly, independent of grid resolution.
+  !!    When a boundary seed falls within dup_tol of an existing interior seed the
+  !!    interior seed is replaced by the exact boundary point (not discarded), so
+  !!    the fitted curve reaches the true surface limits.
+  !!
+  !!  Post-processing:
+  !!    Nearest-neighbour ordering of seeds + cubic B-spline fit with chord-length
+  !!    parameterisation (consistent with SISL curve output convention).
+  !!
+  !! Return convention (consistent with intersect_curve_plane / intersect_curve_surface):
+  !!  - points(1:3, 1:n_intersect)      Cartesian coordinates
+  !!  - par_surface(1:2, 1:n_intersect) (u,v) parameters on the B-spline surface
+  !!  - n_intersect                     number of seed points found
+  !!  - status                          0 = success, 1 = no intersections, <0 = error
+  !!
+  !!@author Johannes Rieke
+  !####################################################################################################
+  subroutine intersect_surface_plane(surface, plane, &
+    !                                -------------------------------------------------------
+                                     inter_curve, n_intersect, status, &
+    !                                -------------------------------------------------------
+                                     points, par_surface, &
+    !                                -------------------------------------------------------
+                                     tolerance, max_iterations, num_subdivisions, geom_tol)
+    implicit none
+
+    ! parameters
+    type(b_spline_surface),    intent(in)            :: surface          !< The B-spline surface to intersect
+    type(datum_plane_surface), intent(in)            :: plane            !< The datum plane to intersect with
+    type(b_spline_curve),      intent(out)           :: inter_curve      !< Intersection curve (B-spline, degree 3)
+    integer,                   intent(out)           :: n_intersect      !< Number of intersection points found
+    integer,                   intent(out)           :: status           !< 0=success, 1=no intersections, <0=error
+    real(rk), allocatable,     intent(out), optional :: points(:,:)      !< Optional: sorted intersection point coordinates (3, n_intersect)
+    real(rk), allocatable,     intent(out), optional :: par_surface(:,:) !< Optional: sorted surface parameters (u,v) at intersections (2, n_intersect)
+    real(rk),                  intent(in),  optional :: tolerance        !< Newton convergence tolerance (default 1e-10)
+    integer,                   intent(in),  optional :: max_iterations   !< Max Newton iterations (default 50)
+    integer,                   intent(in),  optional :: num_subdivisions !< Coarse grid resolution per direction (default 40)
+    real(rk),                  intent(in),  optional :: geom_tol         !< On-plane geometric tolerance (default 1e-6)
+
+    integer, parameter :: CURVE_DEGREE = 3
+    integer, parameter :: MAX_RESULTS  = 4096
+
+    ! locals
+    real(rk) :: tol, gtol, dup_tol
+    integer  :: max_iter, num_sub
+    integer  :: nu, nv, i, j, k, nearest, num_found, alloc_stat
+    real(rk) :: du, dv, u_i, v_j
+    real(rk), allocatable :: f_grid(:,:)           ! signed distance on (nu+1)x(nv+1) grid
+    real(rk) :: u_buf(MAX_RESULTS), v_buf(MAX_RESULTS)
+    real(rk) :: pt_buf(3, MAX_RESULTS)
+    real(rk) :: u_c, v_c, pt(3), du_vec(3), dv_vec(3)
+    real(rk) :: f, f_du, f_dv, denom, delta_u, delta_v
+    real(rk) :: f00, f10, f01, f11
+    logical  :: converged, is_dup
+    real(rk) :: dist_sq, min_dist_sq
+    integer  :: order_idx(MAX_RESULTS)
+    logical  :: visited(MAX_RESULTS)
+    real(rk), allocatable :: ordered_pts(:,:), ordered_u(:), ordered_v(:)
+    integer  :: iter
+
+    ! -- defaults
+    tol      = 1.0e-10_rk
+    gtol     = 1.0e-6_rk
+    max_iter = 50
+    num_sub  = 40
+
+    if (present(tolerance))        tol      = tolerance
+    if (present(max_iterations))   max_iter = max_iterations
+    if (present(num_subdivisions)) num_sub  = num_subdivisions
+    if (present(geom_tol))         gtol     = geom_tol
+
+    ! duplicate tolerance: one cell width in parameter space
+    dup_tol = 2.0_rk / real(num_sub, rk)
+
+    n_intersect = 0
+    status      = 0
+    num_found   = 0
+
+    nu = num_sub
+    nv = num_sub
+    du = 1.0_rk / real(nu, rk)
+    dv = 1.0_rk / real(nv, rk)
+
+    ! =========================================================================
+    ! Phase 1: evaluate f on the full (nu+1) x (nv+1) grid  — O(N²) cost
+    ! =========================================================================
+    allocate(f_grid(0:nu, 0:nv), stat=alloc_stat)
+
+    do j = 0, nv
+      v_j = real(j, rk) * dv
+      do i = 0, nu
+        u_i = real(i, rk) * du
+        pt        = surface%evaluate(u_i, v_j)
+        f_grid(i,j) = dot_product(plane%normal, pt - plane%reference_point)
+      end do
+    end do
+
+    ! =========================================================================
+    ! Phase 2: scan every grid cell for sign changes, refine with Newton-Raphson
+    ! =========================================================================
+    do j = 0, nv - 1
+      do i = 0, nu - 1
+        f00 = f_grid(i,   j  )
+        f10 = f_grid(i+1, j  )
+        f01 = f_grid(i,   j+1)
+        f11 = f_grid(i+1, j+1)
+
+        ! Skip if all four corners share the same strict sign (no crossing)
+        if (f00 > 0.0_rk .and. f10 > 0.0_rk .and. &
+            f01 > 0.0_rk .and. f11 > 0.0_rk) cycle
+        if (f00 < 0.0_rk .and. f10 < 0.0_rk .and. &
+            f01 < 0.0_rk .and. f11 < 0.0_rk) cycle
+
+        if (num_found >= MAX_RESULTS) exit
+
+        ! Initial guess: cell centre
+        u_c = (real(i, rk) + 0.5_rk) * du
+        v_c = (real(j, rk) + 0.5_rk) * dv
+
+        ! Newton-Raphson: solve f(u,v) = n.(S(u,v)-p0) = 0
+        converged = .false.
+        do iter = 1, max_iter
+          pt    = surface%evaluate(u_c, v_c)
+          f     = dot_product(plane%normal, pt - plane%reference_point)
+
+          if (abs(f) < gtol) then
+            converged = .true.
+            exit
+          end if
+
+          call surface%evaluate_derivs(u_c, v_c, du_vec, dv_vec)
+          f_du  = dot_product(plane%normal, du_vec)
+          f_dv  = dot_product(plane%normal, dv_vec)
+          denom = f_du**2 + f_dv**2
+
+          if (denom < eps**2) exit
+
+          delta_u = -f * f_du / denom
+          delta_v = -f * f_dv / denom
+
+          u_c = max(0.0_rk, min(1.0_rk, u_c + delta_u))
+          v_c = max(0.0_rk, min(1.0_rk, v_c + delta_v))
+
+          if (sqrt(delta_u**2 + delta_v**2) < tol) then
+            pt = surface%evaluate(u_c, v_c)
+            f  = dot_product(plane%normal, pt - plane%reference_point)
+            converged = (abs(f) < gtol)
+            exit
+          end if
+        end do
+
+        if (.not. converged) cycle
+
+        ! Duplicate check in parameter space
+        is_dup = .false.
+        do k = 1, num_found
+          if (sqrt((u_c - u_buf(k))**2 + (v_c - v_buf(k))**2) < dup_tol) then
+            is_dup = .true.
+            exit
+          end if
+        end do
+        if (is_dup) cycle
+
+        num_found = num_found + 1
+        u_buf(num_found) = u_c
+        v_buf(num_found) = v_c
+        pt_buf(:, num_found) = surface%evaluate(u_c, v_c)
+      end do
+      if (num_found >= MAX_RESULTS) exit
+    end do
+
+    deallocate(f_grid)
+
+    ! =========================================================================
+    ! Phase 3: intersect the four boundary iso-parameter edges with the plane
+    !          to capture seeds that lie exactly on the surface boundary.
+    ! =========================================================================
+    block
+      type(b_spline_curve)          :: edge_curve
+      real(rk), allocatable         :: bnd_pts(:,:), bnd_par(:), bnd_uv(:,:)
+      integer                       :: nb, ib, edge
+      integer                       :: bnd_status, bnd_n
+      real(rk)                      :: u_seed, v_seed
+      ! edge 1: v=0 (varies in u), edge 2: v=1
+      ! edge 3: u=0 (varies in v), edge 4: u=1
+      do edge = 1, 4
+        select case (edge)
+          case (1) ; edge_curve = surface%extract_curve(0.0_rk, 'v')
+          case (2) ; edge_curve = surface%extract_curve(1.0_rk, 'v')
+          case (3) ; edge_curve = surface%extract_curve(0.0_rk, 'u')
+          case (4) ; edge_curve = surface%extract_curve(1.0_rk, 'u')
+        end select
+
+        call intersect_curve_plane(edge_curve, plane, bnd_pts, bnd_par, bnd_uv, &
+                                   bnd_n, bnd_status, tolerance=tol,            &
+                                   max_iterations=max_iter, geom_tol=gtol)
+
+        if (bnd_status == 0 .and. bnd_n > 0) then
+          do ib = 1, bnd_n
+            ! Map edge curve parameter back to surface (u,v) in [0,1]
+            ! The boundary parameter is the knot-vector-normalised t.
+            ! For 'v' edges the varying parameter is u; for 'u' edges it is v.
+            ! extract_curve inherits the knot vector from the surface in that direction,
+            ! so the parameter is already in the surface knot range — normalise to [0,1].
+            select case (edge)
+              case (1)  ! v=0, t maps to u
+                u_seed = bnd_par(ib)
+                v_seed = 0.0_rk
+              case (2)  ! v=1, t maps to u
+                u_seed = bnd_par(ib)
+                v_seed = 1.0_rk
+              case (3)  ! u=0, t maps to v
+                u_seed = 0.0_rk
+                v_seed = bnd_par(ib)
+              case (4)  ! u=1, t maps to v
+                u_seed = 1.0_rk
+                v_seed = bnd_par(ib)
+            end select
+
+            ! Normalise to [0,1] using the surface knot range
+            select case (edge)
+              case (1, 2)
+                u_seed = (u_seed - surface%knot_vector%u(1)) / &
+                         (surface%knot_vector%u(size(surface%knot_vector%u)) - surface%knot_vector%u(1))
+              case (3, 4)
+                v_seed = (v_seed - surface%knot_vector%v(1)) / &
+                         (surface%knot_vector%v(size(surface%knot_vector%v)) - surface%knot_vector%v(1))
+            end select
+
+            u_seed = max(0.0_rk, min(1.0_rk, u_seed))
+            v_seed = max(0.0_rk, min(1.0_rk, v_seed))
+
+            ! Duplicate check against already-found interior seeds.
+            ! If a nearby interior seed exists it is less accurate than this exact
+            ! boundary crossing, so replace it rather than discarding the boundary seed.
+            is_dup = .false.
+            do k = 1, num_found
+              if (sqrt((u_seed - u_buf(k))**2 + (v_seed - v_buf(k))**2) < dup_tol) then
+                ! Replace the inexact interior seed with the exact boundary seed
+                u_buf(k)      = u_seed
+                v_buf(k)      = v_seed
+                pt_buf(:, k)  = surface%evaluate(u_seed, v_seed)
+                is_dup = .true.
+                exit
+              end if
+            end do
+            if (is_dup) cycle
+            if (num_found >= MAX_RESULTS) exit
+
+            num_found = num_found + 1
+            u_buf(num_found) = u_seed
+            v_buf(num_found) = v_seed
+            pt_buf(:, num_found) = surface%evaluate(u_seed, v_seed)
+          end do
+        end if
+
+        if (allocated(bnd_pts)) deallocate(bnd_pts)
+        if (allocated(bnd_par)) deallocate(bnd_par)
+        if (allocated(bnd_uv))  deallocate(bnd_uv)
+        if (num_found >= MAX_RESULTS) exit
+      end do
+    end block
+
+    n_intersect = num_found
+
+    if (num_found < 2) then
+      status = 1
+      if (present(points)) then
+        allocate(points(3, num_found), stat=alloc_stat)
+        if (num_found == 1) points(:, 1) = pt_buf(:, 1)
+      end if
+      if (present(par_surface)) then
+        allocate(par_surface(2, num_found), stat=alloc_stat)
+        if (num_found == 1) then
+          par_surface(1, 1) = u_buf(1)
+          par_surface(2, 1) = v_buf(1)
+        end if
+      end if
+      return
+    end if
+
+    ! =========================================================================
+    ! Nearest-neighbour ordering (consistent with SISL curve tracing output)
+    ! =========================================================================
+    visited   = .false.
+    order_idx = 0
+
+    nearest = 1
+    do i = 2, num_found
+      if (u_buf(i) < u_buf(nearest)) nearest = i
+    end do
+    order_idx(1)     = nearest
+    visited(nearest) = .true.
+
+    do j = 2, num_found
+      min_dist_sq = huge(1.0_rk)
+      nearest     = -1
+      do i = 1, num_found
+        if (visited(i)) cycle
+        dist_sq = sum((pt_buf(:, i) - pt_buf(:, order_idx(j-1)))**2)
+        if (dist_sq < min_dist_sq) then
+          min_dist_sq = dist_sq
+          nearest     = i
+        end if
+      end do
+      order_idx(j)     = nearest
+      visited(nearest) = .true.
+    end do
+
+    allocate(ordered_pts(3, num_found), stat=alloc_stat)
+    allocate(ordered_u(num_found),      stat=alloc_stat)
+    allocate(ordered_v(num_found),      stat=alloc_stat)
+    do j = 1, num_found
+      ordered_pts(:, j) = pt_buf(:,   order_idx(j))
+      ordered_u(j)      = u_buf(order_idx(j))
+      ordered_v(j)      = v_buf(order_idx(j))
+    end do
+
+    ! =========================================================================
+    ! Fit cubic B-spline with chord-length parameterisation
+    ! =========================================================================
+    call inter_curve%create(CURVE_DEGREE, ordered_pts, method='chord_length')
+
+    status = 0
+
+    if (present(points)) then
+      allocate(points(3, num_found), stat=alloc_stat)
+      points = ordered_pts
+    end if
+    if (present(par_surface)) then
+      allocate(par_surface(2, num_found), stat=alloc_stat)
+      par_surface(1, :) = ordered_u
+      par_surface(2, :) = ordered_v
+    end if
+
+    deallocate(ordered_pts, ordered_u, ordered_v)
+
+  end subroutine intersect_surface_plane
 
 end module FLIES_core_intersection
