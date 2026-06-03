@@ -3,6 +3,8 @@ module example_data
   implicit none
 
   private
+  public :: generate_naca_airfoil
+  public :: transform_airfoil
   public :: get_example_data
   public :: print_example_help
   public :: parse_common_args
@@ -34,14 +36,14 @@ module example_data
     write(OUTPUT_UNIT, *) "  -h, --help               Display this help message"
   end subroutine
 
-  
+
   !####################################################################################################
   !>@brief Helper routine for parsing command line arguments.
   !!@author Johannes Rieke
   !####################################################################################################
   subroutine parse_common_args(arg, iarg, num_args, id, handled, prog_name, extra_opts)
     ! parameters
-    character(len=*), intent(in)           :: arg           !< argument name              
+    character(len=*), intent(in)           :: arg           !< argument name
     integer         , intent(inout)        :: iarg          !< argument number
     integer         , intent(in)           :: num_args      !< number of arguments
     integer         , intent(inout)        :: id            !< selected example data set ID
@@ -52,7 +54,7 @@ module example_data
     ! locals
     character(len=256)           :: val_arg
     integer                      :: ierr
-    
+
     handled = .true.
     select case (trim(arg))
     case ("-e", "--example")
@@ -70,6 +72,166 @@ module example_data
       handled = .false.
     end select
   end subroutine
+
+
+  !##################################################################################################
+  !> Generates NACA 4-digit airfoil coordinates.
+  !!
+  !! Supports:
+  !! - NACA 0012: symmetric (designation = '0012')
+  !! - NACA 2412: cambered (designation = '2412')
+  !!
+  !! Points are generated from trailing edge, over upper surface, around leading edge,
+  !! to lower surface, back to trailing edge. Uses cosine spacing for better resolution
+  !! near leading and trailing edges.
+  !##################################################################################################
+  subroutine generate_naca_airfoil(naca_code, n_points, coords)
+    use FLIES_precision, only : rk
+    implicit none
+    character(len=*), intent(in)       :: naca_code  !< NACA 4-digit designation ('0012', '2412', etc.)
+    integer, intent(in)                :: n_points   !< Number of points to generate (must be odd)
+    real(rk), allocatable, intent(out) :: coords(:,:) !< Airfoil coordinates (3 x n_points): x, y, z=0
+
+    integer  :: i, n_upper, n_lower
+    real(rk) :: x, yt, yc, dyc_dx
+    real(rk) :: theta
+    real(rk) :: t_max          ! Maximum thickness (as fraction of chord)
+    real(rk) :: m, p           ! Camber line parameters
+    real(rk), allocatable :: x_upper(:), y_upper(:)
+    real(rk), allocatable :: x_lower(:), y_lower(:)
+
+    ! Parse NACA 4-digit code: MPXX where M=max camber (%), P=position (tenths), XX=thickness (%)
+    if (len_trim(naca_code) == 4) then
+      read(naca_code(1:1), '(I1)') i  ! Max camber in % chord
+      m = real(i, rk) / 100.0_rk
+      read(naca_code(2:2), '(I1)') i  ! Position of max camber in tenths of chord
+      p = real(i, rk) / 10.0_rk
+      read(naca_code(3:4), '(I2)') i  ! Max thickness in % chord
+      t_max = real(i, rk) / 100.0_rk
+    else
+      write(OUTPUT_UNIT, '(A)') 'ERROR: Invalid NACA 4-digit code: ' // trim(naca_code)
+      write(OUTPUT_UNIT, '(A)') '       Expected format: MPXX (e.g., 0012, 2412)'
+      stop 1
+    end if
+
+    ! Number of points on upper and lower surfaces
+    n_upper = (n_points + 1) / 2
+    n_lower = n_upper
+
+    allocate(x_upper(n_upper), y_upper(n_upper))
+    allocate(x_lower(n_lower), y_lower(n_lower))
+
+    ! Generate points using cosine spacing for better LE/TE resolution
+    do i = 1, n_upper
+      ! Cosine spacing: more points near leading edge (x=0) and trailing edge (x=1)
+      theta = acos(1.0_rk - 2.0_rk * real(i - 1, rk) / real(n_upper - 1, rk))
+      x = 0.5_rk * (1.0_rk - cos(theta))
+
+      ! Thickness distribution (NACA 4-digit formula)
+      yt = 5.0_rk * t_max * ( &
+        0.2969_rk * sqrt(x) &
+        - 0.1260_rk * x &
+        - 0.3516_rk * x**2 &
+        + 0.2843_rk * x**3 &
+        - 0.1015_rk * x**4 &
+      )
+
+      ! Camber line and gradient
+      if (x < p .and. p > 0.0_rk) then
+        yc = (m / p**2) * (2.0_rk * p * x - x**2)
+        dyc_dx = (2.0_rk * m / p**2) * (p - x)
+      else if (p > 0.0_rk) then
+        yc = (m / (1.0_rk - p)**2) * ((1.0_rk - 2.0_rk * p) + 2.0_rk * p * x - x**2)
+        dyc_dx = (2.0_rk * m / (1.0_rk - p)**2) * (p - x)
+      else
+        yc = 0.0_rk
+        dyc_dx = 0.0_rk
+      end if
+
+      ! Angle of camber line
+      theta = atan(dyc_dx)
+
+      ! Upper and lower surface coordinates
+      x_upper(i) = x - yt * sin(theta)
+      y_upper(i) = yc + yt * cos(theta)
+
+      x_lower(i) = x + yt * sin(theta)
+      y_lower(i) = yc - yt * cos(theta)
+    end do
+
+    ! Assemble complete airfoil: TE(upper) -> LE -> TE(lower)
+    allocate(coords(3, n_points))
+    coords(3, :) = 0.0_rk  ! All points in z=0 plane
+
+    ! Upper surface: from TE to LE (reverse order)
+    do i = 1, n_upper
+      coords(1, i) = x_upper(n_upper - i + 1)
+      coords(2, i) = y_upper(n_upper - i + 1)
+    end do
+
+    ! Lower surface: from LE to TE (skip first point to avoid duplicate at LE)
+    do i = 2, n_lower
+      coords(1, n_upper + i - 1) = x_lower(i)
+      coords(2, n_upper + i - 1) = y_lower(i)
+    end do
+
+    deallocate(x_upper, y_upper, x_lower, y_lower)
+
+  end subroutine generate_naca_airfoil
+
+
+  !##################################################################################################
+  !> Transforms 2D airfoil coordinates to 3D blade section.
+  !!
+  !! Applies:
+  !! 1. Scaling: chord length scaling
+  !! 2. Rotation: twist about quarter-chord point
+  !! 3. Translation: positioning along span
+  !##################################################################################################
+  subroutine transform_airfoil(coords_2d, chord, twist_deg, span_pos, coords_3d)
+    use FLIES_precision, only : rk
+    implicit none
+    real(rk), intent(in)               :: coords_2d(:,:) !< Original 2D airfoil coordinates (3 x n)
+    real(rk), intent(in)               :: chord          !< Desired chord length
+    real(rk), intent(in)               :: twist_deg      !< Twist angle in degrees (positive = nose up)
+    real(rk), intent(in)               :: span_pos       !< Spanwise position (z-coordinate)
+    real(rk), allocatable, intent(out) :: coords_3d(:,:) !< Transformed 3D coordinates (3 x n)
+
+    integer  :: i, n_pts
+    real(rk) :: twist_rad
+    real(rk) :: cos_twist, sin_twist
+    real(rk) :: x_qc, y_qc  ! Quarter-chord point (rotation center)
+    real(rk) :: x_rot, y_rot
+
+    n_pts = size(coords_2d, 2)
+    allocate(coords_3d(3, n_pts))
+
+    ! Convert twist angle to radians
+    twist_rad = twist_deg * acos(-1.0_rk) / 180.0_rk
+    cos_twist = cos(twist_rad)
+    sin_twist = sin(twist_rad)
+
+    ! Quarter-chord point (rotation center)
+    x_qc = 0.25_rk * chord
+    y_qc = 0.0_rk
+
+    do i = 1, n_pts
+      ! Scale to desired chord
+      x_rot = coords_2d(1, i) * chord
+      y_rot = coords_2d(2, i) * chord
+
+      ! Rotate about quarter-chord
+      x_rot = x_rot - x_qc
+      y_rot = y_rot - y_qc
+
+      coords_3d(1, i) = x_qc + x_rot * cos_twist - y_rot * sin_twist
+      coords_3d(2, i) = y_qc + x_rot * sin_twist + y_rot * cos_twist
+
+      ! Position along span (z-axis)
+      coords_3d(3, i) = span_pos
+    end do
+
+  end subroutine transform_airfoil
 
 
   !####################################################################################################
@@ -109,7 +271,7 @@ module example_data
       plt_filename = validation_folder//'Haron2012_data_set_01.png'
 
     else if (example_curve == 2) then
-      ! *** Data set 2 of Haron2012      
+      ! *** Data set 2 of Haron2012
       example_name='Data set 2 of Haron2012'
       degree = 3
       threeD = .false.
@@ -140,7 +302,7 @@ module example_data
       plt_filename = validation_folder//'Haron2012_data_set_03.png'
 
     else if (example_curve == 4) then
-      !*** example_curve Ex9.1 from Piegl p.367 ff.      
+      !*** example_curve Ex9.1 from Piegl p.367 ff.
       example_name='Example curve Ex9.1 from Piegl p.367 ff.'
       degree = 3
       threeD = .false.
@@ -352,7 +514,7 @@ module example_data
       curve_example(1:3,128)=[9.03253979e+04,   3.78657174e+02,  -4.43597997e+03]
       curve_example(1:3,129)=[9.03253056e+04,   3.83622067e+02,  -4.43676227e+03]
       plt_filename = validation_folder//'airfoil_data.png'
-    
+
     else
       write(*,*) 'Error: No example data set for this number available.'
       stop
