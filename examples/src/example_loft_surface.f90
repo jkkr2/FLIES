@@ -47,6 +47,7 @@ program example_loft_surface
 
   ! Variables
   type(b_spline_curve)         :: blade_curves(num_sections)
+  type(b_spline_curve)         :: blade_curves_nontransformed(num_sections)
   type(b_spline_curve), allocatable :: guide_curves_debug(:)
   type(b_spline_surface)       :: blade_surface
   type(b_spline_surface)       :: trailing_edge_surface
@@ -59,7 +60,7 @@ program example_loft_surface
   real(rk)                     :: twist
   real(rk)                     :: linear_factor
   real(rk)                     :: max_deviation, rms_deviation
-  real(rk)                     :: dist
+  real(rk)                     :: dist, para
   integer                      :: i_section
   character(len=4)             :: naca_designation
   logical                      :: curve_is_open
@@ -76,6 +77,7 @@ program example_loft_surface
   write(OUTPUT_UNIT, '(A)') 'Generating blade sections...'
   write(OUTPUT_UNIT, '(A)') ''
 
+  allocate(start_pt(3), end_pt(3))
   do i_section = 1, num_sections
 
     ! Compute span position (0 = root, 1 = tip)
@@ -104,6 +106,16 @@ program example_loft_surface
     ! Generate airfoil coordinates
     call generate_naca_airfoil(naca_designation, num_points_airfoil, airfoil_coords)
 
+    ! test LE position
+    call blade_curves_nontransformed(i_section)%create(curve_degree, airfoil_coords, &
+                                         rational=.false., method='centripetal')
+    start_pt = blade_curves_nontransformed(i_section)%evaluate(0.0_rk)
+    end_pt = blade_curves_nontransformed(i_section)%evaluate(1.0_rk)
+    call blade_curves_nontransformed(i_section)%maximum_distance((start_pt+end_pt)/2.0_rk, dist, para)
+    write(OUTPUT_UNIT, '(A,I0,A,3F10.5,A,3F10.5)') '  Section ', i_section, &
+      ' LE point: ', blade_curves_nontransformed(i_section)%evaluate(para), &
+      ' chord: ', norm2((start_pt+end_pt)/2.0_rk-blade_curves_nontransformed(i_section)%evaluate(para))
+
     ! Transform airfoil: scale, twist, and position in 3D space
     call transform_airfoil(airfoil_coords, chord_length, twist, span_position, transformed_coords)
 
@@ -116,6 +128,7 @@ program example_loft_surface
     deallocate(transformed_coords)
 
   end do
+  deallocate(start_pt, end_pt)
 
   write(OUTPUT_UNIT, '(A)') ''
   write(OUTPUT_UNIT, '(A,I0,A)') 'Successfully created ', num_sections, ' blade section curves.'
@@ -127,18 +140,15 @@ program example_loft_surface
   write(OUTPUT_UNIT, '(A)') 'Creating guide curves for debugging...'
 
   ! Check if curves are open
-  allocate(start_pt(3), end_pt(3))
   curve_is_open = .false.
   do i_section = 1, num_sections
-    start_pt = blade_curves(i_section)%evaluate(0.0_rk)
-    end_pt = blade_curves(i_section)%evaluate(1.0_rk)
-    dist = sqrt(sum((end_pt - start_pt)**2))
-    if (dist > 1.0e-6_rk) then
-      curve_is_open = .true.
+    curve_is_open = blade_curves(i_section)%is_open()
+    if (curve_is_open) then
       exit
     end if
   end do
 
+  allocate(start_pt(3), end_pt(3))
   if (curve_is_open) then
     write(OUTPUT_UNIT, '(A)') '  Curves are OPEN - creating guide curves at trailing edge'
 
