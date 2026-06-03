@@ -38,6 +38,12 @@ applyTo: "**/*.f90,**/*.F90,**/*.f08,**/*.F08,**/*.for,**/*.f,**/*.inc"
 - Use free-form source for new code.
 - Keep line length reasonable (typically <= 120 chars unless project differs).
 - Prefer descriptive variable names unless the project standard differs.
+- Sort variables and parameters in a logical order. Start with this order:
+  - first input parameters, then local variables, then output parameters
+  - logical, character, integer, real and complex variables
+  - normal variables before arrays
+  - parameters before non-parameters
+  - normal variables before allocatable variables
 
 ## Numerical and scientific code
 
