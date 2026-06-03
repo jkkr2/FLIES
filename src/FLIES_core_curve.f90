@@ -43,6 +43,7 @@ module FLIES_core_curve
     generic, public :: evaluate => evaluate_at_parameter, evaluate_at_parameters
     procedure, pass(this), public  :: evaluate_deriv => eval_curve_deriv                     !< evaluates the 1st derivative of the curve at a given parameter value
     procedure, pass(this), public  :: smallest_distance => find_smallest_distance_to_point   !< minimum distance of a point to the curve and corresponding parameter
+    procedure, pass(this), public  :: maximum_distance => find_maximum_distance_to_point      !< maximum distance of a point to the curve and corresponding parameter
     procedure, pass(this), public  :: arclength                                              !< get the arclength of the curve
     procedure, pass(this), public  :: split => split_b_spline_curve                          !< split the curve into two sections at a parameter
     procedure, pass(this), public  :: compute_bbox  => compute_curve_bbox                    !< compute axis-aligned bounding box of the curve
@@ -283,24 +284,67 @@ contains
 
   !####################################################################################################
   !>@brief   Calculates the smallest distance of a point to a B-spline curve and the corresponding
-  !!         curve parameter.
-  !!
-  !!         The minimum is determined in two steps:
-  !!         1. A coarse sampling over all non-zero knot spans identifies candidate intervals.
-  !!         2. Each candidate interval is refined by a golden-section search of the squared distance.
-  !!
-  !!         The method is numerical and works for both rational and non-rational curves.
+  !!         curve parameter. Delegates to the private worker find_distance_extremum.
   !!@author  Johannes Rieke
-  !!@version 0.1
+  !!@version 0.2
   !!@date    07.05.2026
   !####################################################################################################
   subroutine find_smallest_distance_to_point(this, point, distance, para)
     implicit none
+    class(b_spline_curve), intent(in)  :: this      !< b-spline curve class
+    real(rk)             , intent(in)  :: point(:)  !< point in physical space
+    real(rk)             , intent(out) :: distance  !< minimum euclidian distance to the curve
+    real(rk)             , intent(out) :: para      !< parameter value where the distance is minimum
+
+    call find_distance_extremum(this, point, find_max=.false., distance=distance, para=para)
+
+    return
+  end subroutine find_smallest_distance_to_point
+
+  !####################################################################################################
+  !>@brief   Calculates the maximum distance of a point to a B-spline curve and the corresponding
+  !!         curve parameter. Delegates to the private worker find_distance_extremum.
+  !!@author  Johannes Rieke
+  !!@version 0.2
+  !!@date    21.05.2026
+  !####################################################################################################
+  subroutine find_maximum_distance_to_point(this, point, distance, para)
+    implicit none
+    class(b_spline_curve), intent(in)  :: this      !< b-spline curve class
+    real(rk)             , intent(in)  :: point(:)  !< point in physical space
+    real(rk)             , intent(out) :: distance  !< maximum euclidian distance to the curve
+    real(rk)             , intent(out) :: para      !< parameter value where the distance is maximum
+
+    call find_distance_extremum(this, point, find_max=.true., distance=distance, para=para)
+
+    return
+  end subroutine find_maximum_distance_to_point
+
+  !####################################################################################################
+  !>@brief   Private worker: finds either the minimum or maximum distance of a point to a B-spline
+  !!         curve and the corresponding parameter value.
+  !!
+  !!         The extremum is determined in two steps:
+  !!         1. A coarse sampling over all non-zero knot spans identifies candidate intervals by
+  !!            locating local minima or maxima of the squared distance function.
+  !!         2. Each candidate interval is refined by a golden-section search. For a minimum the
+  !!            search minimizes dist_sq directly; for a maximum it minimizes -dist_sq, which is
+  !!            equivalent to maximizing dist_sq.
+  !!
+  !!         The approach is inspired by the SISL library strategy of global sampling followed by
+  !!         local interval refinement, and works for both rational and non-rational curves.
+  !!@author  Johannes Rieke
+  !!@version 0.1
+  !!@date    21.05.2026
+  !####################################################################################################
+  subroutine find_distance_extremum(this, point, find_max, distance, para)
+    implicit none
     ! parameter
-    class(b_spline_curve), intent(in)  :: this          !< b-spline curve class
-    real(rk)             , intent(in)  :: point(:)      !< point in physical space
-    real(rk)             , intent(out) :: distance      !< minimum euclidian distance to the curve
-    real(rk)             , intent(out) :: para          !< parameter value where the distance is minimum
+    class(b_spline_curve), intent(in)  :: this      !< b-spline curve class
+    real(rk)             , intent(in)  :: point(:)  !< point in physical space
+    logical              , intent(in)  :: find_max  !< .true. -> maximum distance, .false. -> minimum
+    real(rk)             , intent(out) :: distance  !< extremal euclidian distance to the curve
+    real(rk)             , intent(out) :: para      !< parameter value where the extremum is attained
 
     ! locals
     integer, parameter    :: max_iter_golden_search = 100 !< maximum number of iterations for golden-section search
@@ -312,6 +356,7 @@ contains
     integer               :: iter
     integer, allocatable  :: candidate_idx(:)
     real(rk), parameter   :: tol = 1.0e-10_rk             !< tolerance for golden-section search
+    real(rk)              :: sign_factor                   !< +1 minimises dist_sq; -1 minimises -dist_sq (maximises)
     real(rk)              :: golden_ratio
     real(rk)              :: best_dist_sq
     real(rk)              :: dist_sq_mid
@@ -324,15 +369,24 @@ contains
     real(rk), allocatable :: dist_sq(:)
 
     if (size(point) /= this%dimension) then
-      write(*,'("find_smallest_distance_to_point: point dimension does not match curve dimension! Abort!")')
+      write(*,'("find_distance_extremum: point dimension does not match curve dimension! Abort!")')
       read(*,*)
       stop
     end if
 
     if (.not. allocated(this%knot_vector) .or. .not. allocated(this%c_points)) then
-      write(*,'("find_smallest_distance_to_point: knot vector and control points must be available! Abort!")')
+      write(*,'("find_distance_extremum: knot vector and control points must be available! Abort!")')
       read(*,*)
       stop
+    end if
+
+    !> sign_factor flips the objective so the golden-section search always minimises:
+    !!   find_max = .false.  =>  minimise  dist_sq   =>  sign_factor = +1
+    !!   find_max = .true.   =>  minimise -dist_sq   =>  sign_factor = -1
+    if (find_max) then
+      sign_factor = -1.0_rk
+    else
+      sign_factor =  1.0_rk
     end if
 
     num_spans = count(abs(this%knot_vector(2:this%num_knots)-this%knot_vector(1:this%num_knots-1)) > eps)
@@ -349,29 +403,41 @@ contains
       dist_sq(i) = dot_product(curve_point-point, curve_point-point)
     end do
 
+    !> Identify local extrema as candidates.
+    !! Both min and max detection collapse to: sign_factor*dist_sq(i) <= sign_factor*dist_sq(neighbour).
     num_candidates = 0
-    if (dist_sq(1) <= dist_sq(2)) then
+    if (sign_factor*dist_sq(1) <= sign_factor*dist_sq(2)) then
       num_candidates = num_candidates + 1
       candidate_idx(num_candidates) = 1
     end if
     do i = 2, num_samples-1
-      if (dist_sq(i) <= dist_sq(i-1) .and. dist_sq(i) <= dist_sq(i+1)) then
+      if (sign_factor*dist_sq(i) <= sign_factor*dist_sq(i-1) .and. &
+          sign_factor*dist_sq(i) <= sign_factor*dist_sq(i+1)) then
         num_candidates = num_candidates + 1
         candidate_idx(num_candidates) = i
       end if
     end do
-    if (dist_sq(num_samples) <= dist_sq(num_samples-1)) then
+    if (sign_factor*dist_sq(num_samples) <= sign_factor*dist_sq(num_samples-1)) then
       num_candidates = num_candidates + 1
       candidate_idx(num_candidates) = num_samples
     end if
 
     if (num_candidates == 0) then
       num_candidates = 1
-      candidate_idx(1) = minloc(dist_sq, dim=1)
+      if (find_max) then
+        candidate_idx(1) = maxloc(dist_sq, dim=1)
+      else
+        candidate_idx(1) = minloc(dist_sq, dim=1)
+      end if
     end if
 
+    !> Golden-section search: always minimises sign_factor*dist_sq.
     golden_ratio = 0.5_rk * (sqrt(5.0_rk)-1.0_rk)
-    best_dist_sq = huge(1.0_rk)
+    if (find_max) then
+      best_dist_sq = -huge(1.0_rk)
+    else
+      best_dist_sq =  huge(1.0_rk)
+    end if
     para = 0.0_rk
 
     do j = 1, num_candidates
@@ -393,9 +459,9 @@ contains
       c = b - golden_ratio*(b-a)
       d = a + golden_ratio*(b-a)
       curve_point = evaluate_at_parameter(this, c)
-      fc = dot_product(curve_point-point, curve_point-point)
+      fc = sign_factor * dot_product(curve_point-point, curve_point-point)
       curve_point = evaluate_at_parameter(this, d)
-      fd = dot_product(curve_point-point, curve_point-point)
+      fd = sign_factor * dot_product(curve_point-point, curve_point-point)
 
       do iter = 1, max_iter_golden_search
         if (abs(b-a) <= tol) exit
@@ -406,33 +472,35 @@ contains
           fd = fc
           c = b - golden_ratio*(b-a)
           curve_point = evaluate_at_parameter(this, c)
-          fc = dot_product(curve_point-point, curve_point-point)
+          fc = sign_factor * dot_product(curve_point-point, curve_point-point)
         else
           a = c
           c = d
           fc = fd
           d = a + golden_ratio*(b-a)
           curve_point = evaluate_at_parameter(this, d)
-          fd = dot_product(curve_point-point, curve_point-point)
+          fd = sign_factor * dot_product(curve_point-point, curve_point-point)
         end if
       end do
 
+      !> Pick the best of the three bracket points in terms of the original (unsigned) dist_sq.
       para_mid = 0.5_rk*(a+b)
       curve_point = evaluate_at_parameter(this, para_mid)
       dist_sq_mid = dot_product(curve_point-point, curve_point-point)
 
-      para_best_local = c
-      dist_sq_best_local = fc
-      if (fd < dist_sq_best_local) then
-        para_best_local = d
-        dist_sq_best_local = fd
+      para_best_local    = c
+      dist_sq_best_local = sign_factor * fc   ! recover original dist_sq
+      if (sign_factor * fd < dist_sq_best_local) then
+        para_best_local    = d
+        dist_sq_best_local = sign_factor * fd
       end if
-      if (dist_sq_mid < dist_sq_best_local) then
-        para_best_local = para_mid
+      if (sign_factor * dist_sq_mid < dist_sq_best_local) then
+        para_best_local    = para_mid
         dist_sq_best_local = dist_sq_mid
       end if
 
-      if (dist_sq_best_local < best_dist_sq) then
+      !> Update global best (find_max: keep largest; find_min: keep smallest).
+      if (sign_factor * dist_sq_best_local < sign_factor * best_dist_sq) then
         best_dist_sq = dist_sq_best_local
         para = para_best_local
       end if
@@ -445,7 +513,7 @@ contains
     deallocate(candidate_idx)
 
     return
-  end subroutine find_smallest_distance_to_point
+  end subroutine find_distance_extremum
 
   !####################################################################################################
   !>@brief Find the index i of the 1st order basis function N_{i,1} for a given parameter according to
