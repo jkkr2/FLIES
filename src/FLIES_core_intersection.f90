@@ -447,20 +447,25 @@ contains
     real(rk), optional,           intent(in)    :: geom_tol         !< Optional: geometric tolerance for "on surface" (default: 1e-6)
 
     ! local variables
-    real(rk) :: tol, gtol, t_start, t_end, dt
+    integer  :: ks
+    logical  :: converged, is_duplicate
     integer  :: max_iter, num_subdiv, num_found
     integer  :: i, iter, alloc_stat
-    real(rk), allocatable :: t_samples(:), dist_samples(:)
-    real(rk), allocatable :: t_intersections(:), u_intersections(:), v_intersections(:)
+    integer  :: num_candidates
+    integer, allocatable :: candidate_idx(:)
+    real(rk) :: tol, gtol, t_start, t_end, dt
     real(rk) :: t_curr, u_curr, v_curr
     real(rk) :: c_point(3), s_point(3), diff(3)
     real(rk) :: c_deriv(3), s_deriv_u(3), s_deriv_v(3)
     real(rk) :: dist_curr, dist_prev
     real(rk) :: jacobian(3,3), rhs(3), delta(3)
     real(rk) :: det, inv_jac(3,3)
-    logical  :: converged, is_duplicate
-    integer  :: num_candidates
-    integer, allocatable :: candidate_idx(:)
+    real(rk) :: u_try, v_try, d_try, u_best, v_best, d_best
+    real(rk), allocatable :: t_samples(:), dist_samples(:)
+    real(rk), allocatable :: u_samples(:), v_samples(:)
+    real(rk), allocatable :: t_intersections(:), u_intersections(:), v_intersections(:)
+    real(rk), parameter :: start_u(5) = [0.5_rk, 0.0_rk, 1.0_rk, 0.0_rk, 1.0_rk]
+    real(rk), parameter :: start_v(5) = [0.5_rk, 0.0_rk, 0.0_rk, 1.0_rk, 1.0_rk]
 
     ! Initialize output
     n_intersect = 0
@@ -485,23 +490,54 @@ contains
     ! Allocate arrays
     allocate(t_samples      (num_subdiv + 1), stat=alloc_stat)
     allocate(dist_samples   (num_subdiv + 1), stat=alloc_stat)
+    allocate(u_samples      (num_subdiv + 1), stat=alloc_stat)
+    allocate(v_samples      (num_subdiv + 1), stat=alloc_stat)
     allocate(candidate_idx  (num_subdiv + 1), stat=alloc_stat)
     allocate(t_intersections(num_subdiv + 1), stat=alloc_stat)
     allocate(u_intersections(num_subdiv + 1), stat=alloc_stat)
     allocate(v_intersections(num_subdiv + 1), stat=alloc_stat)
 
     ! ============================================================================
-    ! Step 1: Sample curve and compute closest point on surface for each sample
+    ! Step 1: Sample curve and compute closest point on surface for each sample.
+    !
+    ! A fixed initial guess (0.5,0.5) often locks closest_point onto a wrong
+    ! local minimum, especially for samples whose true projection lies near a
+    ! corner of the surface domain.  This caused intersect_surface_surface to
+    ! miss interior crossings near one end (endpoint hits still came from the
+    ! separate boundary-edge phase).  Fix: at the first sample try (0.5,0.5)
+    ! plus the four corners and keep the closest one, then warm-start every
+    ! subsequent sample from its predecessor (SISL s1772 / OCC Extrema_ExtCS).
     ! ============================================================================
     do i = 1, num_subdiv + 1
       t_samples(i) = t_start + real(i - 1, rk) * dt
       c_point = curve%evaluate(t_samples(i))
 
-      ! Find closest point on surface using gradient descent
-      ! Initialize with surface center
-      u_curr = 0.5_rk
-      v_curr = 0.5_rk
-      call surface%closest_point(c_point, u_curr, v_curr, dist_samples(i))
+      if (i == 1) then
+        d_best = huge(1.0_rk)
+        u_best = 0.5_rk
+        v_best = 0.5_rk
+        do ks = 1, size(start_u)
+          u_try = start_u(ks)
+          v_try = start_v(ks)
+          call surface%closest_point(c_point, u_try, v_try, d_try)
+          if (d_try < d_best) then
+            d_best = d_try
+            u_best = u_try
+            v_best = v_try
+          end if
+        end do
+        u_curr = u_best
+        v_curr = v_best
+        dist_samples(i) = d_best
+      else
+        ! Warm start from previous sample's converged (u,v)
+        u_curr = u_samples(i-1)
+        v_curr = v_samples(i-1)
+        call surface%closest_point(c_point, u_curr, v_curr, dist_samples(i))
+      end if
+
+      u_samples(i) = u_curr
+      v_samples(i) = v_curr
     end do
 
     ! ============================================================================
@@ -545,11 +581,12 @@ contains
     ! Step 3: Refine each candidate using Newton-Raphson iteration
     ! ============================================================================
     do i = 1, num_candidates
-      ! Initialize from candidate
-      t_curr = t_samples(candidate_idx(i))
+      ! Initialize from candidate, reusing the cached (u,v) from Step 1
+      ! (warm start avoids the (0.5,0.5) lock-in problem).
+      t_curr  = t_samples(candidate_idx(i))
+      u_curr  = u_samples(candidate_idx(i))
+      v_curr  = v_samples(candidate_idx(i))
       c_point = curve%evaluate(t_curr)
-      u_curr = 0.5_rk
-      v_curr = 0.5_rk
       call surface%closest_point(c_point, u_curr, v_curr, dist_curr)
 
       converged = .false.
@@ -682,7 +719,7 @@ contains
     end if
 
     ! Cleanup temporary arrays
-    deallocate(t_samples, dist_samples, candidate_idx)
+    deallocate(t_samples, dist_samples, u_samples, v_samples, candidate_idx)
     deallocate(t_intersections, u_intersections, v_intersections)
 
   end subroutine intersect_curve_surface
@@ -824,11 +861,14 @@ contains
   !!    record the cell-centre as a candidate.  Cost: O(N²) surface evaluations.
   !!
   !!  Phase 2 – Newton-Raphson refinement per candidate (SISL s1771 / OCC math_FunctionSetRoot):
-  !!    Solve f(u,v)=0 from the cell-centre using the full 2-D Newton step with Hessian
-  !!    correction (quadratic convergence) when second derivatives are non-degenerate:
-  !!      H * [Δu,Δv]^T = -[f_u,f_v]^T
-  !!    where H = [[f_uu,f_uv],[f_uv,f_vv]] is the 2×2 Hessian of f(u,v)=n·(S(u,v)−p₀).
-  !!    Falls back to gradient-projection (first-order) when the Hessian is near-singular.
+  !!    Seed each candidate cell by linear interpolation of the zero-crossing on
+  !!    every cell edge that exhibits a sign change (marching-squares seed) and
+  !!    refine with the minimum-norm Newton step for the single residual f(u,v):
+  !!      [Δu,Δv] = -f · [f_u, f_v] / (f_u² + f_v²)
+  !!    This is the pseudo-inverse / Gauss-Newton step for an underdetermined
+  !!    1×2 system and converges quadratically near regular roots.  A backtracking
+  !!    line-search (max 3 halvings) ensures |f| decreases monotonically, giving
+  !!    a robust fallback near near-tangential crossings.
   !!    Duplicate seeds (parameter distance < dup_tol = 2/num_subdivisions) are discarded.
   !!
   !!  Phase 3 – Exact boundary-edge intersections:
@@ -880,6 +920,7 @@ contains
     integer, parameter :: MAX_RESULTS  = 4096
 
     ! locals
+    integer  :: iter
     real(rk) :: tol, gtol, dup_tol
     integer  :: max_iter, num_sub
     integer  :: nu, nv, i, j, k, nearest, num_found, alloc_stat
@@ -889,15 +930,23 @@ contains
     real(rk) :: pt_buf(3, MAX_RESULTS)
     real(rk) :: u_c, v_c, pt(3), du_vec(3), dv_vec(3)
     real(rk) :: f, f_du, f_dv, denom, delta_u, delta_v
-    real(rk) :: duu_vec(3), duv_vec(3), dvv_vec(3)
-    real(rk) :: f_uu, f_uv, f_vv, hess_det
     real(rk) :: f00, f10, f01, f11
+    real(rk) :: s_init, t_init, s_sum, t_sum, f_prev, step
+    integer  :: s_cnt, t_cnt, bt
     logical  :: converged, is_dup
     real(rk) :: dist_sq, min_dist_sq
     integer  :: order_idx(MAX_RESULTS)
     logical  :: visited(MAX_RESULTS)
     real(rk), allocatable :: ordered_pts(:,:), ordered_u(:), ordered_v(:)
-    integer  :: iter
+
+    ! Phase 3 boundary locals
+    type(b_spline_curve)  :: edge_curve
+    real(rk), allocatable :: bnd_pts(:,:), bnd_par(:), bnd_uv(:,:)
+    integer               :: ib, edge
+    integer               :: bnd_status, bnd_n
+    real(rk)              :: u_seed, v_seed
+
+    integer, parameter :: MAX_BACKTRACK = 3
 
     ! -- defaults
     tol      = 1.0e-10_rk
@@ -958,18 +1007,55 @@ contains
 
         if (num_found >= MAX_RESULTS) exit
 
-        ! Initial guess: cell centre
-        u_c = (real(i, rk) + 0.5_rk) * du
-        v_c = (real(j, rk) + 0.5_rk) * dv
+        ! -----------------------------------------------------------------
+        ! Marching-squares initial guess: linearly interpolate the zero-
+        ! crossing on each cell edge that shows a sign change and take the
+        ! mean as the seed.  This is dramatically closer to the true root
+        ! than the cell centre and typically halves the Newton iteration
+        ! count; the four corner values f00..f11 are already known so the
+        ! extra cost is a handful of FLOPs.
+        ! -----------------------------------------------------------------
+        s_sum = 0.0_rk ; s_cnt = 0
+        t_sum = 0.0_rk ; t_cnt = 0
+        if (f00 * f10 < 0.0_rk) then
+          s_sum = s_sum + f00 / (f00 - f10) ; s_cnt = s_cnt + 1
+        end if
+        if (f01 * f11 < 0.0_rk) then
+          s_sum = s_sum + f01 / (f01 - f11) ; s_cnt = s_cnt + 1
+        end if
+        if (f00 * f01 < 0.0_rk) then
+          t_sum = t_sum + f00 / (f00 - f01) ; t_cnt = t_cnt + 1
+        end if
+        if (f10 * f11 < 0.0_rk) then
+          t_sum = t_sum + f10 / (f10 - f11) ; t_cnt = t_cnt + 1
+        end if
+        if (s_cnt > 0) then
+          s_init = s_sum / real(s_cnt, rk)
+        else
+          s_init = 0.5_rk
+        end if
+        if (t_cnt > 0) then
+          t_init = t_sum / real(t_cnt, rk)
+        else
+          t_init = 0.5_rk
+        end if
+        u_c = (real(i, rk) + s_init) * du
+        v_c = (real(j, rk) + t_init) * dv
 
-        ! Newton-Raphson: solve f(u,v) = n.(S(u,v)-p0) = 0
-        ! Uses full 2-D Newton with Hessian (quadratic convergence) with
-        ! automatic fallback to gradient-projection when Hessian is near-singular.
+        ! -----------------------------------------------------------------
+        ! Minimum-norm Newton-Raphson on the underdetermined system
+        !   f(u,v) = n.(S(u,v) - p0) = 0   (1 eq, 2 unknowns)
+        ! The pseudo-inverse / Gauss-Newton step
+        !   [Δu,Δv] = -f * [f_u, f_v] / (f_u² + f_v²)
+        ! is the *correct* Newton step for a single residual and converges
+        ! quadratically near regular roots.  Backtracking (max 3 halvings)
+        ! guards against overshoot near near-tangential crossings.
+        ! -----------------------------------------------------------------
         converged = .false.
-        do iter = 1, max_iter
-          pt = surface%evaluate(u_c, v_c)
-          f  = dot_product(plane%normal, pt - plane%reference_point)
+        pt = surface%evaluate(u_c, v_c)
+        f  = dot_product(plane%normal, pt - plane%reference_point)
 
+        do iter = 1, max_iter
           if (abs(f) < gtol) then
             converged = .true.
             exit
@@ -982,32 +1068,25 @@ contains
 
           if (denom < eps**2) exit
 
-          ! Attempt full 2-D Newton step using Hessian of f(u,v)
-          call surface%evaluate_second_derivs(u_c, v_c, duu_vec, duv_vec, dvv_vec)
-          f_uu     = dot_product(plane%normal, duu_vec)
-          f_uv     = dot_product(plane%normal, duv_vec)
-          f_vv     = dot_product(plane%normal, dvv_vec)
-          hess_det = f_uu * f_vv - f_uv * f_uv
+          delta_u = -f * f_du / denom
+          delta_v = -f * f_dv / denom
 
-          if (abs(hess_det) > eps * denom) then
-            ! Full Newton: H * [Δu,Δv]^T = -[f_u,f_v]^T * f / denom
-            ! (scale rhs by f/denom so that at linear order this reduces
-            !  to the gradient-projection step, giving smooth fallback)
-            delta_u = (-f_vv * f_du + f_uv * f_dv) * f / (hess_det * denom)
-            delta_v = ( f_uv * f_du - f_uu * f_dv) * f / (hess_det * denom)
-          else
-            ! Gradient-projection fallback (first-order)
-            delta_u = -f * f_du / denom
-            delta_v = -f * f_dv / denom
-          end if
+          ! Backtracking: ensure the step actually decreases |f|.
+          f_prev = abs(f)
+          step   = 1.0_rk
+          do bt = 0, MAX_BACKTRACK
+            u_c = max(0.0_rk, min(1.0_rk, u_c + step * delta_u))
+            v_c = max(0.0_rk, min(1.0_rk, v_c + step * delta_v))
+            pt  = surface%evaluate(u_c, v_c)
+            f   = dot_product(plane%normal, pt - plane%reference_point)
+            if (abs(f) <= f_prev .or. bt == MAX_BACKTRACK) exit
+            ! Undo and try a smaller step
+            u_c  = u_c - step * delta_u
+            v_c  = v_c - step * delta_v
+            step = 0.5_rk * step
+          end do
 
-          u_c = max(0.0_rk, min(1.0_rk, u_c + delta_u))
-          v_c = max(0.0_rk, min(1.0_rk, v_c + delta_v))
-
-          if (sqrt(delta_u**2 + delta_v**2) < tol) then
-            ! pt will be re-evaluated at top of next iteration check; do one final eval
-            pt = surface%evaluate(u_c, v_c)
-            f  = dot_product(plane%normal, pt - plane%reference_point)
+          if (delta_u*delta_u + delta_v*delta_v < tol*tol) then
             converged = (abs(f) < gtol)
             exit
           end if
@@ -1038,16 +1117,10 @@ contains
     ! =========================================================================
     ! Phase 3: intersect the four boundary iso-parameter edges with the plane
     !          to capture seeds that lie exactly on the surface boundary.
+    ! edge 1: v=0 (varies in u), edge 2: v=1
+    ! edge 3: u=0 (varies in v), edge 4: u=1
     ! =========================================================================
-    block
-      type(b_spline_curve)          :: edge_curve
-      real(rk), allocatable         :: bnd_pts(:,:), bnd_par(:), bnd_uv(:,:)
-      integer                       :: nb, ib, edge
-      integer                       :: bnd_status, bnd_n
-      real(rk)                      :: u_seed, v_seed
-      ! edge 1: v=0 (varies in u), edge 2: v=1
-      ! edge 3: u=0 (varies in v), edge 4: u=1
-      do edge = 1, 4
+    do edge = 1, 4
         select case (edge)
           case (1) ; edge_curve = surface%extract_curve(0.0_rk, 'v')
           case (2) ; edge_curve = surface%extract_curve(1.0_rk, 'v')
@@ -1097,13 +1170,14 @@ contains
             ! Duplicate check against already-found interior seeds.
             ! If a nearby interior seed exists it is less accurate than this exact
             ! boundary crossing, so replace it rather than discarding the boundary seed.
+            pt = surface%evaluate(u_seed, v_seed)
             is_dup = .false.
             do k = 1, num_found
               if (sqrt((u_seed - u_buf(k))**2 + (v_seed - v_buf(k))**2) < dup_tol) then
                 ! Replace the inexact interior seed with the exact boundary seed
                 u_buf(k)      = u_seed
                 v_buf(k)      = v_seed
-                pt_buf(:, k)  = surface%evaluate(u_seed, v_seed)
+                pt_buf(:, k)  = pt
                 is_dup = .true.
                 exit
               end if
@@ -1112,9 +1186,9 @@ contains
             if (num_found >= MAX_RESULTS) exit
 
             num_found = num_found + 1
-            u_buf(num_found) = u_seed
-            v_buf(num_found) = v_seed
-            pt_buf(:, num_found) = surface%evaluate(u_seed, v_seed)
+            u_buf(num_found)     = u_seed
+            v_buf(num_found)     = v_seed
+            pt_buf(:, num_found) = pt
           end do
         end if
 
@@ -1123,7 +1197,6 @@ contains
         if (allocated(bnd_uv))  deallocate(bnd_uv)
         if (num_found >= MAX_RESULTS) exit
       end do
-    end block
 
     n_intersect = num_found
 

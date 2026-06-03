@@ -142,6 +142,18 @@ set_target_properties(example_sp_intersection PROPERTIES
 )
 install(TARGETS example_sp_intersection DESTINATION bin)
 
+# Create standalone example_ss_intersection executable
+add_executable(example_ss_intersection
+  examples/src/example_ss_intersection.f90
+  ${EXAMPLE_HELPERS}
+)
+target_link_libraries(example_ss_intersection PRIVATE FLIES pyplot)
+add_dependencies(example_ss_intersection FLIES pyplot)
+set_target_properties(example_ss_intersection PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
+)
+install(TARGETS example_ss_intersection DESTINATION bin)
+
 # Optional: Install FLIES library
 install(TARGETS FLIES
   LIBRARY DESTINATION lib
