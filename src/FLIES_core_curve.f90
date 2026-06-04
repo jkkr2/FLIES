@@ -29,26 +29,28 @@ module FLIES_core_curve
     real(rk), allocatable :: deriv_e(:)               !< optional ending   point derivative
 
     contains
-    procedure, pass(this)          :: initialize            => initialize_b_spline_curve
-    procedure, pass(this), public  :: create_knots          => create_knots_from_curve_points
-    procedure, pass(this), public  :: create_knots_cubic    => create_knots_from_curve_points_cubic
-    procedure, pass(this), public  :: calculate_control_points                               !< calculate the control points
-    procedure, pass(this), public  :: calculate_control_points_cubic                         !< calculate the control points for cubic curves
-    procedure, pass(this), public  :: find_knot_span_index                                   !< find the corresponding knot span to a give parameter value
-    procedure, pass(this), public  :: build_set_linear_equations                             !< set up the system of linear equation to calculate the control points
-    procedure, pass(this), public  :: get_greville                                           !< get the Greville abscissae
-    procedure, pass(this), public  :: create                => create_b_spline_curve         !< wrapper: initialize, create_knots and calculate_control_points
-    procedure, pass(this), public  :: evaluate_at_parameter                                  !< evaluates B-spline at parameter u_i and gives point coordinates back
-    procedure, pass(this), public  :: evaluate_at_parameters                                 !< evaluates B-spline at an array of parameters
+    procedure, pass(this)          :: initialize => initialize_b_spline_curve                    !< initializes the b-spline class with basic data. Curve version.
+    procedure, pass(this), public  :: create_knots => create_knots_from_curve_points             !< creates the knot vector from the curve point list and optional end derivatives
+    procedure, pass(this), public  :: create_knots_cubic => create_knots_from_curve_points_cubic !< creates the knot vector for cubic curves from the curve point list and optional end derivatives
+    procedure, pass(this), public  :: calculate_control_points                                   !< calculate the control points
+    procedure, pass(this), public  :: calculate_control_points_cubic                             !< calculate the control points for cubic curves
+    procedure, pass(this), public  :: approximate_cpoints => approximate_curve_control_points    !< approximate curve with different number of control points
+    procedure, pass(this), public  :: find_knot_span_index                                       !< find the corresponding knot span to a give parameter value
+    procedure, pass(this), public  :: build_set_linear_equations                                 !< set up the system of linear equation to calculate the control points
+    procedure, pass(this), public  :: get_greville                                               !< get the Greville abscissae
+    procedure, pass(this), public  :: create                => create_b_spline_curve             !< wrapper: initialize, create_knots and calculate_control_points
+    procedure, pass(this), public  :: evaluate_at_parameter                                      !< evaluates B-spline at parameter u_i and gives point coordinates back
+    procedure, pass(this), public  :: evaluate_at_parameters                                     !< evaluates B-spline at an array of parameters
     generic, public :: evaluate => evaluate_at_parameter, evaluate_at_parameters
-    procedure, pass(this), public  :: evaluate_deriv => eval_curve_deriv                     !< evaluates the 1st derivative of the curve at a given parameter value
-    procedure, pass(this), public  :: smallest_distance => find_smallest_distance_to_point   !< minimum distance of a point to the curve and corresponding parameter
-    procedure, pass(this), public  :: maximum_distance => find_maximum_distance_to_point      !< maximum distance of a point to the curve and corresponding parameter
-    procedure, pass(this), public  :: arclength                                              !< get the arclength of the curve
-    procedure, pass(this), public  :: split => split_b_spline_curve                          !< split the curve into two sections at a parameter
-    procedure, pass(this), public  :: compute_bbox  => compute_curve_bbox                    !< compute axis-aligned bounding box of the curve
-    procedure, pass(this), public  :: is_open       => check_if_curve_open                   !< returns .true. if start and end points are not coincident
-    procedure, pass(this), public  :: approximate_cpoints => approximate_curve_control_points !< approximate curve with different number of control points
+    procedure, pass(this), public  :: evaluate_deriv => eval_curve_deriv                         !< evaluates the 1st derivative of the curve at a given parameter value
+    procedure, pass(this), public  :: smallest_distance => find_smallest_distance_to_point       !< minimum distance of a point to the curve and corresponding parameter
+    procedure, pass(this), public  :: maximum_distance => find_maximum_distance_to_point         !< maximum distance of a point to the curve and corresponding parameter
+    procedure, pass(this), public  :: arclength                                                  !< get the arclength of the curve
+    procedure, pass(this), public  :: split => split_b_spline_curve                              !< split the curve into two sections at a parameter
+    procedure, pass(this), public  :: compute_bbox  => compute_curve_bbox                        !< compute axis-aligned bounding box of the curve
+    procedure, pass(this), public  :: is_open       => check_if_curve_open                       !< returns .true. if start and end points are not coincident
+    procedure, pass(this), public  :: copy      => copy_b_spline_curve                           !< returns a deep copy of the curve
+    procedure, pass(this), public  :: transform => transform_b_spline_curve                      !< returns a transformed copy of the curve
     !>@todo procedure :: check_integrity ! implement as hidden utility procedure
   end type b_spline_curve
 
@@ -124,6 +126,7 @@ contains
 
     return
   end subroutine initialize_b_spline_curve
+
 
   !####################################################################################################
   !>@brief Compute a point on the B-spline curve according to Piegl page 82, equation (3.1 and 4.1) @cite Piegl1997.
@@ -301,6 +304,7 @@ contains
     return
   end subroutine find_smallest_distance_to_point
 
+
   !####################################################################################################
   !>@brief   Calculates the maximum distance of a point to a B-spline curve and the corresponding
   !!         curve parameter. Delegates to the private worker find_distance_extremum.
@@ -319,6 +323,7 @@ contains
 
     return
   end subroutine find_maximum_distance_to_point
+
 
   !####################################################################################################
   !>@brief   Private worker: finds either the minimum or maximum distance of a point to a B-spline
@@ -515,6 +520,7 @@ contains
     return
   end subroutine find_distance_extremum
 
+
   !####################################################################################################
   !>@brief Find the index i of the 1st order basis function N_{i,1} for a given parameter according to
   !!       Piegl @cite Piegl1997 algorithm A2.1 page 68.   <br>
@@ -564,6 +570,7 @@ contains
     return
 
   end function find_knot_span_index
+
 
   !####################################################################################################
   !>@brief Compute 1D knot vector according to Piegl page 365, equation (9.8) from Piegl @cite Piegl1997
@@ -666,6 +673,7 @@ contains
     return
   end subroutine create_knots_from_curve_points
 
+
   !####################################################################################################
   !>@brief Compute 1D knot vector for cubic spline according to Piegl page 371, equation (9.13) from Piegl @cite Piegl1997.
   !!       <br>
@@ -713,6 +721,7 @@ contains
 
     return
   end subroutine create_knots_from_curve_points_cubic
+
 
   !####################################################################################################
   !>@brief Set up the system of linear equations according to Piegl @cite Piegl1997 page 368/369 A9.1. <br>
@@ -779,6 +788,7 @@ contains
 
     return
   end subroutine build_set_linear_equations
+
 
   !####################################################################################################
   !>@brief   Solve the system of linear equations and save the control points. For the case where
@@ -851,6 +861,7 @@ contains
     deallocate(matrix)
     return
   end subroutine calculate_control_points
+
 
   !####################################################################################################
   !>@brief   Solve the system of linear equations and save the control points. For the case where
@@ -973,6 +984,7 @@ contains
     return
   end subroutine calculate_control_points_cubic
 
+
   !####################################################################################################
   !>@brief   Returns the Greville abscissae
   !!
@@ -996,6 +1008,7 @@ contains
 
     return
   end function get_greville
+
 
   !####################################################################################################
   !>@brief   Calculates the arc length of a curve
@@ -1080,6 +1093,7 @@ contains
 
     return
   end function arclength
+
 
   !####################################################################################################
   !>@brief   Split a B-spline curve into two exact sections at a parameter.
@@ -1166,6 +1180,7 @@ contains
 
     return
   end subroutine split_b_spline_curve
+
 
   !####################################################################################################
   !>@brief   Insert a knot r times into a B-spline curve according to Piegl1997 algorithm A5.1.
@@ -1264,6 +1279,7 @@ contains
     return
   end subroutine insert_knot_b_spline_curve
 
+
   !####################################################################################################
   !>@brief   Compute the axis-aligned bounding box of a B-spline curve.
   !!         Returns the minimum and maximum coordinates in each dimension by sampling the curve.
@@ -1330,6 +1346,7 @@ contains
     return
   end subroutine compute_curve_bbox
 
+
   !####################################################################################################
   !>@brief   Wrapper for a natural B-spline interpolant that initializes the curve, creates the knot
   !!         vector and calculates the control points in a single call.
@@ -1375,6 +1392,7 @@ contains
     return
   end subroutine create_b_spline_curve
 
+
   !####################################################################################################
   !>@brief Checks if a curve is open (start and end points are not coincident).
   !!@author Johannes Rieke
@@ -1393,6 +1411,7 @@ contains
     is_open = (distance > 1.0e-6_rk)
 
   end function check_if_curve_open
+
 
   !####################################################################################################
   !>@brief Approximates a curve with a different number of control points using least-squares.
@@ -1444,5 +1463,88 @@ contains
     deallocate(sample_points)
 
   end subroutine approximate_curve_control_points
+
+
+  !####################################################################################################
+  !>@brief   Returns a deep copy of the B-spline curve.
+  !!@author  Johannes Rieke
+  !####################################################################################################
+  function copy_b_spline_curve(this) result(cp)
+    implicit none
+    class(b_spline_curve), intent(in) :: this !< input curve
+    type(b_spline_curve)              :: cp   !< deep copy
+
+    cp%shape_type   = this%shape_type
+    cp%rational     = this%rational
+    cp%fo_end_deriv = this%fo_end_deriv
+    cp%dimension    = this%dimension
+    cp%degree       = this%degree
+    cp%order        = this%order
+    cp%num_knots    = this%num_knots
+    cp%num_cpoints  = this%num_cpoints
+
+    if (allocated(this%knot_vector))    cp%knot_vector    = this%knot_vector
+    if (allocated(this%c_points))       cp%c_points       = this%c_points
+    if (allocated(this%parameter_list)) cp%parameter_list = this%parameter_list
+    if (allocated(this%deriv_s))        cp%deriv_s        = this%deriv_s
+    if (allocated(this%deriv_e))        cp%deriv_e        = this%deriv_e
+
+  end function copy_b_spline_curve
+
+
+  !####################################################################################################
+  !>@brief   Returns a transformed copy of the B-spline curve.
+  !!         The transformation is built via transformation_matrix_4x4 (see FLIES_aux_math) and
+  !!         combines rotation (intrinsic ZYX Euler angles), translation and non-uniform scaling.
+  !!         Only the control points are transformed; the knot vector and all other attributes are
+  !!         copied unchanged.
+  !!
+  !!@author Johannes Rieke
+  !####################################################################################################
+  function transform_b_spline_curve(this, rot_angles, trans, scale_factor) result(transformed)
+    use FLIES_aux_math, only : transformation_matrix_4x4, is_eye
+    implicit none
+    ! parameters
+    class(b_spline_curve), intent(in) :: this            !< input curve
+    real(rk), optional,    intent(in) :: rot_angles(3)   !< rotation angles /rad: (1) about Z, (2) about Y, (3) about X
+    real(rk), optional,    intent(in) :: trans(3)        !< translation [tx, ty, tz]
+    real(rk), optional,    intent(in) :: scale_factor(3) !< non-uniform scale factors [sx, sy, sz]
+    type(b_spline_curve)              :: transformed     !< transformed copy of the curve
+
+    ! locals
+    integer  :: i, cpoint_rows
+    real(rk) :: T(4,4)
+    real(rk) :: pt(4)
+
+    ! build the 4x4 transformation matrix
+    T = transformation_matrix_4x4(rot_angles=rot_angles, trans=trans, scale_factor=scale_factor)
+
+    ! copy all attributes
+    transformed = this%copy()
+
+    ! check whether T is identity; if so, return the plain copy immediately
+    if (is_eye(T, eps)) return
+
+    ! transform control points
+    cpoint_rows = size(this%c_points, dim=1)
+    !$OMP PARALLEL DO PRIVATE(pt)
+    do i = 1, this%num_cpoints
+      ! build homogeneous 4-vector; pad z=0 for 2D curves
+      pt    = 0.0_rk
+      pt(1) = this%c_points(1, i)
+      pt(2) = this%c_points(2, i)
+      if (this%dimension >= 3) pt(3) = this%c_points(3, i)
+      pt(4) = 1.0_rk
+
+      pt = matmul(T, pt)
+
+      transformed%c_points(1, i) = pt(1)
+      transformed%c_points(2, i) = pt(2)
+      if (this%dimension >= 3) transformed%c_points(3, i) = pt(3)
+      ! weight row (rational case) is left unchanged
+    end do
+    !$OMP END PARALLEL DO
+
+  end function transform_b_spline_curve
 
 end module FLIES_core_curve

@@ -3,7 +3,7 @@
 !####################################################################################################
 module FLIES_core_surface
   use FLIES_precision   , only: rk, eps
-  use FLIES_core        , only: shape_class, get_greville_from_knot_vector
+  use FLIES_core        , only: shape_class, get_greville_from_knot_vector, find_knot_span
   use FLIES_core_curve  , only: b_spline_curve, insert_knot_b_spline_curve
   implicit none
 
@@ -43,20 +43,22 @@ module FLIES_core_surface
     real(rk), allocatable :: c_points(:,:,:)           !< 3D array of 2D/3D control points including weights in rational case
 
     contains
-    procedure, pass(this)          :: initialize               => initialize_b_spline_surface
-    procedure, pass(this), public  :: create_knots             => create_knots_from_grid_points
-    procedure, pass(this), public  :: calculate_control_points => calculate_control_points_surface
-    procedure, pass(this), public  :: create                   => create_b_spline_surface
-    procedure, pass(this), public  :: extract_curve            => extract_curve_from_surface
-    procedure, pass(this), public  :: split                    => split_b_spline_surface
-    procedure, pass(this), private :: evaluate_surface_at_parameter
-    procedure, pass(this), private :: evaluate_surface_at_parameters
+    procedure, pass(this)          :: initialize               => initialize_b_spline_surface         !< initializes the surface with degree, rational flag and grid points
+    procedure, pass(this), public  :: create_knots             => create_knots_from_grid_points       !< creates knot vectors from the grid points and parameters
+    procedure, pass(this), public  :: calculate_control_points => calculate_control_points_surface    !< solves the interpolation problem and calculates the control points from the grid points
+    procedure, pass(this), public  :: create                   => create_b_spline_surface             !< creates the surface from degree, rational flag and grid points by calling the above
+    procedure, pass(this), public  :: extract_curve            => extract_curve_from_surface          !< extracts an isoparametric curve at constant u or v from the surface
+    procedure, pass(this), public  :: split                    => split_b_spline_surface              !< splits the surface at given parameters in u and v direction and returns the resulting four patches as new surfaces
+    procedure, pass(this), private :: evaluate_surface_at_parameter                                   !< compute a point on the surface for given parameters u and v
+    procedure, pass(this), private :: evaluate_surface_at_parameters                                  !< compute points on the surface for multiple parameters in u and v, returns the tensor-product grid of all parameter combinations
     generic, public :: evaluate => evaluate_surface_at_parameter, evaluate_surface_at_parameters
-    procedure, pass(this), public  :: evaluate_derivs          => evaluate_surface_derivatives
-    procedure, pass(this), public  :: evaluate_second_derivs   => evaluate_surface_second_derivatives
-    procedure, pass(this), public  :: area                     => calc_surface_area
-    procedure, pass(this), public  :: closest_point            => find_closest_point
-    procedure, pass(this), public  :: compute_bbox             => compute_surface_bbox
+    procedure, pass(this), public  :: evaluate_derivs          => evaluate_surface_derivatives        !< evaluate partial derivatives of the surface at given parameters u and v, returns dS/du and dS/dv
+    procedure, pass(this), public  :: evaluate_second_derivs   => evaluate_surface_second_derivatives !< evaluate second partial derivatives of the surface at given parameters u and v, returns d2S/du2, d2S/dv2 and d2S/dudv
+    procedure, pass(this), public  :: area                     => calc_surface_area                   !< calculate the surface area by numerical integration
+    procedure, pass(this), public  :: closest_point            => find_closest_point                  !< find the closest point on the surface to a given point in space by numerical optimization
+    procedure, pass(this), public  :: compute_bbox             => compute_surface_bbox                !< compute the axis-aligned bounding box of the surface by evaluating the corners of the control net and the Greville points
+    procedure, pass(this), public  :: copy                     => copy_b_spline_surface               !< returns a deep copy of the surface
+    procedure, pass(this), public  :: transform                => transform_b_spline_surface          !< returns a transformed copy of the surface
   end type b_spline_surface
 
   !##################################################################################################
@@ -92,8 +94,8 @@ contains
     integer                , intent(in   ) :: degree(2)           !< desired degree of b-spline
     logical                , intent(in   ) :: rational            !< rational or non-rational b-spline
     real(rk)               , intent(in   ) :: grid_points(:,:,:)  !< index i -> coordinate,
-                                                                   !! index k -> point circumferential 1...m,
-                                                                   !! index l -> point longitudinal    1...n
+                                                                  !! index k -> point circumferential 1...m,
+                                                                  !! index l -> point longitudinal    1...n
 
     ! locals
     integer  :: error_code
@@ -157,10 +159,10 @@ contains
     ! parameter
     class(b_spline_surface), intent(inout)           :: this                    !< b-spline class extended for surface
     real(rk)               , intent(in   )           :: grid_points(:,:,:)      !< index i -> coordinate,
-                                                                                 !! index k -> point circumferential 1...m,
-                                                                                 !! index l -> point longitudinal    1...n
+                                                                                !! index k -> point circumferential 1...m,
+                                                                                !! index l -> point longitudinal    1...n
     character(len=*)       , intent(in   ), optional :: method                  !< method for parameterization of curve point list
-                                                                                 !! 'chord_length', 'centripetal'
+                                                                                !! 'chord_length', 'centripetal'
     ! locals
     integer                   :: i, j
     integer                   :: i_dim
@@ -423,8 +425,8 @@ contains
       return
     end if
 
-    knot_index_u = find_knot_span_index_surface(this%degree(1), this%knot_vector%u, para_u)
-    knot_index_v = find_knot_span_index_surface(this%degree(2), this%knot_vector%v, para_v)
+    knot_index_u = find_knot_span(para_u, this%degree(1), this%knot_vector%u)
+    knot_index_v = find_knot_span(para_v, this%degree(2), this%knot_vector%v)
 
     BasFuncU = BasisFunctionAllFO(this%degree(1), this%knot_vector%u, knot_index_u, para_u)
     BasFuncV = BasisFunctionAllFO(this%degree(2), this%knot_vector%v, knot_index_v, para_v)
@@ -485,49 +487,6 @@ contains
 
     return
   end function evaluate_surface_at_parameters
-
-  !####################################################################################################
-  !>@brief Find the knot span index for a parameter in a 1D knot vector.
-  !!@author Johannes Rieke
-  !!@version 0.1
-  !!@date 04.05.2026
-  !####################################################################################################
-  pure function find_knot_span_index_surface(degree, knot_vector, para) result(knot_index)
-    implicit none
-    ! parameter
-    integer , intent(in) :: degree
-    real(rk), intent(in) :: knot_vector(:)
-    real(rk), intent(in) :: para
-    integer              :: knot_index
-
-    ! locals
-    integer :: min_index, max_index
-    integer :: low, mid, high
-
-    min_index = degree + 1
-    max_index = size(knot_vector,dim=1) - (degree + 1)
-
-    if (para == knot_vector(max_index+1)) then
-      knot_index = max_index
-      return
-    end if
-
-    low = min_index
-    high = max_index + 1
-    mid = (low + high) / 2
-
-    do while (para .lt. knot_vector(mid) .or. para .ge. knot_vector(mid+1))
-      if (para .lt. knot_vector(mid)) then
-        high = mid
-      else
-        low = mid
-      end if
-      mid = (low + high) / 2
-    end do
-    knot_index = mid
-
-    return
-  end function find_knot_span_index_surface
 
   !####################################################################################################
   !>@brief   Extract an isoparametric B-spline curve from a B-spline surface.
@@ -683,8 +642,8 @@ contains
     end if
 
     ! Find knot span indices
-    kidx_u = find_knot_span_index_surface(this%degree(1), this%knot_vector%u, u)
-    kidx_v = find_knot_span_index_surface(this%degree(2), this%knot_vector%v, v)
+    kidx_u = find_knot_span(u, this%degree(1), this%knot_vector%u)
+    kidx_v = find_knot_span(v, this%degree(2), this%knot_vector%v)
 
     ! Evaluate basis functions and their derivatives
     allocate(BasU(this%order(1)))
@@ -741,13 +700,13 @@ contains
     deriv_uv = 0.0_rk
     deriv_vv = 0.0_rk
 
-    kidx_u = find_knot_span_index_surface(this%degree(1), this%knot_vector%u, u)
-    kidx_v = find_knot_span_index_surface(this%degree(2), this%knot_vector%v, v)
+    kidx_u = find_knot_span(u, this%degree(1), this%knot_vector%u)
+    kidx_v = find_knot_span(v, this%degree(2), this%knot_vector%v)
 
-    allocate(BasU    (this%order(1)))
-    allocate(BasV    (this%order(2)))
-    allocate(DerBasU (this%order(1)))
-    allocate(DerBasV (this%order(2)))
+    allocate(BasU(this%order(1)))
+    allocate(BasV(this%order(2)))
+    allocate(DerBasU(this%order(1)))
+    allocate(DerBasV(this%order(2)))
     allocate(Der2BasU(this%order(1)))
     allocate(Der2BasV(this%order(2)))
 
@@ -950,7 +909,7 @@ contains
       insertions   = this%degree(1) - multiplicity
       call insert_knot_b_spline_surface(this, para, direction, insertions, refined_surface)
 
-      left_num_cpoints  = find_knot_span_index_surface(this%degree(1), this%knot_vector%u, para) - multiplicity
+      left_num_cpoints  = find_knot_span(para, this%degree(1), this%knot_vector%u) - multiplicity
       right_num_cpoints = refined_surface%num_cpoints(1) - left_num_cpoints + 1
       left_num_knots    = left_num_cpoints  + this%order(1)
       right_num_knots   = right_num_cpoints + this%order(1)
@@ -999,7 +958,7 @@ contains
       insertions   = this%degree(2) - multiplicity
       call insert_knot_b_spline_surface(this, para, direction, insertions, refined_surface)
 
-      left_num_cpoints  = find_knot_span_index_surface(this%degree(2), this%knot_vector%v, para) - multiplicity
+      left_num_cpoints  = find_knot_span(para, this%degree(2), this%knot_vector%v) - multiplicity
       right_num_cpoints = refined_surface%num_cpoints(2) - left_num_cpoints + 1
       left_num_knots    = left_num_cpoints  + this%order(2)
       right_num_knots   = right_num_cpoints + this%order(2)
@@ -1145,7 +1104,7 @@ contains
           v_pt = (rw_v(1,ig_v)+1.0_rk)*0.5_rk*(v_hi-v_lo) + v_lo
           w_v  =  rw_v(2,ig_v)        *0.5_rk*(v_hi-v_lo)
 
-          kidx_v  = find_knot_span_index_surface(this%degree(2), this%knot_vector%v, v_pt)
+          kidx_v  = find_knot_span(v_pt, this%degree(2), this%knot_vector%v)
           BasV    = BasisFunctionAllFO   (this%degree(2), this%knot_vector%v, kidx_v, v_pt)
           DerBasV = BasisFunctionDerAllFO(this%degree(2), this%knot_vector%v, kidx_v, v_pt)
 
@@ -1154,7 +1113,7 @@ contains
             u_pt = (rw_u(1,ig_u)+1.0_rk)*0.5_rk*(u_hi-u_lo) + u_lo
             w_u  =  rw_u(2,ig_u)        *0.5_rk*(u_hi-u_lo)
 
-            kidx_u  = find_knot_span_index_surface(this%degree(1), this%knot_vector%u, u_pt)
+            kidx_u  = find_knot_span(u_pt, this%degree(1), this%knot_vector%u)
             BasU    = BasisFunctionAllFO   (this%degree(1), this%knot_vector%u, kidx_u, u_pt)
             DerBasU = BasisFunctionDerAllFO(this%degree(1), this%knot_vector%u, kidx_u, u_pt)
 
@@ -1558,5 +1517,87 @@ contains
     end if
 
   end function get_reference_axis
+
+  !####################################################################################################
+  !>@brief   Returns a deep copy of the B-spline surface.
+  !!@author  Johannes Rieke
+  !####################################################################################################
+  function copy_b_spline_surface(this) result(cp)
+    implicit none
+    class(b_spline_surface), intent(in) :: this !< input surface
+    type(b_spline_surface)              :: cp   !< deep copy
+
+    cp%shape_type   = this%shape_type
+    cp%rational     = this%rational
+    cp%fo_end_deriv = this%fo_end_deriv
+    cp%dimension    = this%dimension
+    cp%degree       = this%degree
+    cp%order        = this%order
+    cp%num_knots    = this%num_knots
+    cp%num_cpoints  = this%num_cpoints
+
+    if (allocated(this%knot_vector%u))    cp%knot_vector%u    = this%knot_vector%u
+    if (allocated(this%knot_vector%v))    cp%knot_vector%v    = this%knot_vector%v
+    if (allocated(this%c_points))         cp%c_points         = this%c_points
+    if (allocated(this%parameter_list%u)) cp%parameter_list%u = this%parameter_list%u
+    if (allocated(this%parameter_list%v)) cp%parameter_list%v = this%parameter_list%v
+
+  end function copy_b_spline_surface
+
+  !####################################################################################################
+  !>@brief   Returns a transformed copy of the B-spline surface.
+  !!         The transformation is built via transformation_matrix_4x4 (see FLIES_aux_math) and
+  !!         combines rotation (intrinsic ZYX Euler angles), translation and non-uniform scaling.
+  !!         Only the control points are transformed; knot vectors and all other attributes are
+  !!         copied unchanged.  Skew deformation is not included.
+  !!
+  !!@author Johannes Rieke
+  !####################################################################################################
+  function transform_b_spline_surface(this, rot_angles, trans, scale_factor) result(transformed)
+    use FLIES_aux_math, only : transformation_matrix_4x4, is_eye
+    implicit none
+    ! parameters
+    class(b_spline_surface), intent(in)           :: this            !< input surface
+    real(rk), optional,      intent(in)           :: rot_angles(3)   !< rotation angles /rad: (1) about Z, (2) about Y, (3) about X
+    real(rk), optional,      intent(in)           :: trans(3)        !< translation [tx, ty, tz]
+    real(rk), optional,      intent(in)           :: scale_factor(3) !< non-uniform scale factors [sx, sy, sz]
+    type(b_spline_surface)                        :: transformed     !< transformed copy of the surface
+
+    ! locals
+    integer  :: i, j
+    real(rk) :: T(4,4)
+    real(rk) :: pt(4)
+
+    ! build the 4x4 transformation matrix
+    T = transformation_matrix_4x4(rot_angles=rot_angles, trans=trans, scale_factor=scale_factor)
+
+    ! copy all attributes
+    transformed = this%copy()
+
+    ! check whether T is identity; if so, return the plain copy immediately
+    if (is_eye(T, eps)) return
+
+    ! transform control points
+    !$OMP PARALLEL DO PRIVATE(pt) COLLAPSE(2)
+    do j = 1, this%num_cpoints(2)
+      do i = 1, this%num_cpoints(1)
+        ! build homogeneous 4-vector; pad z=0 for 2D surfaces
+        pt    = 0.0_rk
+        pt(1) = this%c_points(1, i, j)
+        pt(2) = this%c_points(2, i, j)
+        if (this%dimension >= 3) pt(3) = this%c_points(3, i, j)
+        pt(4) = 1.0_rk
+
+        pt = matmul(T, pt)
+
+        transformed%c_points(1, i, j) = pt(1)
+        transformed%c_points(2, i, j) = pt(2)
+        if (this%dimension >= 3) transformed%c_points(3, i, j) = pt(3)
+        ! weight row (rational case) is left unchanged
+      end do
+    end do
+    !$OMP END PARALLEL DO
+
+  end function transform_b_spline_surface
 
 end module FLIES_core_surface
