@@ -59,6 +59,7 @@ module FLIES_core_surface
     procedure, pass(this), public  :: extract_curve            => extract_curve_from_surface          !< extracts an isoparametric curve at constant u or v from the surface
     procedure, pass(this), public  :: split                    => split_b_spline_surface              !< splits the surface at given parameters in u and v direction and returns the resulting four patches as new surfaces
     procedure, pass(this), public  :: transform                => transform_b_spline_surface          !< returns a transformed copy of the surface
+    procedure, pass(this), public  :: swap_uv                  => swap_uv_b_spline_surface            !< returns a copy with u and v parameters swapped; geometry is identical
 
     generic, public :: evaluate => evaluate_surface_at_parameter, evaluate_surface_at_parameters
     procedure, pass(this), private :: evaluate_surface_at_parameter                                   !< compute a point on the surface for given parameters u and v
@@ -1625,5 +1626,53 @@ contains
     !$OMP END PARALLEL DO
 
   end function transform_b_spline_surface
+
+
+  !####################################################################################################
+  !>@brief   Returns a copy of the surface with the u and v parameters swapped.
+  !!         The geometry is identical: the knot vectors are exchanged, the degrees/orders/counts
+  !!         are swapped and the control-point net is transposed so that
+  !!         c_points_swapped(d,j,i) = c_points(d,i,j).
+  !!
+  !!@author  Johannes Rieke
+  !####################################################################################################
+  function swap_uv_b_spline_surface(this) result(swapped)
+    implicit none
+    class(b_spline_surface), intent(in) :: this    !< input surface
+    type(b_spline_surface)              :: swapped !< copy with u and v swapped
+
+    ! locals
+    integer :: d
+
+    swapped%shape_type   = this%shape_type
+    swapped%rational     = this%rational
+    swapped%fo_end_deriv = this%fo_end_deriv
+    swapped%dimension    = this%dimension
+
+    ! swap degree, order, knot counts and control point counts
+    swapped%degree     = [this%degree(2),     this%degree(1)    ]
+    swapped%order      = [this%order(2),      this%order(1)     ]
+    swapped%num_knots  = [this%num_knots(2),  this%num_knots(1) ]
+    swapped%num_cpoints= [this%num_cpoints(2),this%num_cpoints(1)]
+
+    ! swap knot vectors
+    if (allocated(this%knot_vector%u)) allocate(swapped%knot_vector%v, source=this%knot_vector%u)
+    if (allocated(this%knot_vector%v)) allocate(swapped%knot_vector%u, source=this%knot_vector%v)
+
+    ! swap parameter lists
+    if (allocated(this%parameter_list%u)) allocate(swapped%parameter_list%v, source=this%parameter_list%u)
+    if (allocated(this%parameter_list%v)) allocate(swapped%parameter_list%u, source=this%parameter_list%v)
+
+    ! transpose control point net: c_points(dim,i,j) -> c_points(dim,j,i)
+    if (allocated(this%c_points)) then
+      allocate(swapped%c_points(size(this%c_points,1), this%num_cpoints(2), this%num_cpoints(1)))
+!$omp parallel do default(none) private(d) shared(this, swapped)
+      do d = 1, size(this%c_points,1)
+        swapped%c_points(d,:,:) = transpose(this%c_points(d,:,:))
+      end do
+!$omp end parallel do
+    end if
+
+  end function swap_uv_b_spline_surface
 
 end module FLIES_core_surface
