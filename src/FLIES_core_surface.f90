@@ -60,6 +60,7 @@ module FLIES_core_surface
     procedure, pass(this), public  :: split                    => split_b_spline_surface              !< splits the surface at given parameters in u and v direction and returns the resulting four patches as new surfaces
     procedure, pass(this), public  :: transform                => transform_b_spline_surface          !< returns a transformed copy of the surface
     procedure, pass(this), public  :: swap_uv                  => swap_uv_b_spline_surface            !< returns a copy with u and v parameters swapped; geometry is identical
+    procedure, pass(this), public  :: reverse                  => reverse_b_spline_surface            !< returns a copy with the parameterisation direction reversed in u, v, or both
 
     generic, public :: evaluate => evaluate_surface_at_parameter, evaluate_surface_at_parameters
     procedure, pass(this), private :: evaluate_surface_at_parameter                                   !< compute a point on the surface for given parameters u and v
@@ -1674,5 +1675,78 @@ contains
     end if
 
   end function swap_uv_b_spline_surface
+
+
+  !####################################################################################################
+  !>@brief   Returns a copy of the surface with the parameterisation direction reversed.
+  !!         The geometry is identical; only the traversal direction of the selected parameter(s)
+  !!         changes.  The optional argument direction controls which parameters are reversed:
+  !!         - 'u'  : reverse u only  (knot vector u mirrored, control net reversed along u)
+  !!         - 'v'  : reverse v only  (knot vector v mirrored, control net reversed along v)
+  !!         - 'uv' : reverse both    (default)
+  !!
+  !!@note    Effect on the surface normal \f$\mathbf{N} = \partial\mathbf{S}/\partial u
+  !!         \times \partial\mathbf{S}/\partial v\f$:
+  !!         - Reversing u only  flips the normal.
+  !!         - Reversing v only  flips the normal.
+  !!         - Reversing u and v preserves the normal (both partials flip, cross product unchanged).
+  !!
+  !!@author  Johannes Rieke
+  !####################################################################################################
+  function reverse_b_spline_surface(this, direction) result(rev)
+    implicit none
+    class(b_spline_surface), intent(in)           :: this      !< input surface
+    character(len=*),        intent(in), optional :: direction !< 'u', 'v', or 'uv' (default)
+    type(b_spline_surface)                        :: rev       !< reversed copy
+
+    ! locals
+    character(len=2) :: dir
+    logical          :: do_u, do_v
+    integer          :: nu, nv
+
+    dir = 'uv'
+    if (present(direction)) dir = direction(1:len_trim(direction))
+
+    do_u = (index(dir,'u') /= 0 .or. index(dir,'U') /= 0)
+    do_v = (index(dir,'v') /= 0 .or. index(dir,'V') /= 0)
+
+    rev = this%copy()
+
+    nu = this%num_cpoints(1)
+    nv = this%num_cpoints(2)
+
+    if (do_u .and. do_v) then
+      if (allocated(this%knot_vector%u)) &
+        rev%knot_vector%u = 1.0_rk - this%knot_vector%u(this%num_knots(1):1:-1)
+      if (allocated(this%knot_vector%v)) &
+        rev%knot_vector%v = 1.0_rk - this%knot_vector%v(this%num_knots(2):1:-1)
+      if (allocated(this%c_points)) &
+        rev%c_points = this%c_points(:, nu:1:-1, nv:1:-1)
+      if (allocated(this%parameter_list%u)) &
+        rev%parameter_list%u = 1.0_rk - this%parameter_list%u(nu:1:-1)
+      if (allocated(this%parameter_list%v)) &
+        rev%parameter_list%v = 1.0_rk - this%parameter_list%v(nv:1:-1)
+
+    else if (do_u) then
+      if (allocated(this%knot_vector%u)) &
+        rev%knot_vector%u = 1.0_rk - this%knot_vector%u(this%num_knots(1):1:-1)
+      if (allocated(this%c_points)) &
+        rev%c_points = this%c_points(:, nu:1:-1, :)
+      if (allocated(this%parameter_list%u)) &
+        rev%parameter_list%u = 1.0_rk - this%parameter_list%u(nu:1:-1)
+
+    else if (do_v) then
+      if (allocated(this%knot_vector%v)) &
+        rev%knot_vector%v = 1.0_rk - this%knot_vector%v(this%num_knots(2):1:-1)
+      if (allocated(this%c_points)) &
+        rev%c_points = this%c_points(:, :, nv:1:-1)
+      if (allocated(this%parameter_list%v)) &
+        rev%parameter_list%v = 1.0_rk - this%parameter_list%v(nv:1:-1)
+
+    else
+      write(*,'("reverse_b_spline_surface: direction must contain ''u'', ''v'', or ''uv''! No reversal applied.")')
+    end if
+
+  end function reverse_b_spline_surface
 
 end module FLIES_core_surface

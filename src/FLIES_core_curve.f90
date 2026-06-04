@@ -52,6 +52,7 @@ module FLIES_core_curve
 
     procedure, pass(this), public  :: split => split_b_spline_curve                              !< split the curve into two sections at a parameter
     procedure, pass(this), public  :: transform => transform_b_spline_curve                      !< returns a transformed copy of the curve
+    procedure, pass(this), public  :: reverse   => reverse_b_spline_curve                        !< returns a copy with the parameterisation direction reversed; geometry is identical
 
     generic, public :: evaluate => evaluate_at_parameter, evaluate_at_parameters
     procedure, pass(this), public  :: evaluate_at_parameter                                      !< evaluates B-spline at parameter u_i and gives point coordinates back
@@ -1580,5 +1581,48 @@ contains
     !$OMP END PARALLEL DO
 
   end function transform_b_spline_curve
+
+
+  !####################################################################################################
+  !>@brief   Returns a copy of the B-spline curve with the parameterisation direction reversed.
+  !!         The geometry is identical: the knot vector is mirrored about 0.5 and the control-point
+  !!         sequence is reversed so that the curve is traversed in the opposite direction.
+  !!         For a clamped knot vector with n knots the transformation is:
+  !!         \f$\hat{u}_i = 1 - u_{n+1-i}\f$
+  !!@author  Johannes Rieke
+  !!@version 0.1
+  !####################################################################################################
+  function reverse_b_spline_curve(this) result(rev)
+    implicit none
+    class(b_spline_curve), intent(in) :: this !< input curve
+    type(b_spline_curve)              :: rev  !< reversed copy
+
+    ! locals
+    integer :: i
+
+    rev = this%copy()
+
+    ! mirror knot vector: u_new(i) = 1 - u_old(n+1-i)
+    if (allocated(this%knot_vector)) &
+      rev%knot_vector = 1.0_rk - this%knot_vector(this%num_knots:1:-1)
+
+    ! reverse control point order
+    if (allocated(this%c_points)) &
+      rev%c_points = this%c_points(:, this%num_cpoints:1:-1)
+
+    ! reverse parameter list
+    if (allocated(this%parameter_list)) &
+      rev%parameter_list = 1.0_rk - this%parameter_list(this%num_cpoints:1:-1)
+
+    ! swap and negate end derivatives
+    if (allocated(this%deriv_s) .or. allocated(this%deriv_e)) then
+      if (allocated(rev%deriv_s)) deallocate(rev%deriv_s)
+      if (allocated(rev%deriv_e)) deallocate(rev%deriv_e)
+      if (allocated(this%deriv_e)) allocate(rev%deriv_s, source=-this%deriv_e)
+      if (allocated(this%deriv_s)) allocate(rev%deriv_e, source=-this%deriv_s)
+    end if
+
+
+  end function reverse_b_spline_curve
 
 end module FLIES_core_curve
