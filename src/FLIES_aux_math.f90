@@ -12,6 +12,8 @@ module FLIES_aux_math
   public :: cross_product
   public :: invert_3x3_matrix
   public :: quicksort
+  public :: transformation_matrix_4x4
+  public :: is_eye
 
   contains
 
@@ -45,8 +47,8 @@ module FLIES_aux_math
 
 
   !##############################################################################
-  !>@brief  Calculates the x-positions and weights for Gauss-Legendre numerical
-  !!        integration.<br>
+  !>@brief  Calculates the x-positions and weights for Gauss-Legendre numerical integration.<br>
+  !!
   !!        Original code is based an Rosettacode:<br>
   !!        (https://rosettacode.org/wiki/Numerical_integration/Gauss-Legendre_Quadrature#Fortran)<br>
   !!        In this version the precision is given by the library precision.
@@ -71,13 +73,8 @@ module FLIES_aux_math
 
     allocate(gaussquad(2,n))
 
-    !~ allocate(p0 (n  ))
-    !~ allocate(p1 (n+1))
-    !~ allocate(tmp(n+1))
 
     !>1.0 Calculate the Legendre polynomial parameters up to nth degree by recursive
-!    p0 = [1._rk]
-!    p1 = [1._rk, 0._rk]
      allocate(p0,source=[1._rk])
      allocate(p1,source=[1._rk, 0._rk])
 
@@ -86,7 +83,6 @@ module FLIES_aux_math
        p0  = p1
        p1  = tmp
     end do
-!    print '(E8.2)', p1
 
     !>2.0 Calulate the roots x of the Legendre polynomial and weights
     do i = 1, n
@@ -112,14 +108,10 @@ module FLIES_aux_math
 
       ! save data, if converged or max_iter reached
       gaussquad(1,n-i+1) = x
-      gaussquad(2,n-i+1) = 2._rk / ((1._rk-x**2) * df**2)
+      gaussquad(2,n-i+1) = 2.0_rk / ((1.0_rk-x**2) * df**2)
     end do
 
-    !~ write(*,*) size(p0,dim=1)
-    !~ write(*,*) size(p1,dim=1)
-    !~ write(*,*) size(tmp,dim=1)
   end function gaussquad
-
 
 
   !##################################################################################################
@@ -139,24 +131,21 @@ module FLIES_aux_math
     return
   end function cross_product
 
+
   !####################################################################################################
   !>@brief Invert a 3x3 matrix using analytical formula.
   !!
-  !!@param[in]  A      Input 3x3 matrix
-  !!@param[out] A_inv  Inverted matrix
-  !!@param[out] det    Determinant of input matrix
-  !!
   !!@author Johannes Rieke
-  !!@version 0.5
-  !!@date 2024
   !####################################################################################################
   subroutine invert_3x3_matrix(A, A_inv, det)
     use FLIES_precision, only : rk, eps
     implicit none
+
     ! parameters
-    real(rk), intent(in)  :: A(3,3)
-    real(rk), intent(out) :: A_inv(3,3)
-    real(rk), intent(out) :: det
+    real(rk), intent(in)  :: A(3,3)      !< input 3x3 matrix
+    real(rk), intent(out) :: A_inv(3,3)  !< output inverted matrix
+    real(rk), intent(out) :: det         !< determinant of input matrix
+
     ! local variables
     real(rk) :: cofactor(3,3)
 
@@ -240,5 +229,106 @@ module FLIES_aux_math
     pivot_index = i + 1
 
   end subroutine partition
+
+
+  !####################################################################################################
+  !>@brief Builds the 4x4 homogeneous transformation matrix as described in The NURBS Book
+  !!       (Piegl & Tiller, 2nd ed., Appendix A) combining non-uniform scaling, rotation and
+  !!       translation.  Skew deformation is not included.
+  !!
+  !!       Rotation is applied as intrinsic ZYX Euler angles (first rotate about Z by rot_angles(1),
+  !!       then about the new Y by rot_angles(2), then about the new X by rot_angles(3)).
+  !!
+  !!@author Johannes Rieke
+  !####################################################################################################
+  pure function transformation_matrix_4x4(rot_angles, trans, scale_factor) result(T)
+    use FLIES_precision, only : rk
+    implicit none
+    ! parameters
+    real(rk), intent(in), optional  :: rot_angles(3)   !< rotation angles /rad: (1) about Z, (2) about Y, (3) about X, optional, default is [0, 0, 0]
+    real(rk), intent(in), optional  :: trans(3)        !< translation [tx, ty, tz], optional, default is [0, 0, 0]
+    real(rk), intent(in), optional  :: scale_factor(3) !< non-uniform scale factors [sx, sy, sz], optional, default is [1, 1, 1]
+    real(rk)                        :: T(4,4)          !< 4x4 homogeneous transformation matrix
+
+    ! local variables
+    real(rk) :: ca, sa, cb, sb, cg, sg, sf(3), tr(3), ra(3)
+
+    ! cover the optional arguments with default values
+    if (present(scale_factor)) then
+      sf = scale_factor
+    else
+      sf = 1.0_rk
+    end if
+
+    if (present(trans)) then
+      tr = trans
+    else
+      tr = 0.0_rk
+    end if
+
+    if (present(rot_angles)) then
+      ra = rot_angles
+    else
+      ra = 0.0_rk
+    end if
+
+    ! build the transformation matrix
+    ca = cos(ra(1));  sa = sin(ra(1))
+    cb = cos(ra(2));  sb = sin(ra(2))
+    cg = cos(ra(3));  sg = sin(ra(3))
+
+    ! Upper-left 3x3: diag(scale_factor) * R_z * R_y * R_x
+    T(1,1) = sf(1) * ( ca*cb )
+    T(1,2) = sf(1) * ( ca*sb*sg - sa*cg )
+    T(1,3) = sf(1) * ( ca*sb*cg + sa*sg )
+    T(1,4) = tr(1)
+
+    T(2,1) = sf(2) * ( sa*cb )
+    T(2,2) = sf(2) * ( sa*sb*sg + ca*cg )
+    T(2,3) = sf(2) * ( sa*sb*cg - ca*sg )
+    T(2,4) = tr(2)
+
+    T(3,1) = sf(3) * (-sb )
+    T(3,2) = sf(3) * ( cb*sg )
+    T(3,3) = sf(3) * ( cb*cg )
+    T(3,4) = tr(3)
+
+    ! Bottom row (homogeneous)
+    T(4,1) = 0.0_rk
+    T(4,2) = 0.0_rk
+    T(4,3) = 0.0_rk
+    T(4,4) = 1.0_rk
+
+  end function transformation_matrix_4x4
+
+
+  !####################################################################################################
+  !>@brief   Returns .true. if the given n x n matrix is the identity matrix within tolerance tol.
+  !!
+  !####################################################################################################
+  pure function is_eye(A, tol) result(res)
+    use FLIES_precision, only : rk
+    implicit none
+    real(rk), intent(in) :: A(:,:)  !< square matrix
+    real(rk), intent(in) :: tol     !< absolute tolerance
+    logical              :: res
+
+    integer  :: i, n
+    real(rk) :: eye(size(A,1), size(A,2))
+
+    if (size(A, 1) /= size(A, 2)) then
+      res = .false.
+      return
+    end if
+
+    n    = size(A, 1)
+    eye  = 0.0_rk
+    do i = 1, n
+      eye(i,i) = 1.0_rk
+    end do
+
+    res = all(abs(A - eye) <= tol)
+
+  end function is_eye
 
 end module FLIES_aux_math
