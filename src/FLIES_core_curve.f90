@@ -30,31 +30,65 @@ module FLIES_core_curve
 
     contains
     procedure, pass(this)          :: initialize => initialize_b_spline_curve                    !< initializes the b-spline class with basic data. Curve version.
+    procedure, pass(this), public  :: copy      => copy_b_spline_curve                           !< returns a deep copy of the curve
+    procedure, pass(this), public  :: destroy   => destroy_b_spline_curve                        !< deallocates all allocatable components and resets scalar members to defaults
+
+    procedure, pass(this), public  :: approximate_cpoints => approximate_curve_control_points    !< approximate curve with different number of control points
+    procedure, pass(this), public  :: build_set_linear_equations                                 !< set up the system of linear equation to calculate the control points
     procedure, pass(this), public  :: create_knots => create_knots_from_curve_points             !< creates the knot vector from the curve point list and optional end derivatives
     procedure, pass(this), public  :: create_knots_cubic => create_knots_from_curve_points_cubic !< creates the knot vector for cubic curves from the curve point list and optional end derivatives
     procedure, pass(this), public  :: calculate_control_points                                   !< calculate the control points
     procedure, pass(this), public  :: calculate_control_points_cubic                             !< calculate the control points for cubic curves
-    procedure, pass(this), public  :: approximate_cpoints => approximate_curve_control_points    !< approximate curve with different number of control points
-    procedure, pass(this), public  :: find_knot_span_index                                       !< find the corresponding knot span to a give parameter value
-    procedure, pass(this), public  :: build_set_linear_equations                                 !< set up the system of linear equation to calculate the control points
-    procedure, pass(this), public  :: get_greville                                               !< get the Greville abscissae
     procedure, pass(this), public  :: create                => create_b_spline_curve             !< wrapper: initialize, create_knots and calculate_control_points
-    procedure, pass(this), public  :: evaluate_at_parameter                                      !< evaluates B-spline at parameter u_i and gives point coordinates back
-    procedure, pass(this), public  :: evaluate_at_parameters                                     !< evaluates B-spline at an array of parameters
-    generic, public :: evaluate => evaluate_at_parameter, evaluate_at_parameters
+
+    procedure, pass(this), public  :: arclength                                                  !< get the arclength of the curve
+    procedure, pass(this), public  :: compute_bbox  => compute_curve_bbox                        !< compute axis-aligned bounding box of the curve
     procedure, pass(this), public  :: evaluate_deriv => eval_curve_deriv                         !< evaluates the 1st derivative of the curve at a given parameter value
+    procedure, pass(this), public  :: find_knot_span_index                                       !< find the corresponding knot span to a give parameter value
+    procedure, pass(this), public  :: get_greville                                               !< get the Greville abscissae
+    procedure, pass(this), public  :: is_open       => check_if_curve_open                       !< returns .true. if start and end points are not coincident
     procedure, pass(this), public  :: smallest_distance => find_smallest_distance_to_point       !< minimum distance of a point to the curve and corresponding parameter
     procedure, pass(this), public  :: maximum_distance => find_maximum_distance_to_point         !< maximum distance of a point to the curve and corresponding parameter
-    procedure, pass(this), public  :: arclength                                                  !< get the arclength of the curve
+
     procedure, pass(this), public  :: split => split_b_spline_curve                              !< split the curve into two sections at a parameter
-    procedure, pass(this), public  :: compute_bbox  => compute_curve_bbox                        !< compute axis-aligned bounding box of the curve
-    procedure, pass(this), public  :: is_open       => check_if_curve_open                       !< returns .true. if start and end points are not coincident
-    procedure, pass(this), public  :: copy      => copy_b_spline_curve                           !< returns a deep copy of the curve
     procedure, pass(this), public  :: transform => transform_b_spline_curve                      !< returns a transformed copy of the curve
+
+    generic, public :: evaluate => evaluate_at_parameter, evaluate_at_parameters
+    procedure, pass(this), public  :: evaluate_at_parameter                                      !< evaluates B-spline at parameter u_i and gives point coordinates back
+    procedure, pass(this), public  :: evaluate_at_parameters                                     !< evaluates B-spline at an array of parameters
+
     !>@todo procedure :: check_integrity ! implement as hidden utility procedure
   end type b_spline_curve
 
 contains
+
+  !####################################################################################################
+  !>@brief   Deallocates all allocatable components and resets scalar members to their defaults.
+  !!@author  Johannes Rieke
+  !!@version 0.1
+  !!@date    04.06.2026
+  !####################################################################################################
+  subroutine destroy_b_spline_curve(this)
+    implicit none
+    class(b_spline_curve), intent(inout) :: this !< b-spline curve class
+
+    this%shape_type   = 0
+    this%rational     = .false.
+    this%fo_end_deriv = .false.
+    this%dimension    = 0
+    this%degree       = 0
+    this%order        = 0
+    this%num_knots    = 0
+    this%num_cpoints  = 0
+
+    if (allocated(this%parameter_list)) deallocate(this%parameter_list)
+    if (allocated(this%knot_vector))    deallocate(this%knot_vector)
+    if (allocated(this%c_points))       deallocate(this%c_points)
+    if (allocated(this%deriv_s))        deallocate(this%deriv_s)
+    if (allocated(this%deriv_e))        deallocate(this%deriv_e)
+
+  end subroutine destroy_b_spline_curve
+
 
   !####################################################################################################
   !>@brief Initializes the b-spline class with basic data. Curve version.

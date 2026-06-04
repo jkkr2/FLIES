@@ -44,21 +44,25 @@ module FLIES_core_surface
 
     contains
     procedure, pass(this)          :: initialize               => initialize_b_spline_surface         !< initializes the surface with degree, rational flag and grid points
+    procedure, pass(this), public  :: copy                     => copy_b_spline_surface               !< returns a deep copy of the surface
+    procedure, pass(this), public  :: destroy                  => destroy_b_spline_surface            !< deallocates all allocatable components and resets scalar members to defaults
+
+    procedure, pass(this), public  :: area                     => calc_surface_area                   !< calculate the surface area by numerical integration
     procedure, pass(this), public  :: create_knots             => create_knots_from_grid_points       !< creates knot vectors from the grid points and parameters
     procedure, pass(this), public  :: calculate_control_points => calculate_control_points_surface    !< solves the interpolation problem and calculates the control points from the grid points
     procedure, pass(this), public  :: create                   => create_b_spline_surface             !< creates the surface from degree, rational flag and grid points by calling the above
-    procedure, pass(this), public  :: extract_curve            => extract_curve_from_surface          !< extracts an isoparametric curve at constant u or v from the surface
-    procedure, pass(this), public  :: split                    => split_b_spline_surface              !< splits the surface at given parameters in u and v direction and returns the resulting four patches as new surfaces
-    procedure, pass(this), private :: evaluate_surface_at_parameter                                   !< compute a point on the surface for given parameters u and v
-    procedure, pass(this), private :: evaluate_surface_at_parameters                                  !< compute points on the surface for multiple parameters in u and v, returns the tensor-product grid of all parameter combinations
-    generic, public :: evaluate => evaluate_surface_at_parameter, evaluate_surface_at_parameters
-    procedure, pass(this), public  :: evaluate_derivs          => evaluate_surface_derivatives        !< evaluate partial derivatives of the surface at given parameters u and v, returns dS/du and dS/dv
-    procedure, pass(this), public  :: evaluate_second_derivs   => evaluate_surface_second_derivatives !< evaluate second partial derivatives of the surface at given parameters u and v, returns d2S/du2, d2S/dv2 and d2S/dudv
-    procedure, pass(this), public  :: area                     => calc_surface_area                   !< calculate the surface area by numerical integration
     procedure, pass(this), public  :: closest_point            => find_closest_point                  !< find the closest point on the surface to a given point in space by numerical optimization
     procedure, pass(this), public  :: compute_bbox             => compute_surface_bbox                !< compute the axis-aligned bounding box of the surface by evaluating the corners of the control net and the Greville points
-    procedure, pass(this), public  :: copy                     => copy_b_spline_surface               !< returns a deep copy of the surface
+    procedure, pass(this), public  :: evaluate_derivs          => evaluate_surface_derivatives        !< evaluate partial derivatives of the surface at given parameters u and v, returns dS/du and dS/dv
+    procedure, pass(this), public  :: evaluate_second_derivs   => evaluate_surface_second_derivatives !< evaluate second partial derivatives of the surface at given parameters u and v, returns d2S/du2, d2S/dv2 and d2S/dudv
+
+    procedure, pass(this), public  :: extract_curve            => extract_curve_from_surface          !< extracts an isoparametric curve at constant u or v from the surface
+    procedure, pass(this), public  :: split                    => split_b_spline_surface              !< splits the surface at given parameters in u and v direction and returns the resulting four patches as new surfaces
     procedure, pass(this), public  :: transform                => transform_b_spline_surface          !< returns a transformed copy of the surface
+
+    generic, public :: evaluate => evaluate_surface_at_parameter, evaluate_surface_at_parameters
+    procedure, pass(this), private :: evaluate_surface_at_parameter                                   !< compute a point on the surface for given parameters u and v
+    procedure, pass(this), private :: evaluate_surface_at_parameters                                  !< compute points on the surface for multiple parameters in u and v, returns the tensor-product grid of all parameter combinations
   end type b_spline_surface
 
   !##################################################################################################
@@ -79,6 +83,34 @@ module FLIES_core_surface
   end type datum_plane_surface
 
 contains
+
+  !####################################################################################################
+  !>@brief   Deallocates all allocatable components and resets scalar members to their defaults.
+  !!@author  Johannes Rieke
+  !!@version 0.1
+  !!@date    04.06.2026
+  !####################################################################################################
+  subroutine destroy_b_spline_surface(this)
+    implicit none
+    class(b_spline_surface), intent(inout) :: this !< b-spline surface class
+
+    this%shape_type   = 0
+    this%rational     = .false.
+    this%fo_end_deriv = .false.
+    this%dimension    = 0
+    this%degree       = 0
+    this%order        = 0
+    this%num_knots    = 0
+    this%num_cpoints  = 0
+
+    if (allocated(this%parameter_list%u)) deallocate(this%parameter_list%u)
+    if (allocated(this%parameter_list%v)) deallocate(this%parameter_list%v)
+    if (allocated(this%knot_vector%u))    deallocate(this%knot_vector%u)
+    if (allocated(this%knot_vector%v))    deallocate(this%knot_vector%v)
+    if (allocated(this%c_points))         deallocate(this%c_points)
+
+  end subroutine destroy_b_spline_surface
+
 
   !####################################################################################################
   !>@brief Initializes the b-spline class with basic data. Surface version.
@@ -384,10 +416,8 @@ contains
     deallocate(rhs_u)
     deallocate(rhs_v)
     deallocate(temp_points)
-    deallocate(curve_u%parameter_list)
-    deallocate(curve_u%knot_vector)
-    deallocate(curve_v%parameter_list)
-    deallocate(curve_v%knot_vector)
+    call curve_u%destroy()
+    call curve_v%destroy()
 
     return
   end subroutine calculate_control_points_surface
@@ -799,10 +829,8 @@ contains
         if (j == 1) refined_surface%knot_vector%u = curve_out%knot_vector
         refined_surface%c_points(:,:,j) = curve_out%c_points
 
-        if (allocated(curve_in%knot_vector)) deallocate(curve_in%knot_vector)
-        if (allocated(curve_in%c_points   )) deallocate(curve_in%c_points)
-        if (allocated(curve_out%knot_vector)) deallocate(curve_out%knot_vector)
-        if (allocated(curve_out%c_points   )) deallocate(curve_out%c_points)
+        call curve_in%destroy()
+        call curve_out%destroy()
       end do
 
     else if (dir == 'v' .or. dir == 'V') then
@@ -833,10 +861,8 @@ contains
         if (i == 1) refined_surface%knot_vector%v = curve_out%knot_vector
         refined_surface%c_points(:,i,:) = curve_out%c_points
 
-        if (allocated(curve_in%knot_vector)) deallocate(curve_in%knot_vector)
-        if (allocated(curve_in%c_points   )) deallocate(curve_in%c_points)
-        if (allocated(curve_out%knot_vector)) deallocate(curve_out%knot_vector)
-        if (allocated(curve_out%c_points   )) deallocate(curve_out%c_points)
+        call curve_in%destroy()
+        call curve_out%destroy()
       end do
 
     else
