@@ -16,7 +16,7 @@
 module FLIES_curve_refinement
   use FLIES_precision , only: rk, eps
   use FLIES_core      , only: get_greville_from_knot_vector
-  use FLIES_core_curve, only: b_spline_curve, insert_knot_b_spline_curve
+  use FLIES_core_curve, only: b_spline_curve
   implicit none
 
   private
@@ -193,7 +193,7 @@ contains
       insertions = count(abs(target_knots - knot_value) < eps) - multiplicity
 
       if (insertions > 0) then
-        call insert_knot_b_spline_curve(refined, knot_value, insertions, temp_curve)
+        temp_curve = refined%insert_knot(knot_value, insertions)
 
         if (allocated(refined%knot_vector)) deallocate(refined%knot_vector)
         if (allocated(refined%c_points)) deallocate(refined%c_points)

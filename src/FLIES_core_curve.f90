@@ -9,7 +9,6 @@ module FLIES_core_curve
   private
 
   public :: b_spline_curve
-  public :: insert_knot_b_spline_curve
 
   !####################################################################################################
   !>@brief This is the extended class b-spline shape for curves (one independent parameter u).
@@ -50,9 +49,11 @@ module FLIES_core_curve
     procedure, pass(this), public  :: smallest_distance => find_smallest_distance_to_point       !< minimum distance of a point to the curve and corresponding parameter
     procedure, pass(this), public  :: maximum_distance => find_maximum_distance_to_point         !< maximum distance of a point to the curve and corresponding parameter
 
+    procedure, pass(this), public  :: insert_knot => insert_knot_b_spline_curve                  !< insert a knot r times into the curve
+    procedure, pass(this), public  :: remove_knot => remove_knot_b_spline_curve                  !< remove a knot r times from the curve
+    procedure, pass(this), public  :: reverse   => reverse_b_spline_curve                        !< returns a copy with the parameterisation direction reversed; geometry is identical
     procedure, pass(this), public  :: split => split_b_spline_curve                              !< split the curve into two sections at a parameter
     procedure, pass(this), public  :: transform => transform_b_spline_curve                      !< returns a transformed copy of the curve
-    procedure, pass(this), public  :: reverse   => reverse_b_spline_curve                        !< returns a copy with the parameterisation direction reversed; geometry is identical
 
     generic, public :: evaluate => evaluate_at_parameter, evaluate_at_parameters
     procedure, pass(this), public  :: evaluate_at_parameter                                      !< evaluates B-spline at parameter u_i and gives point coordinates back
@@ -1170,7 +1171,7 @@ contains
     multiplicity = count(abs(this%knot_vector-para) <= eps)
     insertions   = this%degree - multiplicity
 
-    call insert_knot_b_spline_curve(this, para, insertions, refined_curve)
+    refined_curve = this%insert_knot(para, insertions)
 
     left_num_cpoints  = this%find_knot_span_index(para) - multiplicity
     right_num_cpoints = refined_curve%num_cpoints - left_num_cpoints + 1
@@ -1223,13 +1224,13 @@ contains
   !!@version 0.1
   !!@date    07.05.2026
   !####################################################################################################
-  subroutine insert_knot_b_spline_curve(this, para, r, refined_curve)
+  function insert_knot_b_spline_curve(this, para, r) result(refined_curve)
     implicit none
     ! parameter
     class(b_spline_curve), intent(in)  :: this           !< b-spline curve class
     real(rk)             , intent(in)  :: para           !< knot value to insert
     integer              , intent(in)  :: r              !< number of insertions
-    type(b_spline_curve) , intent(out) :: refined_curve  !< refined curve
+    type(b_spline_curve)               :: refined_curve  !< refined curve
 
     ! locals
     integer               :: p
@@ -1312,7 +1313,155 @@ contains
     deallocate(work_points)
 
     return
-  end subroutine insert_knot_b_spline_curve
+  end function insert_knot_b_spline_curve
+
+
+  !####################################################################################################
+  !>@brief   Remove a knot u from a B-spline curve r times according to Piegl1997 algorithm A5.8.
+  !!         Only removals that keep the curve within the given tolerance are accepted.
+  !!         The number of removals actually performed may be less than r.
+  !!@author  Johannes Rieke
+  !####################################################################################################
+  function remove_knot_b_spline_curve(this, para, r, tol) result(refined_curve)
+    implicit none
+    ! parameter
+    class(b_spline_curve), intent(in)            :: this          !< b-spline curve class
+    real(rk)             , intent(in)            :: para          !< knot value to remove
+    integer              , intent(in)            :: r             !< number of removals requested
+    real(rk)             , intent(in)            :: tol           !< geometric tolerance for removal
+    type(b_spline_curve)                         :: refined_curve !< curve with knot removed
+
+    ! locals
+    integer               :: p, m, n, s
+    integer               :: ord
+    integer               :: fout, last, first
+    integer               :: i, j, ii, jj, t
+    integer               :: cpoint_rows
+    integer               :: remcnt
+    logical               :: removable
+    real(rk)              :: alfi, alfj
+    real(rk), allocatable :: knot_vector_new(:)
+    real(rk), allocatable :: c_points_new(:,:)
+    real(rk), allocatable :: temp(:,:)
+
+    p           = this%degree
+    ord         = this%order
+    m           = this%num_knots - 1
+    n           = this%num_cpoints - 1
+    cpoint_rows = size(this%c_points, dim=1)
+
+    !> locate the knot span index (1-based) and multiplicity
+    s = count(abs(this%knot_vector - para) <= eps)
+
+    if (s == 0) then
+      !> knot not present: return plain copy
+      refined_curve = this%copy()
+      return
+    end if
+
+    allocate(knot_vector_new(this%num_knots))
+    allocate(c_points_new(cpoint_rows, this%num_cpoints))
+    allocate(temp(cpoint_rows, 0:2*p+1))
+
+    knot_vector_new = this%knot_vector
+    c_points_new    = this%c_points
+
+    !> index of last occurrence of para (1-based)
+    fout = (2*this%find_knot_span_index(para) - s - p) / 2  ! first control point out
+    first = this%find_knot_span_index(para) - p
+    last  = this%find_knot_span_index(para) - s
+
+    remcnt = 0
+    do t = 0, r-1
+      ii = first - 1
+      jj = last  + 1
+      j  = first
+      i  = last
+      do while (jj - ii > t)
+        alfi = (para - knot_vector_new(ii+t+1)) / (knot_vector_new(ii+ord+t+1) - knot_vector_new(ii+t+1))
+        alfj = (para - knot_vector_new(jj-t  )) / (knot_vector_new(jj+p-t    ) - knot_vector_new(jj-t  ))
+        temp(:, i-first+1) = (c_points_new(:,i+1) - (1.0_rk - alfi) * temp(:, i-first  )) / alfi
+        temp(:, jj-first ) = (c_points_new(:,j+1) -            alfj  * temp(:, jj-first+1)) / (1.0_rk - alfj)
+        ii = ii + 1
+        jj = jj - 1
+        i  = i  - 1
+        j  = j  + 1
+      end do
+
+      !> removability check
+      if (jj - ii < t) then
+        removable = (norm2(temp(:, i-first+1) - temp(:, i-first+2)) <= tol)
+      else
+        alfi = (para - knot_vector_new(ii+t+1)) / (knot_vector_new(ii+ord+t+1) - knot_vector_new(ii+t+1))
+        removable = (norm2(c_points_new(:,ii+1) - alfi*temp(:,ii-first+t+2) - (1.0_rk-alfi)*temp(:,ii-first+t)) <= tol)
+      end if
+
+      if (.not. removable) exit
+
+      !> update control points
+      ii = first - 1
+      jj = last  + 1
+      do while (jj - ii > t)
+        c_points_new(:, ii+1) = temp(:, ii-first+1)
+        c_points_new(:, jj+1) = temp(:, jj-first  )
+        ii = ii + 1
+        jj = jj - 1
+      end do
+
+      first = first - 1
+      last  = last  + 1
+      remcnt = remcnt + 1
+    end do
+
+    if (remcnt == 0) then
+      refined_curve = this%copy()
+      deallocate(knot_vector_new)
+      deallocate(c_points_new)
+      deallocate(temp)
+      return
+    end if
+
+    !> build the refined curve
+    refined_curve%shape_type   = this%shape_type
+    refined_curve%rational     = this%rational
+    refined_curve%fo_end_deriv = .false.
+    refined_curve%dimension    = this%dimension
+    refined_curve%degree       = this%degree
+    refined_curve%order        = this%order
+    refined_curve%num_knots    = this%num_knots   - remcnt
+    refined_curve%num_cpoints  = this%num_cpoints - remcnt
+
+    !> shift knot vector entries to close the gap
+    j = this%find_knot_span_index(para)
+    allocate(refined_curve%knot_vector(refined_curve%num_knots))
+    refined_curve%knot_vector(1:j-remcnt) = knot_vector_new(1:j-remcnt)
+    refined_curve%knot_vector(j-remcnt+1:refined_curve%num_knots) = knot_vector_new(j+1:this%num_knots)
+
+    !> compact control point array: copy left part, then compacted right part
+    fout = (2*j - s - p) / 2
+    allocate(refined_curve%c_points(cpoint_rows, refined_curve%num_cpoints))
+    i = 0
+    j = fout
+    do while (i < fout)
+      refined_curve%c_points(:, i+1) = c_points_new(:, i+1)
+      i = i + 1
+    end do
+    ii = fout
+    do while (j <= n - remcnt + 1)
+      refined_curve%c_points(:, ii+1) = c_points_new(:, j+remcnt)
+      ii = ii + 1
+      j  = j  + 1
+    end do
+
+    allocate(refined_curve%parameter_list(refined_curve%num_cpoints))
+    refined_curve%parameter_list = refined_curve%get_greville()
+
+    deallocate(knot_vector_new)
+    deallocate(c_points_new)
+    deallocate(temp)
+
+    return
+  end function remove_knot_b_spline_curve
 
 
   !####################################################################################################

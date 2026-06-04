@@ -4,7 +4,7 @@
 module FLIES_core_surface
   use FLIES_precision   , only: rk, eps
   use FLIES_core        , only: shape_class, get_greville_from_knot_vector, find_knot_span
-  use FLIES_core_curve  , only: b_spline_curve, insert_knot_b_spline_curve
+  use FLIES_core_curve  , only: b_spline_curve
   implicit none
 
   private
@@ -57,10 +57,12 @@ module FLIES_core_surface
     procedure, pass(this), public  :: evaluate_second_derivs   => evaluate_surface_second_derivatives !< evaluate second partial derivatives of the surface at given parameters u and v, returns d2S/du2, d2S/dv2 and d2S/dudv
 
     procedure, pass(this), public  :: extract_curve            => extract_curve_from_surface          !< extracts an isoparametric curve at constant u or v from the surface
-    procedure, pass(this), public  :: split                    => split_b_spline_surface              !< splits the surface at given parameters in u and v direction and returns the resulting four patches as new surfaces
+    procedure, pass(this), public  :: insert_knot              => insert_knot_b_spline_surface        !< insert a knot r times into the surface in u- or v-direction
+    procedure, pass(this), public  :: remove_knot              => remove_knot_b_spline_surface        !< remove a knot r times from the surface in u- or v-direction
     procedure, pass(this), public  :: transform                => transform_b_spline_surface          !< returns a transformed copy of the surface
-    procedure, pass(this), public  :: swap_uv                  => swap_uv_b_spline_surface            !< returns a copy with u and v parameters swapped; geometry is identical
     procedure, pass(this), public  :: reverse                  => reverse_b_spline_surface            !< returns a copy with the parameterisation direction reversed in u, v, or both
+    procedure, pass(this), public  :: split                    => split_b_spline_surface              !< splits the surface at given parameters in u and v direction and returns the resulting four patches as new surfaces
+    procedure, pass(this), public  :: swap_uv                  => swap_uv_b_spline_surface            !< returns a copy with u and v parameters swapped; geometry is identical
 
     generic, public :: evaluate => evaluate_surface_at_parameter, evaluate_surface_at_parameters
     procedure, pass(this), private :: evaluate_surface_at_parameter                                   !< compute a point on the surface for given parameters u and v
@@ -768,17 +770,15 @@ contains
   !####################################################################################################
   !>@brief   Insert a knot r times into a B-spline surface in u- or v-direction.
   !!@author  Johannes Rieke
-  !!@version 0.1
-  !!@date    07.05.2026
   !####################################################################################################
-  subroutine insert_knot_b_spline_surface(this, para, direction, r, refined_surface)
+  function insert_knot_b_spline_surface(this, para, direction, r) result(refined_surface)
     implicit none
     ! parameter
     class(b_spline_surface), intent(in)  :: this            !< b-spline surface class
     real(rk)               , intent(in)  :: para            !< knot value to insert
     character(len=*)       , intent(in)  :: direction       !< split direction: 'u' or 'v'
     integer                , intent(in)  :: r               !< number of insertions
-    type(b_spline_surface) , intent(out) :: refined_surface !< refined surface
+    type(b_spline_surface)               :: refined_surface !< refined surface
 
     ! locals
     type(b_spline_curve) :: curve_in
@@ -826,9 +826,7 @@ contains
         curve_in%knot_vector = this%knot_vector%u
         curve_in%c_points    = this%c_points(:,:,j)
 
-        call insert_knot_b_spline_curve(curve_in, para, r, curve_out)
-
-        if (j == 1) refined_surface%knot_vector%u = curve_out%knot_vector
+        curve_out = curve_in%insert_knot(para, r)
         refined_surface%c_points(:,:,j) = curve_out%c_points
 
         call curve_in%destroy()
@@ -858,9 +856,7 @@ contains
         curve_in%knot_vector = this%knot_vector%v
         curve_in%c_points    = this%c_points(:,i,:)
 
-        call insert_knot_b_spline_curve(curve_in, para, r, curve_out)
-
-        if (i == 1) refined_surface%knot_vector%v = curve_out%knot_vector
+        curve_out = curve_in%insert_knot(para, r)
         refined_surface%c_points(:,i,:) = curve_out%c_points
 
         call curve_in%destroy()
@@ -874,10 +870,177 @@ contains
     end if
 
     return
-  end subroutine insert_knot_b_spline_surface
+  end function insert_knot_b_spline_surface
+
 
   !####################################################################################################
-  !>@brief   Split a B-spline surface into two exact patches at a parameter in u- or v-direction.
+  !>@brief   Remove a knot u from a B-spline surface r times in u- or v-direction.
+  !!         Each isoparametric curve in the perpendicular direction is treated independently
+  !!         using the curve remove_knot method (Piegl1997 algorithm A5.8). Only removals that
+  !!         keep every curve within the given tolerance are applied; the actual number removed
+  !!         may be less than r.
+  !!
+  !!@author  Johannes Rieke
+  !####################################################################################################
+  function remove_knot_b_spline_surface(this, para, direction, r, tol) result(refined_surface)
+    implicit none
+    ! parameter
+    class(b_spline_surface), intent(in)  :: this            !< b-spline surface class
+    real(rk)               , intent(in)  :: para            !< knot value to remove
+    character(len=*)       , intent(in)  :: direction       !< direction: 'u' or 'v'
+    integer                , intent(in)  :: r               !< number of removals requested
+    real(rk)               , intent(in)  :: tol             !< geometric tolerance for removal
+    type(b_spline_surface)               :: refined_surface !< surface with knot removed
+
+    ! locals
+    type(b_spline_curve) :: curve_in
+    type(b_spline_curve) :: curve_out
+    integer              :: i, j
+    integer              :: remcnt
+    integer              :: min_removed
+    integer              :: cpoint_rows
+    character            :: dir
+
+    dir         = direction(1:1)
+    cpoint_rows = size(this%c_points, dim=1)
+
+    refined_surface%shape_type   = 2
+    refined_surface%rational     = this%rational
+    refined_surface%fo_end_deriv = .false.
+    refined_surface%dimension    = this%dimension
+    refined_surface%degree       = this%degree
+    refined_surface%order        = this%order
+
+    if (dir == 'u' .or. dir == 'U') then
+
+      !> First pass: determine the minimum number of removals accepted across all v-curves.
+      !!  All isoparametric u-curves share the same u-knot vector, so the feasible removal
+      !!  count is the minimum over all curves.
+      min_removed = r
+      do j = 1, this%num_cpoints(2)
+        curve_in%shape_type   = 1
+        curve_in%rational     = this%rational
+        curve_in%fo_end_deriv = .false.
+        curve_in%dimension    = this%dimension
+        curve_in%degree       = this%degree(1)
+        curve_in%order        = this%order(1)
+        curve_in%num_cpoints  = this%num_cpoints(1)
+        curve_in%num_knots    = this%num_knots(1)
+        allocate(curve_in%knot_vector(this%num_knots(1)))
+        allocate(curve_in%c_points(cpoint_rows, this%num_cpoints(1)))
+        curve_in%knot_vector = this%knot_vector%u
+        curve_in%c_points    = this%c_points(:,:,j)
+        curve_out = curve_in%remove_knot(para, r, tol)
+        remcnt = this%num_knots(1) - curve_out%num_knots
+        min_removed = min(min_removed, remcnt)
+        call curve_in%destroy()
+        call curve_out%destroy()
+      end do
+
+      if (min_removed == 0) then
+        refined_surface = this%copy()
+        return
+      end if
+
+      refined_surface%num_cpoints = [this%num_cpoints(1)-min_removed, this%num_cpoints(2)]
+      refined_surface%num_knots   = [this%num_knots(1)  -min_removed, this%num_knots(2)]
+
+      allocate(refined_surface%knot_vector%u(refined_surface%num_knots(1)))
+      allocate(refined_surface%knot_vector%v(refined_surface%num_knots(2)))
+      allocate(refined_surface%c_points(cpoint_rows, refined_surface%num_cpoints(1), refined_surface%num_cpoints(2)))
+      refined_surface%knot_vector%v = this%knot_vector%v
+
+      !> Second pass: apply min_removed removals to every u-curve.
+      do j = 1, this%num_cpoints(2)
+        curve_in%shape_type   = 1
+        curve_in%rational     = this%rational
+        curve_in%fo_end_deriv = .false.
+        curve_in%dimension    = this%dimension
+        curve_in%degree       = this%degree(1)
+        curve_in%order        = this%order(1)
+        curve_in%num_cpoints  = this%num_cpoints(1)
+        curve_in%num_knots    = this%num_knots(1)
+        allocate(curve_in%knot_vector(this%num_knots(1)))
+        allocate(curve_in%c_points(cpoint_rows, this%num_cpoints(1)))
+        curve_in%knot_vector = this%knot_vector%u
+        curve_in%c_points    = this%c_points(:,:,j)
+        curve_out = curve_in%remove_knot(para, min_removed, tol)
+        if (j == 1) refined_surface%knot_vector%u = curve_out%knot_vector
+        refined_surface%c_points(:,:,j) = curve_out%c_points
+        call curve_in%destroy()
+        call curve_out%destroy()
+      end do
+
+    else if (dir == 'v' .or. dir == 'V') then
+
+      !> First pass: determine the minimum number of removals accepted across all u-curves.
+      min_removed = r
+      do i = 1, this%num_cpoints(1)
+        curve_in%shape_type   = 1
+        curve_in%rational     = this%rational
+        curve_in%fo_end_deriv = .false.
+        curve_in%dimension    = this%dimension
+        curve_in%degree       = this%degree(2)
+        curve_in%order        = this%order(2)
+        curve_in%num_cpoints  = this%num_cpoints(2)
+        curve_in%num_knots    = this%num_knots(2)
+        allocate(curve_in%knot_vector(this%num_knots(2)))
+        allocate(curve_in%c_points(cpoint_rows, this%num_cpoints(2)))
+        curve_in%knot_vector = this%knot_vector%v
+        curve_in%c_points    = this%c_points(:,i,:)
+        curve_out = curve_in%remove_knot(para, r, tol)
+        remcnt = this%num_knots(2) - curve_out%num_knots
+        min_removed = min(min_removed, remcnt)
+        call curve_in%destroy()
+        call curve_out%destroy()
+      end do
+
+      if (min_removed == 0) then
+        refined_surface = this%copy()
+        return
+      end if
+
+      refined_surface%num_cpoints = [this%num_cpoints(1), this%num_cpoints(2)-min_removed]
+      refined_surface%num_knots   = [this%num_knots(1),   this%num_knots(2)  -min_removed]
+
+      allocate(refined_surface%knot_vector%u(refined_surface%num_knots(1)))
+      allocate(refined_surface%knot_vector%v(refined_surface%num_knots(2)))
+      allocate(refined_surface%c_points(cpoint_rows, refined_surface%num_cpoints(1), refined_surface%num_cpoints(2)))
+      refined_surface%knot_vector%u = this%knot_vector%u
+
+      !> Second pass: apply min_removed removals to every v-curve.
+      do i = 1, this%num_cpoints(1)
+        curve_in%shape_type   = 1
+        curve_in%rational     = this%rational
+        curve_in%fo_end_deriv = .false.
+        curve_in%dimension    = this%dimension
+        curve_in%degree       = this%degree(2)
+        curve_in%order        = this%order(2)
+        curve_in%num_cpoints  = this%num_cpoints(2)
+        curve_in%num_knots    = this%num_knots(2)
+        allocate(curve_in%knot_vector(this%num_knots(2)))
+        allocate(curve_in%c_points(cpoint_rows, this%num_cpoints(2)))
+        curve_in%knot_vector = this%knot_vector%v
+        curve_in%c_points    = this%c_points(:,i,:)
+        curve_out = curve_in%remove_knot(para, min_removed, tol)
+        if (i == 1) refined_surface%knot_vector%v = curve_out%knot_vector
+        refined_surface%c_points(:,i,:) = curve_out%c_points
+        call curve_in%destroy()
+        call curve_out%destroy()
+      end do
+
+    else
+      write(*,'("remove_knot_b_spline_surface: direction must be ''u'' or ''v''! Abort!")')
+      read(*,*)
+      stop
+    end if
+
+    return
+  end function remove_knot_b_spline_surface
+
+
+  !####################################################################################################
+  !>@brief   Split a B-spline surface
   !!         The returned surface patches are re-parameterized to the interval [0,1] in the split direction.
   !!@author  Johannes Rieke
   !!@version 0.1
@@ -935,7 +1098,7 @@ contains
     if (dir == 'u' .or. dir == 'U') then
       multiplicity = count(abs(this%knot_vector%u-para) <= eps)
       insertions   = this%degree(1) - multiplicity
-      call insert_knot_b_spline_surface(this, para, direction, insertions, refined_surface)
+      refined_surface = this%insert_knot(para, direction, insertions)
 
       left_num_cpoints  = find_knot_span(para, this%degree(1), this%knot_vector%u) - multiplicity
       right_num_cpoints = refined_surface%num_cpoints(1) - left_num_cpoints + 1
@@ -984,7 +1147,7 @@ contains
     else if (dir == 'v' .or. dir == 'V') then
       multiplicity = count(abs(this%knot_vector%v-para) <= eps)
       insertions   = this%degree(2) - multiplicity
-      call insert_knot_b_spline_surface(this, para, direction, insertions, refined_surface)
+      refined_surface = this%insert_knot(para, direction, insertions)
 
       left_num_cpoints  = find_knot_span(para, this%degree(2), this%knot_vector%v) - multiplicity
       right_num_cpoints = refined_surface%num_cpoints(2) - left_num_cpoints + 1
