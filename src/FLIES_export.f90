@@ -35,7 +35,7 @@ module FLIES_export
     character(len=3)              :: product_ID_rec='1H0'       !< 12 Product identification for the receiving system
     real(rk)                      :: scale=1.0_rk               !< 13 Model space scale
     integer                       :: unit_flag=6                !< 14 Units flag 1=inches, 2=mm, 4=feet, 6=meters, 7=km
-    character(len=3)              :: unit_name='1HM'            !< 15 Units Name
+    character(len=4)              :: unit_name='1HM'            !< 15 Units Name
     integer                       :: max_num_lineweights=1      !< 16 Maximum number of line weight gradations. Refer to the Directory Entry Parameter 12.
     real(rk)                      :: line_width=0.3333E-02_rk   !< 17 Width of maximum line weight in units. Refer to the Directory Entry Parameter 12 (see Section 2.2.4.4.12) for use of this parameter.
     character(len=18)             :: date_time                  !< 18 Date and time of exchange file generation <BR> 15HYYYYMMDD.HHNNSS or 13HYYMMDD.HHNNSS where: <BR> YYYY or YY is 4 or 2 digit year HH is hour (00-23) <BR> MM is month (01-12) NN is minute (00-59) <BR> DD is day (01-31) SS is second (00-59)
@@ -64,12 +64,13 @@ module FLIES_export
   !!@version 0.1
   !!@date    28.02.2021
   !####################################################################################################
-  subroutine export_to_iges_curve(curve_objects, filename)
+  subroutine export_to_iges_curve(curve_objects, filename, export_unit)
     use FLIES_core_curve, only : b_spline_curve
     implicit none
     ! parameter
-    class(b_spline_curve), intent(in) :: curve_objects(:) !< FLIES curve objects
-    character(len=*)    , intent(in)  :: filename         !< filename for iges file without file typ end
+    class(b_spline_curve), intent(in)           :: curve_objects(:) !< FLIES curve objects
+    character(len=*)     , intent(in)           :: filename         !< filename for iges file without file typ end
+    character(len=*)     , intent(in), optional :: export_unit      !< unit for IGES file (m, mm, in, ft, km), default = m
 
     ! locals
     type(global_type)                     :: IGES_global
@@ -119,15 +120,40 @@ module FLIES_export
 
     !----------------------------------------------------------------------------------------------
     !>2.2 global section
+
     ! date and time
     call DATE_AND_TIME(t0date,t0time)
     IGES_global%date_time='15H'//t0date(1:8)//'.'//t0time(1:6)
     IGES_global%date_time_creation = IGES_global%date_time
+
     ! user name
     call get_environment_variable('USERNAME', t0user, ilen, istatus)
     write(tdummy,'(i0)') ilen
     allocate(character(len=ilen+len_trim(tdummy)+1)::IGES_global%author)
     write(IGES_global%author(1:ilen+len_trim(tdummy)+1),'(a)') trim(tdummy)//'H'//t0user(1:ilen)
+
+    ! unit
+    ! flag 1=inches, 2=mm, 4=feet, 6=meters, 7=km
+    if (present(export_unit)) then
+      select case (trim(export_unit))
+      case ('m')
+        IGES_global%unit_name = '1HM'
+        IGES_global%unit_flag = 6
+      case ('mm')
+        IGES_global%unit_name = '2HMM'
+        IGES_global%unit_flag = 2
+      case ('in')
+        IGES_global%unit_name = '2HIN'
+        IGES_global%unit_flag = 1
+      case ('ft')
+        IGES_global%unit_name = '2HFT'
+        IGES_global%unit_flag = 4
+      case ('km')
+        IGES_global%unit_name = '2HKM'
+        IGES_global%unit_flag = 7
+      end select
+    end if
+
     ! filename: limit to maximum of 60 letters
     i = len_trim(filename)
     if(i.gt.len_trim(t_field_72)) then
@@ -256,7 +282,7 @@ module FLIES_export
 
     i=len_trim(IGES_global%unit_name)
     k = j+i-1
-    write(t_field_big(j:k),'(a)') IGES_global%unit_name
+    write(t_field_big(j:k),'(a)') trim(IGES_global%unit_name)
     j = k + 1
     t_field_big(j:j)=','
     j = j + 1
@@ -700,7 +726,7 @@ module FLIES_export
 
     i=len_trim(IGES_global%unit_name)
     k = j+i-1
-    write(t_field_big(j:k),'(a)') IGES_global%unit_name
+    write(t_field_big(j:k),'(a)') trim(IGES_global%unit_name)
     j = k + 1
     t_field_big(j:j)=','
     j = j + 1
