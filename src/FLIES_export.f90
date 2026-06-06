@@ -100,7 +100,6 @@ module FLIES_export
     character(len=8)                      :: t0date
     character(len=10)                     :: t0time
     character(len=80)                     :: t0user, tdummy
-    character(len=:), allocatable         :: parameter_elements(:)
     integer                               :: ilen, istatus
     real(rk), dimension(:), allocatable   :: r1dummy
 
@@ -135,20 +134,20 @@ module FLIES_export
     ! unit
     ! flag 1=inches, 2=mm, 4=feet, 6=meters, 7=km
     if (present(export_unit)) then
-      select case (trim(export_unit))
-      case ('m')
+      select case (trim(adjustl(export_unit)))
+      case ('m', 'M')
         IGES_global%unit_name = '1HM'
         IGES_global%unit_flag = 6
-      case ('mm')
+      case ('mm', 'MM')
         IGES_global%unit_name = '2HMM'
         IGES_global%unit_flag = 2
-      case ('in')
+      case ('in', 'IN')
         IGES_global%unit_name = '2HIN'
         IGES_global%unit_flag = 1
-      case ('ft')
+      case ('ft', 'FT')
         IGES_global%unit_name = '2HFT'
         IGES_global%unit_flag = 4
-      case ('km')
+      case ('km', 'KM')
         IGES_global%unit_name = '2HKM'
         IGES_global%unit_flag = 7
       end select
@@ -536,12 +535,13 @@ module FLIES_export
   !!@version 0.1
   !!@date    06.05.2026
   !####################################################################################################
-  subroutine export_to_iges_surface(surface_objects, filename)
+  subroutine export_to_iges_surface(surface_objects, filename, export_unit)
     use FLIES_core_surface, only : b_spline_surface
     implicit none
     ! parameter
-    class(b_spline_surface), intent(in) :: surface_objects(:) !< FLIES surface objects
-    character(len=*)      , intent(in)  :: filename           !< filename for iges file without file typ end
+    class(b_spline_surface), intent(in)           :: surface_objects(:) !< FLIES surface objects
+    character(len=*)     , intent(in)           :: filename           !< filename for iges file without file typ end
+    character(len=*)     , intent(in), optional :: export_unit        !< unit for IGES file (m, mm, in, ft, km), default = m
 
     ! locals
     type(global_type)                     :: IGES_global
@@ -598,6 +598,29 @@ module FLIES_export
     write(tdummy,'(i0)') ilen
     allocate(character(len=ilen+len_trim(tdummy)+1)::IGES_global%author)
     write(IGES_global%author(1:ilen+len_trim(tdummy)+1),'(a)') trim(tdummy)//'H'//t0user(1:ilen)
+
+    ! unit
+    ! flag 1=inches, 2=mm, 4=feet, 6=meters, 7=km
+    if (present(export_unit)) then
+      select case (trim(adjustl(export_unit)))
+      case ('m', 'M')
+        IGES_global%unit_name = '1HM'
+        IGES_global%unit_flag = 6
+      case ('mm', 'MM')
+        IGES_global%unit_name = '2HMM'
+        IGES_global%unit_flag = 2
+      case ('in', 'IN')
+        IGES_global%unit_name = '2HIN'
+        IGES_global%unit_flag = 1
+      case ('ft', 'FT')
+        IGES_global%unit_name = '2HFT'
+        IGES_global%unit_flag = 4
+      case ('km', 'KM')
+        IGES_global%unit_name = '2HKM'
+        IGES_global%unit_flag = 7
+      end select
+    end if
+
     ! filename: limit to maximum of 60 letters
     i = len_trim(filename)
     if(i.gt.len_trim(t_field_72)) then
