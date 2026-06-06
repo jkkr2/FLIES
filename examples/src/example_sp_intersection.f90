@@ -51,7 +51,6 @@ program example_sp_intersection
   real(rk) :: max_curve_plane_res, max_curve_surf_res
   real(rk) :: t_para, u_near, v_near, dist_near
   integer  :: i, num_curve_samples
-  real(rk), parameter :: pi = 3.14159265358979323846_rk
 
   ! Export arrays
   type(b_spline_surface), allocatable :: srf_array(:)

@@ -3,7 +3,7 @@
 !! This example shows:
 !!   1. Creating a wavy B-spline surface from a structured grid (surface 1)
 !!   2. Creating a flat bilinear B-spline patch that represents a tilted plane (surface 2)
-!!      — identical geometry to the plane used in example_sp_intersection
+!!      ï¿½ identical geometry to the plane used in example_sp_intersection
 !!   3. Finding the intersection curve via intersect_surface_surface
 !!   4. Cross-validating against intersect_surface_plane on the same geometry
 !!   5. Reporting residuals and the deviation between the two intersection curves
@@ -37,12 +37,12 @@ program example_ss_intersection
 
   implicit none
 
-  ! Surface 1 — wavy B-spline surface
+  ! Surface 1 ï¿½ wavy B-spline surface
   class(b_spline_surface), allocatable :: surf1
   integer                   :: degree_s(2)
   real(rk), allocatable     :: surface_points(:,:,:)
 
-  ! Surface 2 — flat bilinear patch (same geometry as the plane in example_sp_intersection)
+  ! Surface 2 ï¿½ flat bilinear patch (same geometry as the plane in example_sp_intersection)
   type(datum_plane_surface) :: my_plane
   ! b_spline_surface view of the flat patch, passed to intersect_surface_surface
   type(b_spline_surface)    :: surf2
@@ -50,8 +50,8 @@ program example_ss_intersection
   ! SSI results
   type(b_spline_curve)      :: ss_curve
   real(rk), allocatable     :: ss_points(:,:)      ! (3, n_ss)
-  real(rk), allocatable     :: ss_par1(:,:)         ! (2, n_ss) — (u1,v1) on surf1
-  real(rk), allocatable     :: ss_par2(:,:)         ! (2, n_ss) — (u2,v2) on surf2
+  real(rk), allocatable     :: ss_par1(:,:)        ! (2, n_ss) ï¿½ (u1,v1) on surf1
+  real(rk), allocatable     :: ss_par2(:,:)        ! (2, n_ss) ï¿½ (u2,v2) on surf2
   integer                   :: n_ss, status_ss
 
   ! SPI (surface-plane) reference results for cross-validation
@@ -61,12 +61,12 @@ program example_ss_intersection
   integer                   :: n_sp, status_sp
 
   ! Verification
-  real(rk) :: pt(3), pt_sp(3), u_near, v_near, dist1, dist2
+  real(rk) :: pt(3), pt_sp(3), dist1, dist2
   real(rk) :: u1_near_ss, v1_near_ss     ! propagated closest-point guess for SSI loop on surf1
   real(rk) :: u1_near_sp, v1_near_sp     ! propagated closest-point guess for SPI loop on surf1
   real(rk) :: max_res_s1, max_res_s2
   real(rk) :: max_curve_s1, max_curve_s2, max_curve_sp_s1, max_curve_sp_s2
-  real(rk) :: max_cross_dev, cross_dev
+  real(rk) :: max_cross_dev
   real(rk) :: t_para
   integer  :: i, num_curve_samples, print_stride
 
@@ -113,7 +113,7 @@ program example_ss_intersection
     normal          = [0.0_rk, 0.3_rk, 1.0_rk],   &
     dimensions      = [25.0_rk, 25.0_rk]          )
 
-  surf2 = my_plane%b_spline_surface   ! extract base type — degree 1 bilinear patch
+  surf2 = my_plane%b_spline_surface   ! extract base type ï¿½ degree 1 bilinear patch
 
   write(*,'(A,2I4)')   '  - Degree (u,v):       ', surf2%degree
   write(*,'(A,2I4)')   '  - Control points:     ', surf2%num_cpoints
@@ -211,7 +211,7 @@ program example_ss_intersection
     write(*,'(A,ES12.4)') '  Max residual on surface 2 (seed points): ', max_res_s2
     write(*,*)
   else
-    write(*,'(A)') 'Step 5: No seed points — skipping residual report.'
+    write(*,'(A)') 'Step 5: No seed points ï¿½ skipping residual report.'
     write(*,*)
   end if
 
@@ -262,7 +262,7 @@ program example_ss_intersection
       max_curve_s1 = max(max_curve_s1, dist1)
 
       ! Residual on surface 2: for the flat patch use the exact plane-distance
-      ! formula — avoids the hard-coded (0.5,0.5) initial-guess problem entirely
+      ! formula ï¿½ avoids the hard-coded (0.5,0.5) initial-guess problem entirely
       dist2 = abs(dot_product(my_plane%normal, pt - my_plane%reference_point))
       max_curve_s2 = max(max_curve_s2, dist2)
 
@@ -362,7 +362,7 @@ program example_ss_intersection
 
   else if (status_ss == 0 .and. n_ss >= 2) then
 
-    ! SSI only — no SPI reference available
+    ! SSI only ï¿½ no SPI reference available
     write(*,'(A)') 'Step 6: Verifying SSI curve (no SPI reference available)...'
     max_curve_s1 = 0.0_rk
     max_curve_s2 = 0.0_rk
@@ -381,7 +381,7 @@ program example_ss_intersection
     write(*,*)
 
   else
-    write(*,'(A)') 'Step 6: Insufficient points — skipping curve comparison.'
+    write(*,'(A)') 'Step 6: Insufficient points ï¿½ skipping curve comparison.'
     write(*,*)
   end if
 
