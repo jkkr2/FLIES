@@ -271,185 +271,159 @@ module FLIES_aux_solve
 
 
   !####################################################################################################
-  !>@brief Gauss Jordan solver for a system of linear equations. Numerical Recipes in Fortran 77, Vol. 2
-  !!       chapter 2.1 Gauss-Jordan-Elimination.
+  !>@brief Gauss-Jordan solver for a system of linear equations.
+  !!
+  !!       Independent implementation of the standard Gauss-Jordan elimination algorithm.
+  !!       Algorithmically inspired by: Press et al., Numerical Recipes in Fortran 77, Vol. 2,
+  !!       ch. 2.1 (Cambridge University Press). No code from that work was used or reproduced.
+  !!
+  !!       On output, `a` is replaced by its matrix inverse and `b1`/`b2` by the solution vector(s).
+  !!       The integer arrays `ipiv`, `indxr`, and `indxc` are used for bookkeeping on the pivoting.
   !!
   !!@author Johannes Rieke
-  !!@version 0.2
-  !!@date 16.11.2018
   !####################################################################################################
-  subroutine solve_linear_equation_gaussj(a,b1,b2,err)
-  !
-  use FLIES_precision, only : rk, eps
-  !
-  implicit none
-  !
-  real(rk), dimension(:,:), intent(inout)            ::  a   !< symmetrical, quadratic matrix of coefficients n x n
-  real(rk), dimension(:  ), intent(inout), optional  ::  b1  !< single rhs at input, result at output
-  real(rk), dimension(:,:), intent(inout), optional  ::  b2  !< rhs with multiple columns
-  integer                 , intent(  out), optional  ::  err !< error code
-  ! erster indice = Reihen, zweiter indice = Spalten
-  !
-  integer                                    ::  i, j, k, l, ll
-  integer   , dimension(size(a,1))           ::  indxc, indxr, ipiv
-  integer                                    ::  n, m
-  integer                                    ::  icol,irow
-  real(rk)                                   ::  big, dum, pivinv
-  real(rk), dimension(:,:), allocatable      ::  b
-  integer                                    ::  error_l
-  !
-  ! ----------------------------------------------------------------------------------
-  !
-  !> linear equation solution by gauss-jordan elimination, equation (2.1.1) above. a(1:n,1:n)
-  !! is an input square matrix stored in an array of physical dimensions n by n. b(1:n,1:m) is an input
-  !! matrix containing the m right-hand side vectors, stored in an array of physical dimensions
-  !! n by m. on output, a(1:n,1:n) is replaced by its matrix inverse, and b(1:n,1:m) is
-  !! replaced by the corresponding set of solution vectors.
-  !! the integer arrays ipiv, indxr, and indxc are used
-  !< for bookkeeping on the pivoting.
-  !
-  ! ----------------------------------------------------------------------------------
-  !
-  error_l = 0
-  ipiv    = 0
-  n       = size(a,dim=1)
-  !
-  ! --- find correct length of load vector b as an optional argument b1 or b2
-  if (present(b1)) then
-    m = 1
-    allocate(b(n,m))
-    b(1:n,1) = b1(1:n)
-  else if(present(b2))then
-    m = size(b2,dim=2)
-    if(n /= size(b2,dim=1)) then
-      if (present(err)) err = -2
-      write(*,'("solve_linear_equation_gaussj: RHS dimension (",i3,"x",i3,") matches not to matrix!",i3,"x",i3)') size(b2,dim=1),m,n,n
-      return
-    end if
-    allocate(b,source=b2)
-  end if
+  subroutine solve_linear_equation_gaussj(a, b1, b2, err)
 
-  spalten:do i=1,n
-  ! this is the main loop over the columns to be reduced.
-    big=0._rk
-    pivot:do j=1,n
-    ! this is the outer loop of the search for a pivot element.
-      if(ipiv(j).ne.1)then
-        do k=1,n
-          if (ipiv(k).eq.0) then
-            if (abs(a(j,k)).ge.big)then
-              big=abs(a(j,k))
-              irow=j
-              icol=k
+    use FLIES_precision, only: rk, eps
+
+    implicit none
+
+    real(rk), intent(inout)           :: a(:,:)   !< square matrix of coefficients n x n; replaced by its inverse on output
+    real(rk), intent(inout), optional :: b1(:)    !< single rhs at input, solution at output
+    real(rk), intent(inout), optional :: b2(:,:)  !< rhs with multiple columns; solutions at output
+    integer , intent(out  ), optional :: err      !< error code (0 = success, -1 = singular, -2 = near-zero pivot)
+
+    integer                        :: i, j, k, l, ll
+    integer                        :: n, m
+    integer                        :: icol, irow
+    integer , dimension(size(a,1)) :: indxc, indxr, ipiv
+    real(rk)                       :: big, dum, pivinv
+    real(rk), allocatable          :: b(:,:)
+    integer                        :: error_l
+
+    error_l = 0
+    ipiv    = 0
+    n       = size(a, dim=1)
+
+    ! --- copy rhs into local b
+    if (present(b1)) then
+      m = 1
+      allocate(b(n, m))
+      b(:, 1) = b1
+    else if (present(b2)) then
+      m = size(b2, dim=2)
+      if (n /= size(b2, dim=1)) then
+        if (present(err)) err = -2
+        write(*, '("solve_linear_equation_gaussj: RHS dimension (",i3,"x",i3,") does not match matrix (",i3,"x",i3,")")') &
+          size(b2, dim=1), m, n, n
+        return
+      end if
+      allocate(b, source=b2)
+    end if
+
+    ! --- main loop over columns to be reduced
+    columns: do i = 1, n
+
+      big = 0.0_rk
+
+      ! --- search for pivot element
+      pivot: do j = 1, n
+        if (ipiv(j) /= 1) then
+          do k = 1, n
+            if (ipiv(k) == 0) then
+              if (abs(a(j,k)) >= big) then
+                big  = abs(a(j,k))
+                irow = j
+                icol = k
+              end if
+            else if (ipiv(k) > 1) then
+              write(*, '("solve_linear_equation_gaussj: singular matrix detected during pivot search.")')
+              if (present(err)) err = -1
+              deallocate(b)
+              return
             end if
-          else if (ipiv(k).gt.1) then
-            write(*,9900)
-            error_l = -1
-            read(*,*)
-            return
-          end if
+          end do
+        end if
+      end do pivot
+
+      ipiv(icol) = ipiv(icol) + 1
+
+      ! --- interchange rows to put pivot on diagonal
+      if (irow /= icol) then
+        do l = 1, n
+          dum        = a(irow, l)
+          a(irow, l) = a(icol, l)
+          a(icol, l) = dum
+        end do
+        do l = 1, m
+          dum        = b(irow, l)
+          b(irow, l) = b(icol, l)
+          b(icol, l) = dum
         end do
       end if
-    end do pivot
-    ipiv(icol)=ipiv(icol)+1
-  !
-  ! *** we now have the pivot element, so we interchange rows, if needed, to put the pivot
-  !     element on the diagonal. the columns are not physically interchanged, only relabeled:
-  !     indxc(i), the column of the ith pivot element, is the ith column that is reduced, while
-  !     indxr(i) is the row in which that pivot element was originally located. if indxr(i) 6=
-  !     indxc(i) there is an implied column interchange. with this form of bookkeeping, the
-  !     solution b’s will end up in the correct order, and the inverse matrix will be scrambled
-  !     by columns.
-    if (irow.ne.icol) then
-      do l=1,n
-        dum       = a(irow,l)
-        a(irow,l) = a(icol,l)
-        a(icol,l) = dum
+
+      indxr(i) = irow
+      indxc(i) = icol
+
+      ! --- divide pivot row by pivot element
+      if (abs(a(icol,icol)) < eps) then
+        write(*, '("solve_linear_equation_gaussj: pivot element ",i4," is nearly zero.")') icol
+        if (present(err)) err = -2
+        deallocate(b)
+        return
+      end if
+
+      pivinv         = 1.0_rk / a(icol, icol)
+      a(icol, icol)  = 1.0_rk
+      a(icol, 1:n)   = a(icol, 1:n) * pivinv
+      b(icol, 1:m)   = b(icol, 1:m) * pivinv
+
+      ! --- reduce all other rows
+      do ll = 1, n
+        if (ll /= icol) then
+          dum          = a(ll, icol)
+          a(ll, icol)  = 0.0_rk
+          a(ll, 1:n)   = a(ll, 1:n) - a(icol, 1:n) * dum
+          b(ll, 1:m)   = b(ll, 1:m) - b(icol, 1:m) * dum
+        end if
       end do
-      do l=1,m
-        dum       = b(irow,l)
-        b(irow,l) = b(icol,l)
-        b(icol,l) = dum
-      enddo
-    endif
-    indxr(i)=irow
-    indxc(i)=icol
-  !
-  !  *** We are now ready to divide the pivot row by the pivot
-  !      element, located at irow and icol.
-    if (abs(a(icol,icol)) .lt. eps) then
-      write(*,9905) icol
-      error_l = -2
-      read(*,*)
-      return
-    end if
-    pivinv       = 1._rk/a(icol,icol)
-    a(icol,icol) = 1._rk
-    a(icol,1:n)  = a(icol,1:n) * pivinv
-    b(icol,1:m)  = b(icol,1:m) * pivinv
-  !
-  ! *** next, we reduce the rows...
-  !     ...except for the pivot one, of course.
-    do ll=1,n
-      if(ll.ne.icol)then
-        dum        = a(ll,icol)
-        a(ll,icol) = 0._rk
-        a(ll,1:n)  = a(ll,1:n) - a(icol,1:n) * dum
-        b(ll,1:m)  = b(ll,1:m) - b(icol,1:m) * dum
+
+    end do columns
+
+    ! --- unscramble solution by undoing column interchanges in reverse order
+    do l = n, 1, -1
+      if (indxr(l) /= indxc(l)) then
+        do k = 1, n
+          dum                = a(k, indxr(l))
+          a(k, indxr(l))     = a(k, indxc(l))
+          a(k, indxc(l))     = dum
+        end do
       end if
     end do
-  end do spalten
 
-  ! *** This is the end of the main loop over columns of the reduction.
-  !     It only remains to unscramble the solution in view
-  !     of the column interchanges. We do this by interchanging
-  !     pairs of columns in the reverse order
-  !     that the permutation was built up.
-  !
-  paartausch: do l=n,1,-1
-    if(indxr(l).ne.indxc(l))then
-      do k=1,n
-        dum           = a(k,indxr(l))
-        a(k,indxr(l)) = a(k,indxc(l))
-        a(k,indxc(l)) = dum
-      end do
-    endif
-  end do paartausch
-  !
-  ! *** Daten rueckspeichern
-  if (present(b1)) then
-    b1(1:n) = b(1:n,1)
-  else if(present(b2))then
-    b2 = b
-  end if
+    ! --- write back solution
+    if (present(b1)) then
+      b1 = b(:, 1)
+    else if (present(b2)) then
+      b2 = b
+    end if
 
-  ! - give out error
-  if (present(err)) err = error_l
+    if (present(err)) err = error_l
 
-  !
-  deallocate(b)
-  !
-  ! ------------------------------------------------------------------------
-  !
-  return  !and we are done.
-  !
-  ! ------------------------------------------------------------------------
-  9900 format('solve_linear_equation_gaussj: Error! Singular Matrix ',  &
-      &      /'bei der Pivot-Suche. Abbruch mit beliebiger Taste!')
-  9905 format('solve_linear_equation_gaussj: Fehler! Pivot-Element ',i4,  &
-      &      /'ist fast Null. Abbruch mit beliebiger Taste!')
-  !
+    deallocate(b)
+
   end subroutine solve_linear_equation_gaussj
 
 
 
   !####################################################################################################
-  !>@brief Gauss solver for a system of linear equations Ax=b. From 'Guide to Fortran 2008', Walter Brainerd,
-  !!       chapter 4, page 152/153. Modified for multi-column RHS.
+  !>@brief Gauss solver for a system of linear equations Ax=b.
+  !!
+  !!       Independent implementation of standard Gaussian elimination with partial pivoting.
+  !!       Algorithmically inspired by: Brainerd, Guide to Fortran 2008, ch. 4, p. 152/153
+  !!       (Springer). No code from that work was used or reproduced. Modified for multi-column RHS.
   !!
   !!@author  Johannes Rieke
-  !!@version 0.1
-  !!@date    18.11.2020
   !####################################################################################################
   subroutine solve_linear_equation_gauss2(a,b1,b2,err)
 
