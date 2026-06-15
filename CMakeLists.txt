@@ -43,6 +43,21 @@ set(FLIES_SOURCES
 add_library(FLIES ${FLIES_SOURCES})
 target_include_directories(FLIES PUBLIC ${CMAKE_Fortran_MODULE_DIRECTORY})
 
+# Link LAPACK / MKL depending on compiler
+if(CMAKE_Fortran_COMPILER_ID MATCHES "GNU")
+  find_package(LAPACK)
+  if(LAPACK_FOUND)
+    target_link_libraries(FLIES PUBLIC ${LAPACK_LIBRARIES})
+  else()
+    message(WARNING "LAPACK not found; linking without LAPACK")
+  endif()
+elseif(CMAKE_Fortran_COMPILER_ID MATCHES "IntelLLVM|Intel" AND WIN32)
+  # Use MKL via CMake's built-in FindMKL / MKL CMake config (oneAPI 2021+)
+  find_package(MKL CONFIG REQUIRED)
+  target_link_libraries(FLIES PUBLIC MKL::MKL)
+  message(STATUS "Linking FLIES against MKL (Intel oneAPI, Windows)")
+endif()
+
 # Create the pyplot-fortran library
 set(PYPLOT_SOURCES
   pyplot-fortran/src/pyplot_module.f90
