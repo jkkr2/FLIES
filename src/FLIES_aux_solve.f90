@@ -2,13 +2,16 @@
 !>@brief Auxiliary routine for solving equations.
 !!
 !!@author Johannes Rieke
-!!@version 0.1
-!!@date 28.12.2017
-!!@todo add bindings for DGESV or DPOSV from LAPACK
 !####################################################################################################
 module FLIES_aux_solve
 
+  use FLIES_precision, only: rk, dp
+
   private
+
+  public :: solve_banded_linear_equation
+  public :: factor_banded_matrix
+  public :: solve_banded_linear_equation_factored
   public :: solve_linear_equation
 
   interface solve_linear_equation
@@ -16,7 +19,256 @@ module FLIES_aux_solve
     !module procedure solve_linear_equation_gauss2
   end interface solve_linear_equation
 
+
+  interface
+    subroutine dgbsv(n, kl, ku, nrhs, ab, ldab, ipiv, b, ldb, info)
+      import :: dp
+      integer , intent(in)    :: n, kl, ku, nrhs, ldab, ldb
+      integer , intent(out)   :: ipiv(*)
+      integer , intent(out)   :: info
+      real(dp), intent(inout) :: ab(ldab, *)
+      real(dp), intent(inout) :: b(ldb, *)
+    end subroutine dgbsv
+
+    subroutine dgbtrf(m, n, kl, ku, ab, ldab, ipiv, info)
+      import :: dp
+      integer , intent(in)    :: m, n, kl, ku, ldab
+      integer , intent(out)   :: ipiv(*)
+      integer , intent(out)   :: info
+      real(dp), intent(inout) :: ab(ldab, *)
+    end subroutine dgbtrf
+
+    subroutine dgbtrs(trans, n, kl, ku, nrhs, ab, ldab, ipiv, b, ldb, info)
+      import :: dp
+      character(len=1), intent(in)    :: trans
+      integer         , intent(in)    :: n, kl, ku, nrhs, ldab, ldb
+      integer         , intent(in)    :: ipiv(*)
+      integer         , intent(out)   :: info
+      real(dp)        , intent(in)    :: ab(ldab, *)
+      real(dp)        , intent(inout) :: b(ldb, *)
+    end subroutine dgbtrs
+  end interface
+
   contains
+
+  !####################################################################################################
+  !>@brief Solves a banded linear system using LAPACK `DGBSV`.
+  !####################################################################################################
+  subroutine solve_banded_linear_equation(a, kl, ku, b1, b2, err)
+    implicit none
+
+    real(rk), intent(in)               :: a(:,:)   !< symmetrical, quadratic matrix of coefficients n x n
+    integer , intent(in)               :: kl, ku   !< number of sub-diagonals and super-diagonals
+    real(rk), intent(inout), optional  :: b1(:)    !< single rhs at input, result at output
+    real(rk), intent(inout), optional  :: b2(:,:)  !< rhs with multiple columns
+    integer , intent(out)  , optional  :: err      !< error code
+
+    integer                       :: n, nrhs, ldab, info, error_l
+    integer, allocatable          :: ipiv(:)
+    real(rk), allocatable         :: ab(:,:), b(:,:)
+
+    error_l = 0
+    n       = size(a, dim=1)
+
+    if (size(a, dim=2) /= n) then
+      error_l = -1
+    else if (kl < 0 .or. ku < 0) then
+      error_l = -2
+    else if (present(b1) .and. present(b2)) then
+      error_l = -3
+    else if (.not. present(b1) .and. .not. present(b2)) then
+      error_l = -4
+    end if
+
+    if (error_l /= 0) then
+      if (present(err)) err = error_l
+      return
+    end if
+
+    if (present(b1)) then
+      if (size(b1, dim=1) /= n) then
+        error_l = -5
+        if (present(err)) err = error_l
+        return
+      end if
+      nrhs = 1
+      allocate(b(n, nrhs))
+      b(:, 1) = b1
+    else
+      if (size(b2, dim=1) /= n) then
+        error_l = -5
+        if (present(err)) err = error_l
+        return
+      end if
+      nrhs = size(b2, dim=2)
+      allocate(b(n, nrhs))
+      b = b2
+    end if
+
+    ldab = 2 * kl + ku + 1
+    allocate(ab(ldab, n))
+    allocate(ipiv(n))
+
+    call pack_general_banded(a, kl, ku, ab)
+    call dgbsv(n, kl, ku, nrhs, ab, ldab, ipiv, b, n, info)
+
+    if (info /= 0) then
+      error_l = info
+    else if (present(b1)) then
+      b1 = b(:, 1)
+    else
+      b2 = b
+    end if
+
+    if (present(err)) err = error_l
+
+    deallocate(ab, ipiv, b)
+
+  end subroutine solve_banded_linear_equation
+
+
+  !####################################################################################################
+  !>@brief Factors a banded matrix using LAPACK `DGBTRF`.
+  !####################################################################################################
+  subroutine factor_banded_matrix(a, kl, ku, ab_lu, ipiv, err)
+    implicit none
+
+    real(rk), intent(in)                  :: a(:,:)     !< symmetrical, quadratic matrix of coefficients n x n
+    integer , intent(in)                  :: kl, ku     !< number of sub-diagonals and super-diagonals
+    real(rk), allocatable, intent(out)    :: ab_lu(:,:) !< LU factorization of the banded matrix in LAPACK general band storage
+    integer , allocatable, intent(out)    :: ipiv(:)    !< pivot indices from the LU factorization
+    integer , optional   , intent(out)    :: err        !< error code
+
+    integer :: n, ldab, info, error_l
+
+    error_l = 0
+    n       = size(a, dim=1)
+
+    if (size(a, dim=2) /= n) then
+      error_l = -1
+    else if (kl < 0 .or. ku < 0) then
+      error_l = -2
+    end if
+
+    if (error_l /= 0) then
+      if (present(err)) err = error_l
+      return
+    end if
+
+    ldab = 2 * kl + ku + 1
+    allocate(ab_lu(ldab, n))
+    allocate(ipiv(n))
+
+    call pack_general_banded(a, kl, ku, ab_lu)
+    call dgbtrf(n, n, kl, ku, ab_lu, ldab, ipiv, info)
+
+    if (info /= 0) error_l = info
+    if (present(err)) err = error_l
+
+  end subroutine factor_banded_matrix
+
+
+  !####################################################################################################
+  !>@brief Solves a factored banded linear system using LAPACK `DGBTRS`.
+  !####################################################################################################
+  subroutine solve_banded_linear_equation_factored(ab_lu, kl, ku, ipiv, b1, b2, err, trans)
+    implicit none
+
+    real(rk)        , intent(in)              :: ab_lu(:,:)  !< LU factorization of the banded matrix in LAPACK general band storage
+    integer         , intent(in)              :: kl, ku      !< number of sub-diagonals and super-diagonals
+    integer         , intent(in)              :: ipiv(:)     !< pivot indices from the LU factorization
+    real(rk)        , intent(inout), optional :: b1(:)       !< single rhs at input, result at output
+    real(rk)        , intent(inout), optional :: b2(:,:)     !< rhs with multiple columns
+    integer         , intent(  out), optional :: err         !< error code
+    character(len=1), intent(in   ), optional :: trans       !< 'L' for transpose, 'C' for conjugate transpose, 'N' for no transpose (default)
+
+    integer                  :: n, nrhs, ldab, info, error_l
+    character(len=1)         :: trans_l
+    real(rk), allocatable    :: b(:,:)
+
+    error_l = 0
+    ldab    = size(ab_lu, dim=1)
+    n       = size(ab_lu, dim=2)
+    trans_l = 'N'
+    if (present(trans)) trans_l = trans
+
+    if (ldab < 2 * kl + ku + 1) then
+      error_l = -1
+    else if (size(ipiv) /= n) then
+      error_l = -2
+    else if (present(b1) .and. present(b2)) then
+      error_l = -3
+    else if (.not. present(b1) .and. .not. present(b2)) then
+      error_l = -4
+    end if
+
+    if (error_l /= 0) then
+      if (present(err)) err = error_l
+      return
+    end if
+
+    if (present(b1)) then
+      if (size(b1, dim=1) /= n) then
+        error_l = -5
+        if (present(err)) err = error_l
+        return
+      end if
+      nrhs = 1
+      allocate(b(n, nrhs))
+      b(:, 1) = b1
+    else
+      if (size(b2, dim=1) /= n) then
+        error_l = -5
+        if (present(err)) err = error_l
+        return
+      end if
+      nrhs = size(b2, dim=2)
+      allocate(b(n, nrhs))
+      b = b2
+    end if
+
+    call dgbtrs(trans_l, n, kl, ku, nrhs, ab_lu, ldab, ipiv, b, n, info)
+
+    if (info /= 0) then
+      error_l = info
+    else if (present(b1)) then
+      b1 = b(:, 1)
+    else
+      b2 = b
+    end if
+
+    if (present(err)) err = error_l
+
+    deallocate(b)
+
+  end subroutine solve_banded_linear_equation_factored
+
+
+  !####################################################################################################
+  !>@brief Packs a dense matrix into LAPACK general band storage.
+  !####################################################################################################
+  subroutine pack_general_banded(a, kl, ku, ab)
+    implicit none
+
+    real(rk), intent(in)  :: a(:,:)  !< symmetrical, quadratic matrix of coefficients n x n
+    integer , intent(in)  :: kl, ku  !< number of sub-diagonals and super-diagonals
+    real(rk), intent(out) :: ab(:,:) !< matrix in LAPACK general band storage
+
+    integer :: i, j, i_start, i_end, n
+
+    n  = size(a, dim=1)
+    ab = 0.0_rk
+
+    do j = 1, n
+      i_start = max(1, j - ku)
+      i_end   = min(n, j + kl)
+      do i = i_start, i_end
+        ab(kl + ku + 1 + i - j, j) = a(i, j)
+      end do
+    end do
+
+  end subroutine pack_general_banded
+
 
   !####################################################################################################
   !>@brief Gauss Jordan solver for a system of linear equations. Numerical Recipes in Fortran 77, Vol. 2

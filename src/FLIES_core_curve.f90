@@ -840,7 +840,7 @@ contains
   !!@date    17.11.2018
   !####################################################################################################
   subroutine calculate_control_points(this, grid_points)
-    use FLIES_aux_solve, only : solve_linear_equation
+    use FLIES_aux_solve, only : solve_banded_linear_equation
     implicit none
     ! parameter
     class(b_spline_curve), intent(inout) :: this             !< b-spline base class
@@ -884,7 +884,7 @@ contains
       end do
     end if
 
-    call solve_linear_equation(matrix,b2=rhs)
+    call solve_banded_linear_equation(matrix, this%degree, this%degree, b2=rhs)
 
     do i = 1, this%num_cpoints
       this%c_points(1:i_dim,i) = rhs(i,1:i_dim)

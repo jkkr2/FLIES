@@ -308,7 +308,7 @@ contains
   !!@date    04.05.2026
   !####################################################################################################
   subroutine calculate_control_points_surface(this, grid_points)
-    use FLIES_aux_solve, only : solve_linear_equation
+    use FLIES_aux_solve, only : solve_banded_linear_equation
     implicit none
     ! parameter
     class(b_spline_surface), intent(inout) :: this               !< b-spline surface class
@@ -371,7 +371,7 @@ contains
       end do
     end do
 !$omp end parallel do
-    call solve_linear_equation(matrix_u,b2=rhs_u)
+    call solve_banded_linear_equation(matrix_u, this%degree(1), this%degree(1), b2=rhs_u)
 
     allocate(temp_points(this%dimension,num_u,num_v))
 !$omp parallel do collapse(2) default(none) private(j,d) shared(num_v,this,num_u,rhs_u,temp_points)
@@ -403,7 +403,7 @@ contains
       end do
     end do
 !$omp end parallel do
-    call solve_linear_equation(matrix_v,b2=rhs_v)
+    call solve_banded_linear_equation(matrix_v, this%degree(2), this%degree(2), b2=rhs_v)
 
     if (allocated(this%c_points)) deallocate(this%c_points)
     allocate(this%c_points(this%dimension,num_u,num_v))

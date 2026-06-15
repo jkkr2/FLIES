@@ -46,9 +46,9 @@
 !>@author Johannes Rieke
 !####################################################################################################
 module FLIES_core
-  use FLIES_precision          , only: rk
+  use FLIES_precision, only: rk
   use FLIES_core_basis_functions, only: BasisFunctionAllFO
-  use FLIES_aux_solve          , only: solve_linear_equation
+  use FLIES_aux_solve, only: solve_banded_linear_equation
   implicit none
 
   private
@@ -332,10 +332,10 @@ contains
 
     if (num_cp == num_data) then
 
-      ! ---- Interpolation: solve N * P = Q directly (square system) ----
+      ! ---- Interpolation: solve banded N * P = Q directly (square system) ----
       allocate(rhs(num_data, dim))
       rhs = transpose(data_points)
-      call solve_linear_equation(N, b2=rhs, err=err)
+      call solve_banded_linear_equation(N, degree, degree, b2=rhs, err=err)
       if (err /= 0) then
         write(*,'("fit_points_1d: Interpolation solve failed (singular basis matrix)!")')
         cpoints = 0.0_rk
@@ -366,7 +366,7 @@ contains
 
         NtN = matmul(transpose(N_hat), N_hat)
         rhs = matmul(transpose(N_hat), R_int)
-        call solve_linear_equation(NtN, b2=rhs, err=err)
+        call solve_banded_linear_equation(NtN, degree, degree, b2=rhs, err=err)
         if (err /= 0) then
           write(*,'("fit_points_1d: Constrained approximation solve failed!")')
           do i = 2, num_cp-1
