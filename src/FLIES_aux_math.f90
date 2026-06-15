@@ -10,6 +10,7 @@ module FLIES_aux_math
   public :: factorial
   public :: gaussquad
   public :: cross_product
+  public :: vector_norm
   public :: invert_3x3_matrix
   public :: quicksort
   public :: transformation_matrix_4x4
@@ -130,6 +131,23 @@ module FLIES_aux_math
 
     return
   end function cross_product
+
+  !####################################################################################################
+  !>@brief Normalizes a 3D vector to length 1.
+  !!@author J.Rieke
+  !####################################################################################################
+  pure function  vector_norm(r1a)
+    use FLIES_precision, only : rk
+    implicit none
+    real(rk), intent(in) :: r1a(:)                 !< a vector with two or three components
+    real(rk)             :: vector_norm(size(r1a)) !< the same vector with length 1.0
+
+    vector_norm = r1a/dsqrt(dot_product(r1a,r1a))
+    !vector_norm = r1a/norm2(r1a) ! F2008 version --> slower than above code
+
+    return
+    !
+  end function vector_norm
 
 
   !####################################################################################################
