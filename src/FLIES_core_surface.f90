@@ -527,17 +527,15 @@ contains
   !!         For direction='u' a curve at constant u is returned, varying in v-direction.
   !!         For direction='v' a curve at constant v is returned, varying in u-direction.
   !!@author  Johannes Rieke
-  !!@version 0.1
-  !!@date    04.05.2026
   !####################################################################################################
   function extract_curve_from_surface(this, para, direction) result(curve)
     use FLIES_core_basis_functions, only : BasisFunctionAllFO
     implicit none
 
-    class(b_spline_surface), intent(in) :: this
-    real(rk)               , intent(in) :: para
-    character(len=*)       , intent(in) :: direction
-    type(b_spline_curve)                :: curve
+    class(b_spline_surface), intent(in) :: this       !< b-spline surface class
+    real(rk)               , intent(in) :: para       !< parameter value in range 0...1 at which the curve is extracted
+    character(len=*)       , intent(in) :: direction  !< direction of curve extraction: 'u'/'U' or 'v'/'V'
+    type(b_spline_curve)                :: curve      !< extracted B-spline curve
 
     type(b_spline_curve)                :: tmp_curve
     integer                             :: i, j
@@ -547,8 +545,14 @@ contains
     character                           :: dir
     real(rk), allocatable               :: basis_func(:)
 
-    if (para < 0.0_rk .or. para > 1.0_rk) stop
-    if (.not. allocated(this%c_points)) stop
+    if (para < 0.0_rk .or. para > 1.0_rk) then
+      write(*,'("extract_curve_from_surface: parameter outside the limit 0...1: ",ES16.8)," Aborting."') para
+      stop
+    end if
+    if (.not. allocated(this%c_points)) then
+      write(*,'("extract_curve_from_surface: control points not allocated. Aborting.")')
+      stop
+    end if
 
     dir = direction(1:1)
 
