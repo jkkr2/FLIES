@@ -831,6 +831,7 @@ contains
         curve_in%c_points    = this%c_points(:,:,j)
 
         curve_out = curve_in%insert_knot(para, r)
+        if (j == 1) refined_surface%knot_vector%u = curve_out%knot_vector
         refined_surface%c_points(:,:,j) = curve_out%c_points
 
         call curve_in%destroy()
@@ -861,6 +862,7 @@ contains
         curve_in%c_points    = this%c_points(:,i,:)
 
         curve_out = curve_in%insert_knot(para, r)
+        if (i == 1) refined_surface%knot_vector%v = curve_out%knot_vector
         refined_surface%c_points(:,i,:) = curve_out%c_points
 
         call curve_in%destroy()
