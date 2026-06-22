@@ -140,8 +140,11 @@ contains
     ! *** set degree and order
     this%rational = rational
 
-    !> check curve_point_list on consistency
-    error_code = check_srf_point_list(degree, grid_points)
+    !> check grid_point_list on structural consistency
+    !! Clamp the requested degree for the validator, because the actual degree is adjusted below
+    !! when it exceeds the available number of grid points in one of the parameter directions.
+    error_code = check_srf_point_list([min(degree(1), size(grid_points,2)-1), &
+                                       min(degree(2), size(grid_points,3)-1)], grid_points)
     if (error_code /= 0) then
       write(*,'("Hit key to abort!")')
       read(*,*)
@@ -159,14 +162,19 @@ contains
       this%order(1)  = this%num_cpoints(1)
       write(*,'("Warning from curve initialization: demanded degree higher than number of points in u-direction - 1!",&
       &         " Degree reduced to ",i4)') this%degree(1)
-    elseif(this%num_cpoints(2)-1 < degree(2)) then
+    else
+      this%degree(1) = degree(1)
+      this%order(1)  = degree(1) + 1
+    end if
+
+    if(this%num_cpoints(2)-1 < degree(2)) then
       this%degree(2) = this%num_cpoints(2)-1
       this%order(2)  = this%num_cpoints(2)
       write(*,'("Warning from curve initialization: demanded degree higher than number of points in v-direction - 1!",&
       &         " Degree reduced to ",i4)') this%degree(2)
     else
-      this%degree(1:2) = degree(1:2)
-      this%order (1:2) = degree(1:2) +1
+      this%degree(2) = degree(2)
+      this%order(2)  = degree(2) + 1
     end if
 
     this%shape_type = 2
