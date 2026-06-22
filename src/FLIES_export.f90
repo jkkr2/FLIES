@@ -49,6 +49,15 @@ module FLIES_export
     character(len=3)              :: spec_description='1H0'     !< Descriptor indicating application protocol, application subset, Mil-specification or user-defined protocol or subset, if any.
   end type global_type
 
+  !> Generic interface for IGES export
+  interface export_to_iges
+    module procedure export_to_iges_curve
+    module procedure export_to_iges_curve_scalar
+    module procedure export_to_iges_surface
+    module procedure export_to_iges_surface_scalar
+  end interface export_to_iges
+
+  public  :: export_to_iges
   public  :: export_to_iges_curve
   public  :: export_to_iges_surface
   public  :: export_to_brep_curve
@@ -540,8 +549,8 @@ module FLIES_export
     implicit none
     ! parameter
     class(b_spline_surface), intent(in)           :: surface_objects(:) !< FLIES surface objects
-    character(len=*)     , intent(in)           :: filename           !< filename for iges file without file typ end
-    character(len=*)     , intent(in), optional :: export_unit        !< unit for IGES file (m, mm, in, ft, km), default = m
+    character(len=*)       , intent(in)           :: filename           !< filename for iges file without file typ end
+    character(len=*)       , intent(in), optional :: export_unit        !< unit for IGES file (m, mm, in, ft, km), default = m
 
     ! locals
     type(global_type)                     :: IGES_global
@@ -1329,6 +1338,70 @@ module FLIES_export
 
     return
   end subroutine export_curve_points_to_vtk
+
+
+  !####################################################################################################
+  !>@brief Wrapper for export_to_iges_curve to handle a single curve object.
+  !!@author  J.Rieke
+  !!@version 0.1
+  !!@date    2024
+  !####################################################################################################
+  subroutine export_to_iges_curve_scalar(curve_object, filename, export_unit)
+    use FLIES_core_curve, only : b_spline_curve
+    implicit none
+    ! parameter
+    class(b_spline_curve), intent(in)           :: curve_object  !< FLIES curve object
+    character(len=*)     , intent(in)           :: filename      !< filename for iges file without file typ end
+    character(len=*)     , intent(in), optional :: export_unit   !< unit for IGES file (m, mm, in, ft, km), default = m
+
+    ! locals
+    class(b_spline_curve), allocatable :: curve_array(:)
+
+    ! Wrap scalar into array and call array version
+    allocate(curve_array(1), source=curve_object)
+
+    if (present(export_unit)) then
+      call export_to_iges_curve(curve_array, filename, export_unit)
+    else
+      call export_to_iges_curve(curve_array, filename)
+    end if
+
+    deallocate(curve_array)
+
+    return
+  end subroutine export_to_iges_curve_scalar
+
+
+  !####################################################################################################
+  !>@brief Wrapper for export_to_iges_surface to handle a single surface object.
+  !!@author  J.Rieke
+  !!@version 0.1
+  !!@date    2024
+  !####################################################################################################
+  subroutine export_to_iges_surface_scalar(surface_object, filename, export_unit)
+    use FLIES_core_surface, only : b_spline_surface
+    implicit none
+    ! parameter
+    class(b_spline_surface), intent(in)           :: surface_object  !< FLIES surface object
+    character(len=*)       , intent(in)           :: filename        !< filename for iges file without file typ end
+    character(len=*)       , intent(in), optional :: export_unit     !< unit for IGES file (m, mm, in, ft, km), default = m
+
+    ! locals
+    class(b_spline_surface), allocatable :: surface_array(:)
+
+    ! Wrap scalar into array and call array version
+    allocate(surface_array(1), source=surface_object)
+
+    if (present(export_unit)) then
+      call export_to_iges_surface(surface_array, filename, export_unit)
+    else
+      call export_to_iges_surface(surface_array, filename)
+    end if
+
+    deallocate(surface_array)
+
+    return
+  end subroutine export_to_iges_surface_scalar
 
 
 end module FLIES_export
