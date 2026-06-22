@@ -175,6 +175,18 @@ contains
       v_deg = 3  ! Cubic for smooth approximation
     end if
 
+    ! Validate and adjust v_degree based on number of curves
+    ! For interpolation: need at least degree+1 curves for the given degree
+    if (num_curves < v_deg + 1) then
+      v_deg = num_curves - 1
+      if (print_info .or. present(v_degree)) then
+        write(*,'(A)') ''
+        write(*,'(A)') '  WARNING: Not enough curves for requested v_degree!'
+        write(*,'(A,I0,A,I0)') '           Reducing v_degree to ', v_deg, &
+                               ' (for ', num_curves, ' curves)'
+      end if
+    end if
+
     ! Set control point counts
     if (present(u_num_cpoints)) then
       if (u_num_cpoints == 0) then
