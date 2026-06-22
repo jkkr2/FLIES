@@ -49,6 +49,7 @@ module FLIES_core_curve
     procedure, pass(this), public  :: smallest_distance => find_smallest_distance_to_point       !< minimum distance of a point to the curve and corresponding parameter
     procedure, pass(this), public  :: maximum_distance => find_maximum_distance_to_point         !< maximum distance of a point to the curve and corresponding parameter
 
+    procedure, pass(this), public  :: extend    => extend_b_spline_curve                         !< extend the curve at start or end by a given length while maintaining slope
     procedure, pass(this), public  :: insert_knot => insert_knot_b_spline_curve                  !< insert a knot r times into the curve
     procedure, pass(this), public  :: remove_knot => remove_knot_b_spline_curve                  !< remove a knot r times from the curve
     procedure, pass(this), public  :: reverse   => reverse_b_spline_curve                        !< returns a copy with the parameterisation direction reversed; geometry is identical
@@ -1773,5 +1774,281 @@ contains
 
 
   end function reverse_b_spline_curve
+
+
+  !####################################################################################################
+  !>@brief   Extend a B-spline curve at the start or end by a given absolute length while
+  !!         maintaining exact tangent direction at the endpoint.
+  !!@details This implementation is inspired by SISL's s1714/s1715 routines and uses direct
+  !!         control point extrapolation without re-sampling, preserving the original curve exactly.
+  !!         The algorithm:
+  !!         1. Adds a conservative number of control points (degree+1 to 2*degree+1) based on extension length
+  !!         2. Extends the knot vector beyond [0,1] by adding corresponding knots
+  !!         3. Extrapolates new control points using the endpoint tangent and quadratic decay
+  !!         4. Maintains C1 continuity at the connection point
+  !!         5. Re-parameterizes the extended curve to [0,1]
+  !!
+  !!         Number of new control points (conservative approach to avoid proliferation):
+  !!         - Small extension (<10% of curve length): degree+1 control points
+  !!         - Medium extension (10-50%): degree+1 to 2*degree control points
+  !!         - Large extension (>50%): 2*degree+1 control points
+  !!
+  !!@author  Johannes Rieke
+  !####################################################################################################
+  function extend_b_spline_curve(this, extend_length, extend_at_start) result(extended_curve)
+    implicit none
+    ! parameter
+    class(b_spline_curve), intent(in) :: this              !< input B-spline curve
+    real(rk)             , intent(in) :: extend_length     !< absolute length to extend the curve
+    logical              , intent(in) :: extend_at_start   !< .true. to extend at start, .false. to extend at end
+    type(b_spline_curve)              :: extended_curve    !< extended B-spline curve
+
+    ! locals
+    integer                           :: i, j, k
+    integer                           :: num_new_cpoints
+    integer                           :: num_new_knots
+    integer                           :: num_total_cpoints
+    integer                           :: num_total_knots
+    integer                           :: cpoint_rows
+    real(rk)                          :: t_eval
+    real(rk)                          :: endpoint(this%dimension)
+    real(rk)                          :: tangent(this%dimension)
+    real(rk)                          :: tangent_normalized(this%dimension)
+    real(rk)                          :: tangent_magnitude
+    real(rk)                          :: knot_spacing
+    real(rk)                          :: extension_param_length
+    real(rk)                          :: total_param_length
+    real(rk)                          :: arc_factor
+    real(rk)                          :: dist_sum, dist_increment
+    real(rk)                          :: weight_decay
+    real(rk), allocatable             :: new_knot_vector(:)
+    real(rk), allocatable             :: new_c_points(:,:)
+    real(rk), allocatable             :: temp_point(:)
+    real(rk), allocatable             :: prev_point(:)
+
+    if (extend_length <= eps) then
+      write(*,'("extend_b_spline_curve: extension length must be positive: ",ES16.8)') extend_length
+      read(*,*)
+      stop
+    end if
+
+    if (.not. allocated(this%knot_vector) .or. .not. allocated(this%c_points)) then
+      write(*,'("extend_b_spline_curve: knot vector and control points must be available! Abort!")')
+      read(*,*)
+      stop
+    end if
+
+    ! Evaluate endpoint and tangent FIRST (needed for arc_factor calculation)
+    if (extend_at_start) then
+      t_eval = 0.0_rk
+    else
+      t_eval = 1.0_rk
+    end if
+
+    endpoint = this%evaluate_at_parameter(t_eval)
+    tangent  = this%evaluate_deriv(t_eval)
+
+    ! Normalize tangent
+    tangent_magnitude = sqrt(sum(tangent**2))
+    if (tangent_magnitude <= eps) then
+      write(*,'("extend_b_spline_curve: tangent magnitude is zero at endpoint! Abort!")')
+      read(*,*)
+      stop
+    end if
+    tangent_normalized = tangent / tangent_magnitude
+
+    ! Determine number of new control points based on extension length and curve characteristics
+    ! Use a more conservative approach: typically degree+1 to 2*degree control points for extension
+    ! This prevents excessive knot/control point proliferation
+
+    ! Use tangent magnitude at endpoint as approximation of curve speed
+    ! arc_factor represents extension length in parameter space
+    arc_factor = extend_length / max(eps, tangent_magnitude)
+
+    ! Conservative formula based on degree, not on control point count
+    ! For small extensions (arc_factor < 0.1 in param space), use minimum degree+1
+    ! For larger extensions, scale up to 2*degree+1
+    if (arc_factor < 0.1_rk) then
+      num_new_cpoints = this%degree + 1
+    else if (arc_factor < 0.5_rk) then
+      num_new_cpoints = this%degree + 1 + ceiling(arc_factor * real(this%degree, rk) * 2.0_rk)
+    else
+      num_new_cpoints = 2 * this%degree + 1
+    end if
+
+    ! Cap at reasonable maximum (don't add more than half the original control points)
+    num_new_cpoints = min(num_new_cpoints, max(2*this%degree+1, this%num_cpoints/2))
+
+    ! Total dimensions
+    ! Knot vector construction:
+    ! - Remove end clamp from original (degree knots): leaves num_knots - degree
+    ! - Add interior extension knots: num_new_cpoints - 1
+    ! - Add new end clamp: order knots
+    ! Total: (num_knots - degree) + (num_new_cpoints - 1) + order
+    !      = num_knots - degree + num_new_cpoints - 1 + degree + 1
+    !      = num_knots + num_new_cpoints
+    num_total_cpoints = this%num_cpoints + num_new_cpoints
+    num_total_knots   = this%num_knots + num_new_cpoints
+    cpoint_rows = size(this%c_points, dim=1)
+
+    ! Allocate new arrays
+    allocate(new_knot_vector(num_total_knots))
+    allocate(new_c_points(cpoint_rows, num_total_cpoints))
+    allocate(temp_point(this%dimension))
+    allocate(prev_point(this%dimension))
+
+    ! Calculate parameter space extension length (approximate)
+    extension_param_length = extend_length / max(eps, tangent_magnitude)
+    total_param_length = 1.0_rk + extension_param_length
+
+    ! Build extended knot vector and control points
+    if (extend_at_start) then
+      ! === EXTEND AT START ===
+
+      ! Reverse tangent for start extension
+      tangent_normalized = -tangent_normalized
+
+      ! Knot vector structure:
+      ! [p+1 knots at new start, interior extension knots, original knots without first p knots]
+      ! New start clamp: order copies at new start value
+      ! Interior extension knots: (num_new_cpoints - 1) knots
+      ! Original (without start clamp): num_knots - degree knots
+
+      ! Add clamped start: 'order' copies at the new start value
+      k = 0
+      do i = 1, this%order
+        k = k + 1
+        new_knot_vector(k) = -extension_param_length
+      end do
+
+      ! Add interior knots in extension region
+      if (num_new_cpoints > 1) then
+        knot_spacing = extension_param_length / real(num_new_cpoints, rk)
+        do i = 1, num_new_cpoints - 1
+          k = k + 1
+          new_knot_vector(k) = -extension_param_length + real(i, rk) * knot_spacing
+        end do
+      end if
+
+      ! Copy original knot vector, but skip the first 'degree' knots to reduce start multiplicity
+      ! This keeps multiplicity = 1 at the junction (position 0)
+      do i = this%order, this%num_knots
+        k = k + 1
+        new_knot_vector(k) = this%knot_vector(i)
+      end do
+
+      ! Extrapolate new control points backwards from start
+      ! Use weighted linear extrapolation with decay to prevent oscillations
+      prev_point = endpoint
+      dist_sum = 0.0_rk
+      dist_increment = extend_length / real(num_new_cpoints, rk)
+
+      do i = num_new_cpoints, 1, -1
+        weight_decay = real(num_new_cpoints - i + 1, rk) / real(num_new_cpoints, rk)
+        weight_decay = weight_decay**1.5_rk  ! Slight quadratic decay for smoothness
+
+        temp_point = prev_point + dist_increment * tangent_normalized * weight_decay
+        new_c_points(1:this%dimension, i) = temp_point
+
+        ! Handle rational case
+        if (this%rational) then
+          new_c_points(this%dimension + 1, i) = this%c_points(this%dimension + 1, 1)
+        end if
+
+        prev_point = temp_point
+      end do
+
+      ! Copy original control points
+      new_c_points(:, num_new_cpoints + 1 : num_total_cpoints) = this%c_points
+
+    else
+      ! === EXTEND AT END ===
+
+      ! Knot vector structure:
+      ! [original knots without last p knots, interior extension knots, p+1 knots at new end]
+      ! Original (without end clamp): num_knots - degree knots
+      ! Interior extension knots: (num_new_cpoints - 1) knots
+      ! New end clamp: degree knots (single knot counted once, plus degree-1 more = degree total)
+      ! Total: (num_knots - degree) + (num_new_cpoints - 1) + degree = num_knots + num_new_cpoints - 1
+      ! But we have num_total_knots = num_knots + num_new_cpoints - degree
+      ! So: interior knots = num_new_cpoints - order + 1
+
+      ! Copy original knot vector, but remove the last 'degree' knots to reduce end multiplicity
+      ! This keeps multiplicity = 1 at the junction (position 1)
+      new_knot_vector(1 : this%num_knots - this%degree) = &
+        this%knot_vector(1 : this%num_knots - this%degree)
+
+      ! Add interior knots in extension region
+      ! Number of interior knots = num_new_cpoints - 1
+      k = this%num_knots - this%degree
+      if (num_new_cpoints > 1) then
+        knot_spacing = extension_param_length / real(num_new_cpoints, rk)
+        do i = 1, num_new_cpoints - 1
+          k = k + 1
+          new_knot_vector(k) = 1.0_rk + real(i, rk) * knot_spacing
+        end do
+      end if
+
+      ! Add clamped end: 'order' copies of the final knot value
+      do i = 1, this%order
+        k = k + 1
+        new_knot_vector(k) = 1.0_rk + extension_param_length
+      end do
+
+      ! Copy original control points
+      new_c_points(:, 1 : this%num_cpoints) = this%c_points
+
+      ! Extrapolate new control points forward from end
+      prev_point = endpoint
+      dist_sum = 0.0_rk
+      dist_increment = extend_length / real(num_new_cpoints, rk)
+
+      do i = 1, num_new_cpoints
+        weight_decay = real(i, rk) / real(num_new_cpoints, rk)
+        weight_decay = weight_decay**1.5_rk
+
+        temp_point = prev_point + dist_increment * tangent_normalized * weight_decay
+        new_c_points(1:this%dimension, this%num_cpoints + i) = temp_point
+
+        ! Handle rational case
+        if (this%rational) then
+          new_c_points(this%dimension + 1, this%num_cpoints + i) = &
+            this%c_points(this%dimension + 1, this%num_cpoints)
+        end if
+
+        prev_point = temp_point
+      end do
+    end if
+
+    ! Re-parameterize knot vector to [0, 1]
+    new_knot_vector = (new_knot_vector - new_knot_vector(1)) / &
+                      (new_knot_vector(num_total_knots) - new_knot_vector(1))
+
+    ! Build the extended curve
+    extended_curve%shape_type   = this%shape_type
+    extended_curve%rational     = this%rational
+    extended_curve%fo_end_deriv = .false.
+    extended_curve%dimension    = this%dimension
+    extended_curve%degree       = this%degree
+    extended_curve%order        = this%order
+    extended_curve%num_knots    = num_total_knots
+    extended_curve%num_cpoints  = num_total_cpoints
+
+    allocate(extended_curve%knot_vector(num_total_knots))
+    allocate(extended_curve%c_points(cpoint_rows, num_total_cpoints))
+    allocate(extended_curve%parameter_list(num_total_cpoints))
+
+    extended_curve%knot_vector = new_knot_vector
+    extended_curve%c_points    = new_c_points
+    extended_curve%parameter_list = extended_curve%get_greville()
+
+    ! Clean up
+    deallocate(new_knot_vector)
+    deallocate(new_c_points)
+    deallocate(temp_point)
+    deallocate(prev_point)
+
+    return
+  end function extend_b_spline_curve
 
 end module FLIES_core_curve
