@@ -1685,6 +1685,7 @@ contains
   !!         copied unchanged.
   !!
   !!@author Johannes Rieke
+  !!@todo   Implement custom origin for rotation as optional parameter
   !####################################################################################################
   function transform_b_spline_curve(this, rot_angles, trans, scale_factor) result(transformed)
     use FLIES_aux_math, only : transformation_matrix_4x4, is_eye
