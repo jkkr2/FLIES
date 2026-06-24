@@ -896,9 +896,9 @@ contains
   !####################################################################################################
   subroutine intersect_surface_plane(surface, plane, &
     !                                -------------------------------------------------------
-                                     inter_curve, n_intersect, status, &
+                                     inter_curve, status, &
     !                                -------------------------------------------------------
-                                     points, par_surface, &
+                                     n_intersect, points, par_surface, &
     !                                -------------------------------------------------------
                                      tolerance, max_iterations, num_subdivisions, geom_tol)
     implicit none
@@ -907,8 +907,8 @@ contains
     class(b_spline_surface),   intent(in)            :: surface          !< The B-spline surface to intersect
     class(datum_plane_surface), intent(in)           :: plane            !< The datum plane to intersect with
     type(b_spline_curve),      intent(out)           :: inter_curve      !< Intersection curve (B-spline, degree 3)
-    integer,                   intent(out)           :: n_intersect      !< Number of intersection points found
     integer,                   intent(out)           :: status           !< 0=success, 1=no intersections, <0=error
+    integer,                   intent(out), optional :: n_intersect      !< Number of intersection points found
     real(rk), allocatable,     intent(out), optional :: points(:,:)      !< Optional: sorted intersection point coordinates (3, n_intersect)
     real(rk), allocatable,     intent(out), optional :: par_surface(:,:) !< Optional: sorted surface parameters (u,v) at intersections (2, n_intersect)
     real(rk),                  intent(in),  optional :: tolerance        !< Newton convergence tolerance (default 1e-10)
@@ -924,6 +924,7 @@ contains
     real(rk) :: tol, gtol, geom_dup_tol
     integer  :: max_iter, num_sub
     integer  :: nu, nv, i, j, k, nearest, num_found, alloc_stat
+
     real(rk) :: du, dv, u_i, v_j
     real(rk), allocatable :: f_grid(:,:)
     real(rk) :: u_buf(MAX_RESULTS), v_buf(MAX_RESULTS)
@@ -953,6 +954,7 @@ contains
     max_iter = 50
     num_sub  = 40
 
+    if (present(n_intersect)) n_intersect = 0
     if (present(tolerance))        tol      = tolerance
     if (present(max_iterations))   max_iter = max_iterations
     if (present(num_subdivisions)) num_sub  = num_subdivisions
@@ -962,7 +964,6 @@ contains
     ! scale-dependent false-merging on anisotropic surfaces.
     geom_dup_tol = gtol * 10.0_rk
 
-    n_intersect = 0
     status      = 0
     num_found   = 0
 
@@ -1165,7 +1166,7 @@ contains
         if (num_found >= MAX_RESULTS) exit
       end do
 
-    n_intersect = num_found
+    if (present(n_intersect)) n_intersect = num_found
 
     if (num_found < 2) then
       status = 1
@@ -1317,9 +1318,9 @@ contains
   !####################################################################################################
   subroutine intersect_surface_surface(surface1, surface2, &
     !                                  --------------------------------------------------------
-                                       inter_curve, n_intersect, status, &
+                                       inter_curve, status, &
     !                                  --------------------------------------------------------
-                                       points, par_surface1, par_surface2, &
+                                       n_intersect, points, par_surface1, par_surface2, &
     !                                  --------------------------------------------------------
                                        tolerance, max_iterations, num_subdivisions, geom_tol)
 
@@ -1329,8 +1330,8 @@ contains
     class(b_spline_surface),   intent(in)            :: surface1         !< First B-spline surface
     class(b_spline_surface),   intent(in)            :: surface2         !< Second B-spline surface
     type(b_spline_curve),      intent(out)           :: inter_curve      !< Intersection curve (cubic B-spline)
-    integer,                   intent(out)           :: n_intersect      !< Number of seed points found
     integer,                   intent(out)           :: status           !< 0=success, 1=no intersection, <0=error
+    integer,                   intent(out), optional :: n_intersect      !< Number of seed points found
     real(rk), allocatable,     intent(out), optional :: points(:,:)      !< Sorted intersection coordinates (3, n_intersect)
     real(rk), allocatable,     intent(out), optional :: par_surface1(:,:)!< (u1,v1) on surface1 (2, n_intersect)
     real(rk), allocatable,     intent(out), optional :: par_surface2(:,:)!< (u2,v2) on surface2 (2, n_intersect)
@@ -1365,6 +1366,7 @@ contains
     max_iter = 50
     num_sub  = 30
 
+    if (present(n_intersect)) n_intersect = 0
     if (present(tolerance))        tol      = tolerance
     if (present(max_iterations))   max_iter = max_iterations
     if (present(num_subdivisions)) num_sub  = num_subdivisions
@@ -1374,7 +1376,6 @@ contains
     ! in 3D Cartesian space are treated as the same intersection point.
     geom_dup_tol = gtol * 10.0_rk
 
-    n_intersect = 0
     status      = 0
     num_found   = 0
 
@@ -1668,7 +1669,7 @@ contains
       end do
     end block
 
-    n_intersect = num_found
+    if (present(n_intersect)) n_intersect = num_found
 
     if (num_found < 2) then
       status = 1
