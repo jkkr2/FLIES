@@ -871,6 +871,8 @@ contains
 
   end function check_duplicate_intersection
 
+
+
   !####################################################################################################
   !>@brief Find the intersection curve(s) between a B-spline surface and a datum plane.
   !!
@@ -925,8 +927,8 @@ contains
     implicit none
 
     ! parameters
-    class(b_spline_surface),   intent(in)            :: surface          !< The B-spline surface to intersect
-    class(b_spline_surface),   intent(in)            :: plane            !< The datum plane to intersect with
+    type(b_spline_surface),    intent(in)            :: surface          !< The B-spline surface to intersect
+    type(b_spline_surface),    intent(in)            :: plane            !< The datum plane to intersect with
     type(b_spline_curve),      intent(out)           :: inter_curve      !< Intersection curve (B-spline, degree 3)
     integer,                   intent(out)           :: status           !< 0=success, 1=no intersections, <0=error
     integer,                   intent(out), optional :: n_intersect      !< Number of intersection points found
@@ -940,58 +942,34 @@ contains
     integer, parameter :: CURVE_DEGREE = 3
     integer, parameter :: MAX_RESULTS  = 4096
 
-    real(rk) :: p_ref(3), p_normal(3)
-
-    ! --- Algorithm control parameters ---
+    ! locals
+    integer  :: iter
+    real(rk) :: tol, gtol, dup_tol
     integer  :: max_iter, num_sub
-    real(rk) :: tol, gtol, geom_dup_tol
-
-    ! --- Loop counters and indices ---
-    integer  :: i, j, k, iter
-    integer  :: nearest, num_found, alloc_stat
-
-    ! --- Phase 1: Grid evaluation variables ---
-    integer  :: nu, nv
+    integer  :: nu, nv, i, j, k, nearest, num_found, alloc_stat
     real(rk) :: du, dv, u_i, v_j
-    real(rk), allocatable :: f_grid(:,:)
-    real(rk) :: f00, f10, f01, f11
-
-    ! --- Phase 2: Newton-Raphson refinement variables ---
-    integer  :: n_cells, ic, i_cell, j_cell, n_converged
-    integer, allocatable :: cell_list(:,:)
-    real(rk) :: u_c, v_c, pt(3), du_vec(3), dv_vec(3)
-    real(rk) :: f, f_du, f_dv, denom, delta_u, delta_v
-    real(rk) :: s_init, t_init, s_sum, t_sum
-    integer  :: s_cnt, t_cnt
-    logical  :: converged
-    real(rk), allocatable :: local_u(:), local_v(:), local_pt(:,:)
-    logical,  allocatable :: local_conv(:)
-
-    ! --- Phase 3: Boundary edge intersection variables ---
-    type(b_spline_curve) :: edge_curve, edge_curves(4)
-    integer  :: ib, edge, max_edge_pts
-    integer  :: bnd_status, bnd_n
-    integer  :: edge_bnd_n(4), edge_bnd_status(4)
-    real(rk) :: u_seed, v_seed
-    real(rk), allocatable :: bnd_pts(:,:), bnd_par(:), bnd_uv(:,:)
-    real(rk), allocatable :: edge_bnd_pts(:,:,:), edge_bnd_par(:,:), edge_bnd_uv(:,:,:)
-
-    ! --- Result collection and ordering variables ---
+    real(rk), allocatable :: f_grid(:,:)           ! signed distance on (nu+1)x(nv+1) grid
     real(rk) :: u_buf(MAX_RESULTS), v_buf(MAX_RESULTS)
     real(rk) :: pt_buf(3, MAX_RESULTS)
-    logical  :: is_dup
+    real(rk) :: u_c, v_c, pt(3), du_vec(3), dv_vec(3)
+    real(rk) :: f, f_du, f_dv, denom, delta_u, delta_v
+    real(rk) :: f00, f10, f01, f11
+    real(rk) :: s_init, t_init, s_sum, t_sum, f_prev, step
+    integer  :: s_cnt, t_cnt, bt
+    logical  :: converged, is_dup
+    real(rk) :: dist_sq, min_dist_sq
     integer  :: order_idx(MAX_RESULTS)
     logical  :: visited(MAX_RESULTS)
-    real(rk) :: dist_sq, min_dist_sq
-    real(rk) :: u_range, v_range, u_min, u_max, v_min, v_max
-    logical  :: v_dominant
     real(rk), allocatable :: ordered_pts(:,:), ordered_u(:), ordered_v(:)
 
-    if (.not. plane%is_plane_flag) then
-      write(*,'("intersect_surface_plane: plane is not a plane! Abort!")')
-      read(*,*)
-      stop
-    end if
+    ! Phase 3 boundary locals
+    type(b_spline_curve)  :: edge_curve
+    real(rk), allocatable :: bnd_pts(:,:), bnd_par(:), bnd_uv(:,:)
+    integer               :: ib, edge
+    integer               :: bnd_status, bnd_n
+    real(rk)              :: u_seed, v_seed
+
+    integer, parameter :: MAX_BACKTRACK = 3
 
     ! -- defaults
     tol      = 1.0e-10_rk
@@ -999,16 +977,15 @@ contains
     max_iter = 50
     num_sub  = 40
 
-    if (present(n_intersect))      n_intersect = 0
-    if (present(tolerance))        tol         = tolerance
-    if (present(max_iterations))   max_iter    = max_iterations
-    if (present(num_subdivisions)) num_sub     = num_subdivisions
-    if (present(geom_tol))         gtol        = geom_tol
+    if (present(tolerance))        tol      = tolerance
+    if (present(max_iterations))   max_iter = max_iterations
+    if (present(num_subdivisions)) num_sub  = num_subdivisions
+    if (present(geom_tol))         gtol     = geom_tol
 
-    ! Geometric duplicate tolerance: use 3D Cartesian distance to avoid
-    ! scale-dependent false-merging on anisotropic surfaces.
-    geom_dup_tol = gtol * 10.0_rk
+    ! duplicate tolerance: one cell width in parameter space
+    dup_tol = 2.0_rk / real(num_sub, rk)
 
+    if (present(n_intersect)) n_intersect = 0
     status      = 0
     num_found   = 0
 
@@ -1018,8 +995,8 @@ contains
     dv = 1.0_rk / real(nv, rk)
 
     ! =========================================================================
-    ! Phase 1: Evaluate implicit plane equation on uniform grid
-    ! SISL s1850 / Patrikalakis "Shape Interrogation" Ch. 6
+    ! Phase 1: evaluate f on the full (nu+1) x (nv+1) grid  — O(N²) cost
+    ! Each grid point is independent: safe for OpenMP collapse(2).
     ! =========================================================================
     allocate(f_grid(0:nu, 0:nv), stat=alloc_stat)
 
@@ -1030,23 +1007,14 @@ contains
       do i = 0, nu
         u_i = real(i, rk) * du
         pt          = surface%evaluate(u_i, v_j)
-        f_grid(i,j) = dot_product(p_normal, pt - p_ref)
+        f_grid(i,j) = dot_product(plane%normal(), pt - plane%reference_point())
       end do
     end do
     !$OMP END PARALLEL DO
 
     ! =========================================================================
-    ! Phase 2: Marching with Newton-Raphson refinement
-    ! Following SISL s1850 / Patrikalakis approach for implicit surfaces.
-    ! Fixed bugs from previous version:
-    !   - Backtracking now correctly saves/restores parameters
-    !   - Duplicate detection uses geometric distance (geom_dup_tol)
-    ! Optimized with OpenMP parallelization of independent Newton refinements
+    ! Phase 2: scan every grid cell for sign changes, refine with Newton-Raphson
     ! =========================================================================
-
-    ! Build list of candidate cells with sign changes
-    n_cells = 0
-    allocate(cell_list(2, nu*nv))
     do j = 0, nv - 1
       do i = 0, nu - 1
         f00 = f_grid(i,   j  )
@@ -1054,219 +1022,105 @@ contains
         f01 = f_grid(i,   j+1)
         f11 = f_grid(i+1, j+1)
 
-        ! Skip cells with no sign change
+        ! Skip if all four corners share the same strict sign (no crossing)
         if (f00 > 0.0_rk .and. f10 > 0.0_rk .and. &
             f01 > 0.0_rk .and. f11 > 0.0_rk) cycle
         if (f00 < 0.0_rk .and. f10 < 0.0_rk .and. &
             f01 < 0.0_rk .and. f11 < 0.0_rk) cycle
 
-        n_cells = n_cells + 1
-        cell_list(1, n_cells) = i
-        cell_list(2, n_cells) = j
-      end do
-    end do
-
-    ! Allocate thread-local storage
-    allocate(local_u(n_cells), local_v(n_cells), local_pt(3, n_cells), local_conv(n_cells))
-    local_conv = .false.
-
-    ! Parallel Newton refinement for each candidate cell
-    !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(DYNAMIC) &
-    !$OMP   PRIVATE(ic, i_cell, j_cell, f00, f10, f01, f11, s_sum, t_sum, s_cnt, t_cnt) &
-    !$OMP   PRIVATE(s_init, t_init, u_c, v_c, pt, f, iter, du_vec, dv_vec, f_du, f_dv) &
-    !$OMP   PRIVATE(denom, delta_u, delta_v, converged) &
-    !$OMP   SHARED(n_cells, cell_list, f_grid, nu, nv, du, dv, surface, plane) &
-    !$OMP   SHARED(gtol, tol, max_iter, local_u, local_v, local_pt, local_conv)
-    do ic = 1, n_cells
-      i_cell = cell_list(1, ic)
-      j_cell = cell_list(2, ic)
-
-      f00 = f_grid(i_cell,   j_cell  )
-      f10 = f_grid(i_cell+1, j_cell  )
-      f01 = f_grid(i_cell,   j_cell+1)
-      f11 = f_grid(i_cell+1, j_cell+1)
-
-      ! Marching-squares initial guess from edge zero-crossings
-      s_sum = 0.0_rk ; s_cnt = 0
-      t_sum = 0.0_rk ; t_cnt = 0
-      if (f00 * f10 < 0.0_rk) then
-        s_sum = s_sum + abs(f00) / (abs(f00) + abs(f10)) ; s_cnt = s_cnt + 1
-      end if
-      if (f01 * f11 < 0.0_rk) then
-        s_sum = s_sum + abs(f01) / (abs(f01) + abs(f11)) ; s_cnt = s_cnt + 1
-      end if
-      if (f00 * f01 < 0.0_rk) then
-        t_sum = t_sum + abs(f00) / (abs(f00) + abs(f01)) ; t_cnt = t_cnt + 1
-      end if
-      if (f10 * f11 < 0.0_rk) then
-        t_sum = t_sum + abs(f10) / (abs(f10) + abs(f11)) ; t_cnt = t_cnt + 1
-      end if
-      if (s_cnt > 0) then
-        s_init = s_sum / real(s_cnt, rk)
-      else
-        s_init = 0.5_rk
-      end if
-      if (t_cnt > 0) then
-        t_init = t_sum / real(t_cnt, rk)
-      else
-        t_init = 0.5_rk
-      end if
-      u_c = (real(i_cell, rk) + s_init) * du
-      v_c = (real(j_cell, rk) + t_init) * dv
-
-      ! Newton-Raphson with simplified convergence
-      converged = .false.
-      pt = surface%evaluate(u_c, v_c)
-      f  = dot_product(p_normal, pt - p_ref)
-
-      do iter = 1, max_iter
-        if (abs(f) < gtol) then
-          converged = .true.
-          exit
-        end if
-
-        call surface%evaluate_derivs(u_c, v_c, du_vec, dv_vec)
-        f_du  = dot_product(p_normal, du_vec)
-        f_dv  = dot_product(p_normal, dv_vec)
-        denom = f_du**2 + f_dv**2
-
-        if (denom < eps**2) exit
-
-        delta_u = -f * f_du / denom
-        delta_v = -f * f_dv / denom
-
-        ! Check parameter convergence before update to avoid redundant evaluation
-        if (delta_u*delta_u + delta_v*delta_v < tol*tol) then
-          ! Make final update and check geometric convergence
-          u_c = max(0.0_rk, min(1.0_rk, u_c + delta_u))
-          v_c = max(0.0_rk, min(1.0_rk, v_c + delta_v))
-          pt  = surface%evaluate(u_c, v_c)
-          f   = dot_product(p_normal, pt - p_ref)
-          converged = (abs(f) < gtol)
-          exit
-        end if
-
-        ! Newton step with clamping
-        u_c = max(0.0_rk, min(1.0_rk, u_c + delta_u))
-        v_c = max(0.0_rk, min(1.0_rk, v_c + delta_v))
-        pt  = surface%evaluate(u_c, v_c)
-        f   = dot_product(p_normal, pt - p_ref)
-      end do
-
-      if (converged) then
-        local_u(ic) = u_c
-        local_v(ic) = v_c
-        local_pt(:, ic) = pt
-        local_conv(ic) = .true.
-      end if
-    end do
-    !$OMP END PARALLEL DO
-
-    ! Serial duplicate filtering and collection (must be serial for correctness)
-    n_converged = count(local_conv)
-    do ic = 1, n_cells
-      if (.not. local_conv(ic)) cycle
-      if (num_found >= MAX_RESULTS) exit
-
-      ! Geometric duplicate check
-      is_dup = .false.
-      do k = 1, num_found
-        if (sqrt(sum((local_pt(:,ic) - pt_buf(:,k))**2)) < geom_dup_tol) then
-          is_dup = .true.
-          exit
-        end if
-      end do
-      if (is_dup) cycle
-
-      num_found = num_found + 1
-      u_buf(num_found)      = local_u(ic)
-      v_buf(num_found)      = local_v(ic)
-      pt_buf(:, num_found)  = local_pt(:, ic)
-    end do
-
-    deallocate(cell_list, local_u, local_v, local_pt, local_conv)
-    deallocate(f_grid)
-
-    ! =========================================================================
-    ! Phase 3: intersect the four boundary iso-parameter edges with the plane
-    !          to capture seeds that lie exactly on the surface boundary.
-    ! edge 1: v=0 (varies in u), edge 2: v=1
-    ! edge 3: u=0 (varies in v), edge 4: u=1
-    ! Parallelized: all 4 edges can be processed independently
-    ! =========================================================================
-
-    ! Extract all 4 boundary curves (serial - fast operation)
-    edge_curves(1) = surface%extract_curve(0.0_rk, 'v')
-    edge_curves(2) = surface%extract_curve(1.0_rk, 'v')
-    edge_curves(3) = surface%extract_curve(0.0_rk, 'u')
-    edge_curves(4) = surface%extract_curve(1.0_rk, 'u')
-
-    ! Pre-allocate storage for edge intersection results
-    max_edge_pts = 100  ! Reasonable upper bound per edge
-    allocate(edge_bnd_pts(3, max_edge_pts, 4), stat=alloc_stat)
-    allocate(edge_bnd_par(max_edge_pts, 4), stat=alloc_stat)
-    allocate(edge_bnd_uv(2, max_edge_pts, 4), stat=alloc_stat)
-    edge_bnd_n = 0
-    edge_bnd_status = -1
-
-    ! Parallel intersection of all 4 edges (independent computations)
-    !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) &
-    !$OMP   PRIVATE(edge, bnd_pts, bnd_par, bnd_uv, bnd_n, bnd_status) &
-    !$OMP   SHARED(edge_curves, plane, tol, max_iter, gtol) &
-    !$OMP   SHARED(edge_bnd_pts, edge_bnd_par, edge_bnd_uv, edge_bnd_n, edge_bnd_status, max_edge_pts)
-    do edge = 1, 4
-      call intersect_curve_plane(edge_curves(edge), plane, bnd_pts, bnd_par, bnd_uv, &
-                                 bnd_n, bnd_status, tolerance=tol,                    &
-                                 max_iterations=max_iter, geom_tol=gtol)
-
-      edge_bnd_status(edge) = bnd_status
-      edge_bnd_n(edge) = min(bnd_n, max_edge_pts)
-
-      if (bnd_status == 0 .and. bnd_n > 0) then
-        edge_bnd_pts(:, 1:edge_bnd_n(edge), edge) = bnd_pts(:, 1:edge_bnd_n(edge))
-        edge_bnd_par(1:edge_bnd_n(edge), edge) = bnd_par(1:edge_bnd_n(edge))
-        edge_bnd_uv(:, 1:edge_bnd_n(edge), edge) = bnd_uv(:, 1:edge_bnd_n(edge))
-      end if
-
-      if (allocated(bnd_pts)) deallocate(bnd_pts)
-      if (allocated(bnd_par)) deallocate(bnd_par)
-      if (allocated(bnd_uv))  deallocate(bnd_uv)
-    end do
-    !$OMP END PARALLEL DO
-
-    ! Serial collection and duplicate filtering (must be serial)
-    do edge = 1, 4
-      if (edge_bnd_status(edge) /= 0 .or. edge_bnd_n(edge) == 0) cycle
-
-      do ib = 1, edge_bnd_n(edge)
         if (num_found >= MAX_RESULTS) exit
 
-        ! Map edge curve parameter to surface (u,v)
-        select case (edge)
-          case (1)  ! extract_curve(0, 'v'): fix v=0, curve varies in u
-            u_seed = max(0.0_rk, min(1.0_rk, edge_bnd_par(ib, edge)))
-            v_seed = 0.0_rk
-          case (2)  ! extract_curve(1, 'v'): fix v=1, curve varies in u
-            u_seed = max(0.0_rk, min(1.0_rk, edge_bnd_par(ib, edge)))
-            v_seed = 1.0_rk
-          case (3)  ! extract_curve(0, 'u'): fix u=0, curve varies in v
-            u_seed = 0.0_rk
-            v_seed = max(0.0_rk, min(1.0_rk, edge_bnd_par(ib, edge)))
-          case (4)  ! extract_curve(1, 'u'): fix u=1, curve varies in v
-            u_seed = 1.0_rk
-            v_seed = max(0.0_rk, min(1.0_rk, edge_bnd_par(ib, edge)))
-        end select
+        ! -----------------------------------------------------------------
+        ! Marching-squares initial guess: linearly interpolate the zero-
+        ! crossing on each cell edge that shows a sign change and take the
+        ! mean as the seed.  This is dramatically closer to the true root
+        ! than the cell centre and typically halves the Newton iteration
+        ! count; the four corner values f00..f11 are already known so the
+        ! extra cost is a handful of FLOPs.
+        ! -----------------------------------------------------------------
+        s_sum = 0.0_rk ; s_cnt = 0
+        t_sum = 0.0_rk ; t_cnt = 0
+        if (f00 * f10 < 0.0_rk) then
+          s_sum = s_sum + f00 / (f00 - f10) ; s_cnt = s_cnt + 1
+        end if
+        if (f01 * f11 < 0.0_rk) then
+          s_sum = s_sum + f01 / (f01 - f11) ; s_cnt = s_cnt + 1
+        end if
+        if (f00 * f01 < 0.0_rk) then
+          t_sum = t_sum + f00 / (f00 - f01) ; t_cnt = t_cnt + 1
+        end if
+        if (f10 * f11 < 0.0_rk) then
+          t_sum = t_sum + f10 / (f10 - f11) ; t_cnt = t_cnt + 1
+        end if
+        if (s_cnt > 0) then
+          s_init = s_sum / real(s_cnt, rk)
+        else
+          s_init = 0.5_rk
+        end if
+        if (t_cnt > 0) then
+          t_init = t_sum / real(t_cnt, rk)
+        else
+          t_init = 0.5_rk
+        end if
+        u_c = (real(i, rk) + s_init) * du
+        v_c = (real(j, rk) + t_init) * dv
 
-        pt = edge_bnd_pts(:, ib, edge)
+        ! -----------------------------------------------------------------
+        ! Minimum-norm Newton-Raphson on the underdetermined system
+        !   f(u,v) = n.(S(u,v) - p0) = 0   (1 eq, 2 unknowns)
+        ! The pseudo-inverse / Gauss-Newton step
+        !   [Δu,Δv] = -f * [f_u, f_v] / (f_u² + f_v²)
+        ! is the *correct* Newton step for a single residual and converges
+        ! quadratically near regular roots.  Backtracking (max 3 halvings)
+        ! guards against overshoot near near-tangential crossings.
+        ! -----------------------------------------------------------------
+        converged = .false.
+        pt = surface%evaluate(u_c, v_c)
+        f  = dot_product(plane%normal(), pt - plane%reference_point())
 
-        ! Duplicate check against already-found interior seeds
+        do iter = 1, max_iter
+          if (abs(f) < gtol) then
+            converged = .true.
+            exit
+          end if
+
+          call surface%evaluate_derivs(u_c, v_c, du_vec, dv_vec)
+          f_du  = dot_product(plane%normal(), du_vec)
+          f_dv  = dot_product(plane%normal(), dv_vec)
+          denom = f_du**2 + f_dv**2
+
+          if (denom < eps**2) exit
+
+          delta_u = -f * f_du / denom
+          delta_v = -f * f_dv / denom
+
+          ! Backtracking: ensure the step actually decreases |f|.
+          f_prev = abs(f)
+          step   = 1.0_rk
+          do bt = 0, MAX_BACKTRACK
+            u_c = max(0.0_rk, min(1.0_rk, u_c + step * delta_u))
+            v_c = max(0.0_rk, min(1.0_rk, v_c + step * delta_v))
+            pt  = surface%evaluate(u_c, v_c)
+            f   = dot_product(plane%normal(), pt - plane%reference_point())
+            if (abs(f) <= f_prev .or. bt == MAX_BACKTRACK) exit
+            ! Undo and try a smaller step
+            u_c  = u_c - step * delta_u
+            v_c  = v_c - step * delta_v
+            step = 0.5_rk * step
+          end do
+
+          if (delta_u*delta_u + delta_v*delta_v < tol*tol) then
+            converged = (abs(f) < gtol)
+            exit
+          end if
+        end do
+
+        if (.not. converged) cycle
+
+        ! Duplicate check in parameter space
         is_dup = .false.
         do k = 1, num_found
-          if (sqrt(sum((pt - pt_buf(:,k))**2)) < geom_dup_tol) then
-            ! Replace the inexact interior seed with the exact boundary seed
-            u_buf(k)      = u_seed
-            v_buf(k)      = v_seed
-            pt_buf(:, k)  = pt
+          if (sqrt((u_c - u_buf(k))**2 + (v_c - v_buf(k))**2) < dup_tol) then
             is_dup = .true.
             exit
           end if
@@ -1274,14 +1128,98 @@ contains
         if (is_dup) cycle
 
         num_found = num_found + 1
-        u_buf(num_found)     = u_seed
-        v_buf(num_found)     = v_seed
-        pt_buf(:, num_found) = pt
+        u_buf(num_found)      = u_c
+        v_buf(num_found)      = v_c
+        pt_buf(:, num_found)  = pt   ! reuse pt — already evaluated at (u_c, v_c)
       end do
       if (num_found >= MAX_RESULTS) exit
     end do
 
-    deallocate(edge_bnd_pts, edge_bnd_par, edge_bnd_uv)
+    deallocate(f_grid)
+
+    ! =========================================================================
+    ! Phase 3: intersect the four boundary iso-parameter edges with the plane
+    !          to capture seeds that lie exactly on the surface boundary.
+    ! edge 1: v=0 (varies in u), edge 2: v=1
+    ! edge 3: u=0 (varies in v), edge 4: u=1
+    ! =========================================================================
+    do edge = 1, 4
+        select case (edge)
+          case (1) ; edge_curve = surface%extract_curve(0.0_rk, 'v')
+          case (2) ; edge_curve = surface%extract_curve(1.0_rk, 'v')
+          case (3) ; edge_curve = surface%extract_curve(0.0_rk, 'u')
+          case (4) ; edge_curve = surface%extract_curve(1.0_rk, 'u')
+        end select
+
+        call intersect_curve_plane(edge_curve, plane, bnd_pts, bnd_par, bnd_uv, &
+                                   bnd_n, bnd_status, tolerance=tol,            &
+                                   max_iterations=max_iter, geom_tol=gtol)
+
+        if (bnd_status == 0 .and. bnd_n > 0) then
+          do ib = 1, bnd_n
+            ! Map edge curve parameter back to surface (u,v) in [0,1]
+            ! The boundary parameter is the knot-vector-normalised t.
+            ! For 'v' edges the varying parameter is u; for 'u' edges it is v.
+            ! extract_curve inherits the knot vector from the surface in that direction,
+            ! so the parameter is already in the surface knot range — normalise to [0,1].
+            select case (edge)
+              case (1)  ! v=0, t maps to u
+                u_seed = bnd_par(ib)
+                v_seed = 0.0_rk
+              case (2)  ! v=1, t maps to u
+                u_seed = bnd_par(ib)
+                v_seed = 1.0_rk
+              case (3)  ! u=0, t maps to v
+                u_seed = 0.0_rk
+                v_seed = bnd_par(ib)
+              case (4)  ! u=1, t maps to v
+                u_seed = 1.0_rk
+                v_seed = bnd_par(ib)
+            end select
+
+            ! Normalise to [0,1] using the surface knot range
+            select case (edge)
+              case (1, 2)
+                u_seed = (u_seed - surface%knot_vector%u(1)) / &
+                         (surface%knot_vector%u(size(surface%knot_vector%u)) - surface%knot_vector%u(1))
+              case (3, 4)
+                v_seed = (v_seed - surface%knot_vector%v(1)) / &
+                         (surface%knot_vector%v(size(surface%knot_vector%v)) - surface%knot_vector%v(1))
+            end select
+
+            u_seed = max(0.0_rk, min(1.0_rk, u_seed))
+            v_seed = max(0.0_rk, min(1.0_rk, v_seed))
+
+            ! Duplicate check against already-found interior seeds.
+            ! If a nearby interior seed exists it is less accurate than this exact
+            ! boundary crossing, so replace it rather than discarding the boundary seed.
+            pt = surface%evaluate(u_seed, v_seed)
+            is_dup = .false.
+            do k = 1, num_found
+              if (sqrt((u_seed - u_buf(k))**2 + (v_seed - v_buf(k))**2) < dup_tol) then
+                ! Replace the inexact interior seed with the exact boundary seed
+                u_buf(k)      = u_seed
+                v_buf(k)      = v_seed
+                pt_buf(:, k)  = pt
+                is_dup = .true.
+                exit
+              end if
+            end do
+            if (is_dup) cycle
+            if (num_found >= MAX_RESULTS) exit
+
+            num_found = num_found + 1
+            u_buf(num_found)     = u_seed
+            v_buf(num_found)     = v_seed
+            pt_buf(:, num_found) = pt
+          end do
+        end if
+
+        if (allocated(bnd_pts)) deallocate(bnd_pts)
+        if (allocated(bnd_par)) deallocate(bnd_par)
+        if (allocated(bnd_uv))  deallocate(bnd_uv)
+        if (num_found >= MAX_RESULTS) exit
+      end do
 
     if (present(n_intersect)) n_intersect = num_found
 
@@ -1302,52 +1240,24 @@ contains
     end if
 
     ! =========================================================================
-    ! Improved ordering for anisotropic surfaces:
-    ! 1. Determine dominant parameter direction (u vs v variation)
-    ! 2. Sort by dominant parameter first to get rough ordering
-    ! 3. Apply geometric nearest-neighbor with constraint on parameter distance
+    ! Nearest-neighbour ordering (consistent with SISL curve tracing output)
     ! =========================================================================
     visited   = .false.
     order_idx = 0
 
-    ! Determine which parameter varies more (indicates curve direction)
-    u_min = minval(u_buf(1:num_found))
-    u_max = maxval(u_buf(1:num_found))
-    v_min = minval(v_buf(1:num_found))
-    v_max = maxval(v_buf(1:num_found))
-
-    u_range = u_max - u_min
-    v_range = v_max - v_min
-
-    v_dominant = (v_range > 2.0_rk * u_range)
-
-    ! Find starting point based on dominant direction
     nearest = 1
-    if (v_dominant) then
-      ! Wing-like: start from smallest v
-      do i = 2, num_found
-        if (v_buf(i) < v_buf(nearest)) nearest = i
-      end do
-    else
-      ! Start from smallest u
-      do i = 2, num_found
-        if (u_buf(i) < u_buf(nearest)) nearest = i
-      end do
-    end if
-
+    do i = 2, num_found
+      if (u_buf(i) < u_buf(nearest)) nearest = i
+    end do
     order_idx(1)     = nearest
     visited(nearest) = .true.
 
-    ! Geometric nearest-neighbor with parameter-space constraint
-    ! to avoid jumping to distant curve branches
     do j = 2, num_found
       min_dist_sq = huge(1.0_rk)
       nearest     = -1
       do i = 1, num_found
         if (visited(i)) cycle
-
         dist_sq = sum((pt_buf(:, i) - pt_buf(:, order_idx(j-1)))**2)
-
         if (dist_sq < min_dist_sq) then
           min_dist_sq = dist_sq
           nearest     = i
