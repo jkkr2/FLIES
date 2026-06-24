@@ -9,10 +9,7 @@ module FLIES_core_surface
 
   private
 
-  public :: parameter_uv_t
-  public :: knot_vector_uv_t
   public :: b_spline_surface
-  public :: datum_plane_surface
 
   ! -------------------------------------------------------------------------------------------------
   ! private types for surface class
@@ -29,11 +26,9 @@ module FLIES_core_surface
   !####################################################################################################
   !>@brief This is the extended class b-spline shape for surfaces (two independent parameters u and v).
   !!@author Johannes Rieke
-  !!@version 0.3
-  !!@date 11.01.2018
-  !!@todo b_spline_surface: Implement the same functionality as for curves.
   !####################################################################################################
   type, extends(shape_class) :: b_spline_surface
+    logical               :: is_plane_flag  = .false.  !< flag to indicate if the surface is a plane
     integer               :: degree(2)      = 0        !< degree of b-spline                    in u and v direction
     integer               :: order(2)       = 0        !< order  of b-spline, order = degree+1, in u and v direction
     integer               :: num_knots(2)   = 0        !< number of knots in the knot vector    in u and v direction
@@ -43,17 +38,21 @@ module FLIES_core_surface
     real(rk), allocatable :: c_points(:,:,:)           !< 3D array of 2D/3D control points including weights in rational case
 
     contains
-    procedure, pass(this)          :: initialize               => initialize_b_spline_surface         !< initializes the surface with degree, rational flag and grid points
+    procedure, pass(this), public  :: create                   => create_b_spline_surface             !< creates the surface from degree, rational flag and grid points by calling the above
+    procedure, pass(this), public  :: create_datum_plane                                              !< create the datum plane patch from point, normal and dimensions
     procedure, pass(this), public  :: destroy                  => destroy_b_spline_surface            !< deallocates all allocatable components and resets scalar members to defaults
+    procedure, pass(this)          :: initialize               => initialize_b_spline_surface         !< initializes the surface with degree, rational flag and grid points
+    procedure, pass(this), public  :: is_plane                 => is_plane_b_spline_surface           !< returns true if the surface is a plane
 
     procedure, pass(this), public  :: area                     => calc_surface_area                   !< calculate the surface area by numerical integration
     procedure, pass(this), public  :: create_knots             => create_knots_from_grid_points       !< creates knot vectors from the grid points and parameters
     procedure, pass(this), public  :: calculate_control_points => calculate_control_points_surface    !< solves the interpolation problem and calculates the control points from the grid points
-    procedure, pass(this), public  :: create                   => create_b_spline_surface             !< creates the surface from degree, rational flag and grid points by calling the above
     procedure, pass(this), public  :: closest_point            => find_closest_point                  !< find the closest point on the surface to a given point in space by numerical optimization
     procedure, pass(this), public  :: compute_bbox             => compute_surface_bbox                !< compute the axis-aligned bounding box of the surface by evaluating the corners of the control net and the Greville points
     procedure, pass(this), public  :: evaluate_derivs          => evaluate_surface_derivatives        !< evaluate partial derivatives of the surface at given parameters u and v, returns dS/du and dS/dv
     procedure, pass(this), public  :: evaluate_second_derivs   => evaluate_surface_second_derivatives !< evaluate second partial derivatives of the surface at given parameters u and v, returns d2S/du2, d2S/dv2 and d2S/dudv
+    procedure, pass(this), public  :: normal                   => get_plane_normal                    !< calculate the normal vector of the surface at given parameters u and v
+    procedure, pass(this), public  :: reference_point          => get_plane_reference_point           !< get the reference point of the surface in case it is a plane
 
     procedure, pass(this), public  :: extract_curve            => extract_curve_from_surface          !< extracts an isoparametric curve at constant u or v from the surface
     procedure, pass(this), public  :: insert_knot              => insert_knot_b_spline_surface        !< insert a knot r times into the surface in u- or v-direction
@@ -67,23 +66,6 @@ module FLIES_core_surface
     procedure, pass(this), private :: evaluate_surface_at_parameter                                   !< compute a point on the surface for given parameters u and v
     procedure, pass(this), private :: evaluate_surface_at_parameters                                  !< compute points on the surface for multiple parameters in u and v, returns the tensor-product grid of all parameter combinations
   end type b_spline_surface
-
-  !##################################################################################################
-  !>@brief Datum plane wrapper represented as a linear B-spline surface patch.
-  !!
-  !!The patch is created as a tensor-product B-spline surface with degree 1 in both parameter
-  !!directions and a 2 x 2 control net. The input consists of a reference point on the plane,
-  !!the plane normal and the physical dimensions in u and v direction.
-  !##################################################################################################
-  type, extends(b_spline_surface) :: datum_plane_surface
-    real(rk) :: reference_point(3) = 0.0_rk                   !< reference point on the datum plane
-    real(rk) :: normal(3)          = [0.0_rk, 0.0_rk, 1.0_rk] !< normalized plane normal
-    real(rk) :: u_direction(3)     = [1.0_rk, 0.0_rk, 0.0_rk] !< generated unit direction in local u
-    real(rk) :: v_direction(3)     = [0.0_rk, 1.0_rk, 0.0_rk] !< generated unit direction in local v
-    real(rk) :: dimensions(2)      = 0.0_rk                   !< physical dimensions of the plane patch in u and v
-  contains
-    procedure, pass(this), public :: create_datum_plane       !< create the datum plane patch from point, normal and dimensions
-  end type datum_plane_surface
 
 contains
 
@@ -553,7 +535,7 @@ contains
     real(rk), allocatable               :: basis_func(:)
 
     if (para < 0.0_rk .or. para > 1.0_rk) then
-      write(*,'("extract_curve_from_surface: parameter outside the limit 0...1: ",ES16.8)," Aborting."') para
+      write(*,'("extract_curve_from_surface: parameter outside the limit 0...1: ",ES16.8," Aborting.")') para
       stop
     end if
     if (.not. allocated(this%c_points)) then
@@ -1611,11 +1593,11 @@ contains
   subroutine create_datum_plane(this, reference_point, normal, dimensions, rational)
     use FLIES_aux_math, only: cross_product
     implicit none
-    class(datum_plane_surface), intent(inout) :: this              !< datum plane object
-    real(rk)                  , intent(in)    :: reference_point(3)!< point located on the plane
-    real(rk)                  , intent(in)    :: normal(3)         !< plane normal, does not need to be normalized
-    real(rk)                  , intent(in)    :: dimensions(2)     !< absolute dimensions in local u and v
-    logical                   , intent(in), optional :: rational   !< create a rational surface representation if true
+    class(b_spline_surface), intent(inout)           :: this               !< datum plane object
+    real(rk)               , intent(in   )           :: reference_point(3) !< point located on the plane
+    real(rk)               , intent(in   )           :: normal(3)          !< plane normal, does not need to be normalized
+    real(rk)               , intent(in   )           :: dimensions(2)      !< absolute dimensions in local u and v
+    logical                , intent(in   ), optional :: rational           !< create a rational surface representation if true
 
     logical  :: is_rational
     real(rk) :: plane_normal(3)
@@ -1623,6 +1605,7 @@ contains
     real(rk) :: half_u, half_v
     real(rk) :: normal_norm, tangent_norm
     real(rk) :: corner_points(3,2,2)
+    real(rk) :: u_direction(3), v_direction(3)
 
     is_rational = .false.
     if (present(rational)) is_rational = rational
@@ -1645,29 +1628,30 @@ contains
     plane_normal = normal/normal_norm
     ref_axis = get_reference_axis(plane_normal)
 
-    this%u_direction = cross_product(ref_axis, plane_normal)
-    tangent_norm = norm2(this%u_direction)
+    u_direction = cross_product(ref_axis, plane_normal)
+    tangent_norm = norm2(u_direction)
     if (tangent_norm <= eps) then
       write(*,'("create_datum_plane: failed to determine in-plane u direction! Abort!")')
       read(*,*)
       stop
     end if
-    this%u_direction = this%u_direction/tangent_norm
+    u_direction = u_direction/tangent_norm
 
-    this%v_direction = cross_product(plane_normal, this%u_direction)
-    this%v_direction = this%v_direction/norm2(this%v_direction)
+    v_direction = cross_product(plane_normal, u_direction)
+    v_direction = v_direction/norm2(v_direction)
 
-    corner_points(:,1,1) = reference_point - half_u*this%u_direction - half_v*this%v_direction
-    corner_points(:,2,1) = reference_point + half_u*this%u_direction - half_v*this%v_direction
-    corner_points(:,1,2) = reference_point - half_u*this%u_direction + half_v*this%v_direction
-    corner_points(:,2,2) = reference_point + half_u*this%u_direction + half_v*this%v_direction
+    corner_points(:,1,1) = reference_point - half_u*u_direction - half_v*v_direction
+    corner_points(:,2,1) = reference_point + half_u*u_direction - half_v*v_direction
+    corner_points(:,1,2) = reference_point - half_u*u_direction + half_v*v_direction
+    corner_points(:,2,2) = reference_point + half_u*u_direction + half_v*v_direction
 
     if (allocated(this%parameter_list%u)) deallocate(this%parameter_list%u)
     if (allocated(this%parameter_list%v)) deallocate(this%parameter_list%v)
-    if (allocated(this%knot_vector%u  )) deallocate(this%knot_vector%u)
-    if (allocated(this%knot_vector%v  )) deallocate(this%knot_vector%v)
-    if (allocated(this%c_points       )) deallocate(this%c_points)
+    if (allocated(this%knot_vector%u   )) deallocate(this%knot_vector%u)
+    if (allocated(this%knot_vector%v   )) deallocate(this%knot_vector%v)
+    if (allocated(this%c_points        )) deallocate(this%c_points)
 
+    this%is_plane_flag= .true.
     this%shape_type   = 2
     this%rational     = is_rational
     this%fo_end_deriv = .false.
@@ -1676,10 +1660,6 @@ contains
     this%order        = [2, 2]
     this%num_cpoints  = [2, 2]
     this%num_knots    = [4, 4]
-
-    this%reference_point = reference_point
-    this%normal          = plane_normal
-    this%dimensions      = [2.0_rk*half_u, 2.0_rk*half_v]
 
     allocate(this%parameter_list%u(2))
     allocate(this%parameter_list%v(2))
@@ -1694,13 +1674,76 @@ contains
     if (this%rational) then
       allocate(this%c_points(4,2,2))
       this%c_points(1:3,:,:) = corner_points
-      this%c_points(4,:,:)   = 1.0_rk
+      this%c_points(  4,:,:) = 1.0_rk
     else
       allocate(this%c_points(3,2,2))
       this%c_points = corner_points
     end if
 
   end subroutine create_datum_plane
+
+
+  !##################################################################################################
+  !>@brief Returns true, if it is a plane
+  !##################################################################################################
+  pure function is_plane_b_spline_surface(this) result(is_plane)
+    implicit none
+    class(b_spline_surface), intent(in) :: this
+    logical                             :: is_plane
+    is_plane = this%is_plane_flag
+  end function is_plane_b_spline_surface
+
+
+  !##################################################################################################
+  !< calculate the normal vector of the surface at given parameters u and v
+  !##################################################################################################
+  function  get_plane_normal(this) result(normal)
+  use FLIES_aux_math, only: vector_norm, cross_product
+    implicit none
+    class(b_spline_surface), intent(in) :: this
+    real(rk)                            :: normal(3)
+
+    ! locals
+    real(rk) :: deriv_u(3), deriv_v(3)
+
+    if (.not. this%is_plane_flag) then
+      write(*,'("get_plane_normal: surface is not a plane! Abort!")')
+      read(*,*)
+      stop
+    end if
+
+    ! since it is a plane, we can evaluate the derivatives at any point, here at (0,0)
+    call evaluate_surface_derivatives(this, 0.0_rk, 0.0_rk, deriv_u, deriv_v)
+    normal = vector_norm(cross_product(deriv_u, deriv_v))
+
+  end function get_plane_normal
+
+  !##################################################################################################
+  !< get the reference point of the surface in case it is a plane
+  !##################################################################################################
+  function get_plane_reference_point(this) result(reference_point)
+    implicit none
+    class(b_spline_surface), intent(in) :: this
+    real(rk)                            :: reference_point(3)
+
+    ! locals
+    real(rk) :: pnt(3,4)
+
+    if (.not. this%is_plane_flag) then
+      write(*,'("get_plane_normal: surface is not a plane! Abort!")')
+      read(*,*)
+      stop
+    end if
+
+    pnt(:,1) = this%evaluate(0.0_rk, 0.0_rk)
+    pnt(:,2) = this%evaluate(0.0_rk, 1.0_rk)
+    pnt(:,3) = this%evaluate(1.0_rk, 0.0_rk)
+    pnt(:,4) = this%evaluate(1.0_rk, 1.0_rk)
+
+    reference_point = 0.25_rk * (pnt(:,1) + pnt(:,2) + pnt(:,3) + pnt(:,4))
+
+  end function get_plane_reference_point
+
 
   !##################################################################################################
   !>@brief Select a Cartesian reference axis least aligned with the plane normal.
@@ -1737,22 +1780,22 @@ contains
     use FLIES_aux_math, only : transformation_matrix_4x4, is_eye
     implicit none
     ! parameters
-    class(b_spline_surface), intent(in)           :: this            !< input surface
-    real(rk), optional,      intent(in)           :: rot_angles(3)   !< rotation angles /rad: (1) about Z, (2) about Y, (3) about X
-    real(rk), optional,      intent(in)           :: trans(3)        !< translation [tx, ty, tz]
-    real(rk), optional,      intent(in)           :: scale_factor(3) !< non-uniform scale factors [sx, sy, sz]
-    class(b_spline_surface), allocatable          :: transformed     !< transformed copy of the surface
+    class(b_spline_surface), intent(in) :: this            !< input surface
+    real(rk), optional,      intent(in) :: rot_angles(3)   !< rotation angles /rad: (1) about Z, (2) about Y, (3) about X
+    real(rk), optional,      intent(in) :: trans(3)        !< translation [tx, ty, tz]
+    real(rk), optional,      intent(in) :: scale_factor(3) !< non-uniform scale factors [sx, sy, sz]
+    type(b_spline_surface)              :: transformed     !< transformed copy of the surface
 
     ! locals
     integer  :: i, j
     real(rk) :: T(4,4)
     real(rk) :: pt(4)
 
-    ! build the 4x4 transformation matrix
-    T = transformation_matrix_4x4(rot_angles=rot_angles, trans=trans, scale_factor=scale_factor)
-
     ! copy all attributes and preserve the original type
     transformed = this
+
+    ! build the 4x4 transformation matrix
+    T = transformation_matrix_4x4(rot_angles=rot_angles, trans=trans, scale_factor=scale_factor)
 
     ! check whether T is identity; if so, return the plain copy immediately
     if (is_eye(T, eps)) return
@@ -1849,20 +1892,21 @@ contains
     implicit none
     class(b_spline_surface), intent(in)           :: this      !< input surface
     character(len=*),        intent(in), optional :: direction !< 'u', 'v', or 'uv' (default)
-    class(b_spline_surface), allocatable          :: rev       !< reversed copy
+    type(b_spline_surface)                        :: rev       !< reversed copy
 
     ! locals
     character(len=2) :: dir
     logical          :: do_u, do_v
     integer          :: nu, nv
 
+    ! make a copy
+    rev = this
+
     dir = 'uv'
     if (present(direction)) dir = direction(1:len_trim(direction))
 
     do_u = (index(dir,'u') /= 0 .or. index(dir,'U') /= 0)
     do_v = (index(dir,'v') /= 0 .or. index(dir,'V') /= 0)
-
-    rev = this
 
     nu = this%num_cpoints(1)
     nv = this%num_cpoints(2)

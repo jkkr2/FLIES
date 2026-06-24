@@ -24,7 +24,7 @@ program example_sp_intersection
   use FLIES_precision        , only: rk
   use example_data           , only: get_example_data
   use FLIES_core_curve       , only: b_spline_curve
-  use FLIES_core_surface     , only: b_spline_surface, datum_plane_surface
+  use FLIES_core_surface     , only: b_spline_surface
   use FLIES_core_intersection, only: intersect_surface_plane
   use FLIES_export           , only: export_to_iges_curve, export_to_iges_surface, &
                                      export_curve_points_to_vtk
@@ -37,7 +37,7 @@ program example_sp_intersection
   real(rk), allocatable     :: surface_points(:,:,:)
 
   ! Datum plane
-  type(datum_plane_surface) :: my_plane_tmp
+  type(b_spline_surface) :: my_plane_tmp
 
   ! Intersection results
   type(b_spline_curve)      :: inter_curve
@@ -88,9 +88,9 @@ program example_sp_intersection
     normal          = [0.0_rk, 0.3_rk, 1.0_rk],   &
     dimensions      = [25.0_rk, 25.0_rk]          )
 
-  write(*,'(A,3F8.4)')  '  - Reference point: ', my_plane_tmp%reference_point
-  write(*,'(A,3F8.4)')  '  - Normal (unit):   ', my_plane_tmp%normal
-  write(*,'(A,2F8.4)')  '  - Dimensions (u,v):',  my_plane_tmp%dimensions
+  write(*,'(A,3F8.4)')  '  - Reference point: ', my_plane_tmp%reference_point()
+  write(*,'(A,3F8.4)')  '  - Normal (unit):   ', my_plane_tmp%normal()
+  !write(*,'(A,2F8.4)')  '  - Dimensions (u,v):',  my_plane_tmp%dimensions()
   write(*,*)
 
   ! ==========================================================================
@@ -136,7 +136,7 @@ program example_sp_intersection
     do i = 1, n_intersect
       ! residual on the plane
       pt      = inter_points(:, i)
-      f_plane = dot_product(my_plane_tmp%normal, pt - my_plane_tmp%reference_point)
+      f_plane = dot_product(my_plane_tmp%normal(), pt - my_plane_tmp%reference_point())
 
       ! residual on the surface (distance from reported point to surface re-evaluation)
       f_surf  = sqrt(sum((pt - my_surface%evaluate(inter_params(1,i), inter_params(2,i)))**2))
@@ -181,7 +181,7 @@ program example_sp_intersection
       pt     = inter_curve%evaluate(t_para)
 
       ! residual on the plane
-      f_plane = dot_product(my_plane_tmp%normal, pt - my_plane_tmp%reference_point)
+      f_plane = dot_product(my_plane_tmp%normal(), pt - my_plane_tmp%reference_point())
       max_curve_plane_res = max(max_curve_plane_res, abs(f_plane))
 
       ! closest point on the surface to assess surface residual
@@ -213,7 +213,7 @@ program example_sp_intersection
   ! Export surface and plane together as an IGES surface file
   allocate(srf_array(2))
   srf_array(1) = my_surface
-  srf_array(2) = my_plane_tmp%b_spline_surface
+  srf_array(2) = my_plane_tmp
   call export_to_iges_surface(srf_array, 'sp_intersection_geometry')
   write(*,'(A)') '  - Surface + plane exported to sp_intersection_geometry.iges'
 

@@ -14,7 +14,7 @@
 program example_intersection
   use FLIES_precision         , only: rk
   use FLIES_core_fitting      , only: b_spline_interpolation
-  use FLIES_core_surface      , only: datum_plane_surface
+  use FLIES_core_surface      , only: b_spline_surface
   use FLIES_core_intersection , only: intersect_curve_plane
   use FLIES_export            , only: export_to_iges_curve, export_to_iges_surface, &
                                       export_curve_points_to_vtk
@@ -22,7 +22,7 @@ program example_intersection
   implicit none
 
   type(b_spline_interpolation) :: curve
-  type(datum_plane_surface)    :: plane
+  type(b_spline_surface)       :: plane
   real(rk), allocatable        :: data_points(:,:)
   real(rk), allocatable        :: points(:,:)       ! Intersection points (3, n_intersect)
   real(rk), allocatable        :: par_curve(:)      ! Curve parameters (n_intersect)
@@ -72,9 +72,9 @@ program example_intersection
                                 normal=[0.0_rk, 1.0_rk, 0.0_rk], &
                                 dimensions=[10.0_rk, 10.0_rk])
 
-  write(*,'(A,3F10.4)') '  - Plane reference point: ', plane%reference_point
-  write(*,'(A,3F10.4)') '  - Plane normal: ', plane%normal
-  write(*,'(A,2F10.4)') '  - Plane dimensions: ', plane%dimensions
+  write(*,'(A,3F10.4)') '  - Plane reference point: ', plane%reference_point()
+  write(*,'(A,3F10.4)') '  - Plane normal: ', plane%normal()
+  !write(*,'(A,2F10.4)') '  - Plane dimensions: ', plane%dimensions
   write(*,*)
 
   ! ============================================================================
@@ -107,7 +107,7 @@ program example_intersection
         points(1, i), ' | ', &
         points(2, i), ' | ', &
         points(3, i), ' | ', &
-        abs(dot_product(plane%normal, points(:, i) - plane%reference_point)), ' |'
+        abs(dot_product(plane%normal(), points(:, i) - plane%reference_point())), ' |'
     end do
 
     write(*,'(A)') '  ---------------------------------------------------------------'
@@ -117,7 +117,7 @@ program example_intersection
     write(*,'(A)') '  Verification (distance to plane):'
     do i = 1, n_intersect
       write(*,'(A,I0,A,ES12.4)') '    Point ', i, ': ', &
-        dot_product(plane%normal, points(:, i) - plane%reference_point)
+        dot_product(plane%normal(), points(:, i) - plane%reference_point())
     end do
   else
     write(*,'(A)') 'No intersections found!'

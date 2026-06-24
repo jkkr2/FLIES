@@ -30,7 +30,7 @@
 module FLIES_core_intersection
   use FLIES_precision    , only: rk, eps
   use FLIES_core_curve   , only: b_spline_curve
-  use FLIES_core_surface , only: b_spline_surface, datum_plane_surface
+  use FLIES_core_surface , only: b_spline_surface
   implicit none
 
   private
@@ -54,14 +54,23 @@ contains
   function bbox_intersects_plane(bbox_min, bbox_max, plane) result(intersects)
     implicit none
     ! parameters
-    real(rk),                  intent(in) :: bbox_min(3) !< Minimum corner of bbox
-    real(rk),                  intent(in) :: bbox_max(3) !< Maximum corner of bbox
-    type(datum_plane_surface), intent(in) :: plane       !< The datum plane
-    logical                               :: intersects  !< True if bbox potentially intersects plane
+    real(rk),               intent(in) :: bbox_min(3) !< Minimum corner of bbox
+    real(rk),               intent(in) :: bbox_max(3) !< Maximum corner of bbox
+    type(b_spline_surface), intent(in) :: plane       !< The datum plane
+    logical                            :: intersects  !< True if bbox potentially intersects plane
+
     ! local
     real(rk) :: corners(3, 8), dist(8)
+    real(rk) :: p_normal(3), p_ref(3)
     integer  :: i
     real(rk) :: d_min, d_max
+
+    intersects = .false.
+
+    if (.not. plane%is_plane_flag) then
+      write(*,'("The provided surface is not a plane. Aborting intersection check.")')
+      return
+    end if
 
     ! Generate all 8 corners of the bounding box
     corners(:, 1) = [bbox_min(1), bbox_min(2), bbox_min(3)]
@@ -74,8 +83,10 @@ contains
     corners(:, 8) = [bbox_max(1), bbox_max(2), bbox_max(3)]
 
     ! Compute signed distance of all corners to plane
+    p_normal = plane%normal()
+    p_ref    = plane%reference_point()
     do i = 1, 8
-      dist(i) = dot_product(plane%normal, corners(:, i) - plane%reference_point)
+      dist(i) = dot_product(p_normal, corners(:, i) - p_ref)
     end do
 
     ! Check if all corners are on the same side
@@ -122,7 +133,7 @@ contains
 
     ! parameters
     class(b_spline_curve),        intent(in)    :: curve            !< The B-spline curve to intersect
-    class(datum_plane_surface),   intent(in)    :: plane            !< The datum plane surface to intersect with
+    class(b_spline_surface),      intent(in)    :: plane            !< The datum plane surface to intersect with
     real(rk), allocatable,        intent(out)   :: points(:,:)      !< Array of intersection point coordinates (3, n_intersect)
     real(rk), allocatable,        intent(out)   :: par_curve(:)     !< Array of curve parameters t at intersections (n_intersect)
     real(rk), allocatable,        intent(out)   :: par_surface(:,:) !< Array of surface parameters (u,v) - not used for plane (2, n_intersect)
@@ -135,23 +146,32 @@ contains
     real(rk), optional,           intent(in)    :: geom_tol         !< Optional: geometric tolerance for "on plane" (default: 1e-6)
 
     ! local variables
-    real(rk) :: tol, u_start, u_end, du, gtol
-    integer  :: max_iter, num_subdiv, num_found
-    integer  :: i, iter, num_rejected
+    logical               :: converged, bbox_check, skip_interval
+    logical               :: is_endpoint_crossing, is_duplicate
+    integer               :: alloc_stat
+    integer               :: max_iter, num_subdiv, num_found
+    integer               :: i, iter, num_rejected
     real(rk), allocatable :: u_samples(:), f_samples(:)
     real(rk), allocatable :: u_intersections(:)
-    real(rk) :: u_curr, f_curr, f_deriv, delta_u
-    real(rk) :: point(3), deriv(3)
-    real(rk) :: bbox_min(3), bbox_max(3)
-    real(rk) :: f_start, f_end, deriv_start(3), deriv_end(3)
-    real(rk) :: f_deriv_start, f_deriv_end
-    logical  :: converged, bbox_check, skip_interval
-    logical  :: is_endpoint_crossing, is_duplicate
-    integer  :: alloc_stat
+    real(rk)              :: u_curr, f_curr, f_deriv, delta_u
+    real(rk)              :: point(3), deriv(3)
+    real(rk)              :: bbox_min(3), bbox_max(3)
+    real(rk)              :: f_start, f_end, deriv_start(3), deriv_end(3)
+    real(rk)              :: f_deriv_start, f_deriv_end
+    real(rk)              :: tol, u_start, u_end, du, gtol
+    real(rk)              :: p_normal(3), p_ref(3)
+
+    if (.not. plane%is_plane_flag) then
+      write(*,'("intersect_surface_plane: plane is not a plane! Abort!")')
+      read(*,*)
+      stop
+    end if
 
     ! Initialize output
     n_intersect = 0
     status = 0
+    p_normal = plane%normal()
+    p_ref    = plane%reference_point()
 
     ! Set default parameters
     tol        = 1.0e-10_rk      ! Numerical tolerance for Newton convergence
@@ -176,24 +196,25 @@ contains
     allocate(f_samples(num_subdiv + 1), stat=alloc_stat)
     allocate(u_intersections(num_subdiv + 2), stat=alloc_stat)  ! +2 for potential endpoints
 
+
     ! Sample the curve and evaluate signed distance to plane
     ! For a point P on curve, distance = N · (P - P0) where N is plane normal, P0 is reference point
     do i = 1, num_subdiv + 1
       u_samples(i) = u_start + real(i - 1, rk) * du
       point = curve%evaluate(u_samples(i))
-      f_samples(i) = dot_product(plane%normal, point - plane%reference_point)
+      f_samples(i) = dot_product(p_normal, point - p_ref)
     end do
 
     ! Evaluate endpoints and derivatives for endpoint classification
     point = curve%evaluate(u_start)
-    f_start = dot_product(plane%normal, point - plane%reference_point)
+    f_start = dot_product(p_normal, point - p_ref)
     deriv_start = curve%evaluate_deriv(u_start)
-    f_deriv_start = dot_product(plane%normal, deriv_start)
+    f_deriv_start = dot_product(p_normal, deriv_start)
 
     point = curve%evaluate(u_end)
-    f_end = dot_product(plane%normal, point - plane%reference_point)
+    f_end = dot_product(p_normal, point - p_ref)
     deriv_end = curve%evaluate_deriv(u_end)
-    f_deriv_end = dot_product(plane%normal, deriv_end)
+    f_deriv_end = dot_product(p_normal, deriv_end)
 
     num_found = 0
     num_rejected = 0
@@ -254,7 +275,7 @@ contains
         do iter = 1, max_iter
           ! Evaluate curve point and distance to plane
           point = curve%evaluate(u_curr)
-          f_curr = dot_product(plane%normal, point - plane%reference_point)
+          f_curr = dot_product(p_normal, point - p_ref)
 
           ! Check convergence
           if (abs(f_curr) < tol) then
@@ -266,7 +287,7 @@ contains
           deriv = curve%evaluate_deriv(u_curr)
 
           ! Derivative of distance function: f'(u) = N · C'(u)
-          f_deriv = dot_product(plane%normal, deriv)
+          f_deriv = dot_product(p_normal, deriv)
 
           ! Check if derivative is too small (tangential case or stationary point)
           if (abs(f_deriv) < eps) then
@@ -905,7 +926,7 @@ contains
 
     ! parameters
     class(b_spline_surface),   intent(in)            :: surface          !< The B-spline surface to intersect
-    class(datum_plane_surface),intent(in)            :: plane            !< The datum plane to intersect with
+    class(b_spline_surface),   intent(in)            :: plane            !< The datum plane to intersect with
     type(b_spline_curve),      intent(out)           :: inter_curve      !< Intersection curve (B-spline, degree 3)
     integer,                   intent(out)           :: status           !< 0=success, 1=no intersections, <0=error
     integer,                   intent(out), optional :: n_intersect      !< Number of intersection points found
@@ -918,6 +939,8 @@ contains
 
     integer, parameter :: CURVE_DEGREE = 3
     integer, parameter :: MAX_RESULTS  = 4096
+
+    real(rk) :: p_ref(3), p_normal(3)
 
     ! --- Algorithm control parameters ---
     integer  :: max_iter, num_sub
@@ -964,6 +987,12 @@ contains
     logical  :: v_dominant
     real(rk), allocatable :: ordered_pts(:,:), ordered_u(:), ordered_v(:)
 
+    if (.not. plane%is_plane_flag) then
+      write(*,'("intersect_surface_plane: plane is not a plane! Abort!")')
+      read(*,*)
+      stop
+    end if
+
     ! -- defaults
     tol      = 1.0e-10_rk
     gtol     = 1.0e-6_rk
@@ -1001,7 +1030,7 @@ contains
       do i = 0, nu
         u_i = real(i, rk) * du
         pt          = surface%evaluate(u_i, v_j)
-        f_grid(i,j) = dot_product(plane%normal, pt - plane%reference_point)
+        f_grid(i,j) = dot_product(p_normal, pt - p_ref)
       end do
     end do
     !$OMP END PARALLEL DO
@@ -1088,7 +1117,7 @@ contains
       ! Newton-Raphson with simplified convergence
       converged = .false.
       pt = surface%evaluate(u_c, v_c)
-      f  = dot_product(plane%normal, pt - plane%reference_point)
+      f  = dot_product(p_normal, pt - p_ref)
 
       do iter = 1, max_iter
         if (abs(f) < gtol) then
@@ -1097,8 +1126,8 @@ contains
         end if
 
         call surface%evaluate_derivs(u_c, v_c, du_vec, dv_vec)
-        f_du  = dot_product(plane%normal, du_vec)
-        f_dv  = dot_product(plane%normal, dv_vec)
+        f_du  = dot_product(p_normal, du_vec)
+        f_dv  = dot_product(p_normal, dv_vec)
         denom = f_du**2 + f_dv**2
 
         if (denom < eps**2) exit
@@ -1112,7 +1141,7 @@ contains
           u_c = max(0.0_rk, min(1.0_rk, u_c + delta_u))
           v_c = max(0.0_rk, min(1.0_rk, v_c + delta_v))
           pt  = surface%evaluate(u_c, v_c)
-          f   = dot_product(plane%normal, pt - plane%reference_point)
+          f   = dot_product(p_normal, pt - p_ref)
           converged = (abs(f) < gtol)
           exit
         end if
@@ -1121,7 +1150,7 @@ contains
         u_c = max(0.0_rk, min(1.0_rk, u_c + delta_u))
         v_c = max(0.0_rk, min(1.0_rk, v_c + delta_v))
         pt  = surface%evaluate(u_c, v_c)
-        f   = dot_product(plane%normal, pt - plane%reference_point)
+        f   = dot_product(p_normal, pt - p_ref)
       end do
 
       if (converged) then
