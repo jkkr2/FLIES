@@ -29,7 +29,6 @@ module FLIES_core_curve
 
     contains
     procedure, pass(this)          :: initialize => initialize_b_spline_curve                    !< initializes the b-spline class with basic data. Curve version.
-    procedure, pass(this), public  :: copy      => copy_b_spline_curve                           !< returns a deep copy of the curve
     procedure, pass(this), public  :: destroy   => destroy_b_spline_curve                        !< deallocates all allocatable components and resets scalar members to defaults
 
     procedure, pass(this), public  :: approximate_cpoints => approximate_curve_control_points    !< approximate curve with different number of control points
@@ -1356,7 +1355,7 @@ contains
 
     if (s == 0) then
       !> knot not present: return plain copy
-      refined_curve = this%copy()
+      refined_curve = this
       return
     end if
 
@@ -1415,7 +1414,7 @@ contains
     end do
 
     if (remcnt == 0) then
-      refined_curve = this%copy()
+      refined_curve = this
       deallocate(knot_vector_new)
       deallocate(c_points_new)
       deallocate(temp)
@@ -1651,33 +1650,6 @@ contains
 
 
   !####################################################################################################
-  !>@brief   Returns a deep copy of the B-spline curve.
-  !!@author  Johannes Rieke
-  !####################################################################################################
-  function copy_b_spline_curve(this) result(cp)
-    implicit none
-    class(b_spline_curve), intent(in) :: this !< input curve
-    type(b_spline_curve)              :: cp   !< deep copy
-
-    cp%shape_type   = this%shape_type
-    cp%rational     = this%rational
-    cp%fo_end_deriv = this%fo_end_deriv
-    cp%dimension    = this%dimension
-    cp%degree       = this%degree
-    cp%order        = this%order
-    cp%num_knots    = this%num_knots
-    cp%num_cpoints  = this%num_cpoints
-
-    if (allocated(this%knot_vector))    cp%knot_vector    = this%knot_vector
-    if (allocated(this%c_points))       cp%c_points       = this%c_points
-    if (allocated(this%parameter_list)) cp%parameter_list = this%parameter_list
-    if (allocated(this%deriv_s))        cp%deriv_s        = this%deriv_s
-    if (allocated(this%deriv_e))        cp%deriv_e        = this%deriv_e
-
-  end function copy_b_spline_curve
-
-
-  !####################################################################################################
   !>@brief   Returns a transformed copy of the B-spline curve.
   !!         The transformation is built via transformation_matrix_4x4 (see FLIES_aux_math) and
   !!         combines rotation (intrinsic ZYX Euler angles), translation and non-uniform scaling.
@@ -1706,7 +1678,7 @@ contains
     T = transformation_matrix_4x4(rot_angles=rot_angles, trans=trans, scale_factor=scale_factor)
 
     ! copy all attributes
-    transformed = this%copy()
+    transformed = this
 
     ! check whether T is identity; if so, return the plain copy immediately
     if (is_eye(T, eps)) return
@@ -1751,7 +1723,7 @@ contains
     ! locals
     integer :: i
 
-    rev = this%copy()
+    rev = this
 
     ! mirror knot vector: u_new(i) = 1 - u_old(n+1-i)
     if (allocated(this%knot_vector)) &

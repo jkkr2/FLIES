@@ -44,7 +44,6 @@ module FLIES_core_surface
 
     contains
     procedure, pass(this)          :: initialize               => initialize_b_spline_surface         !< initializes the surface with degree, rational flag and grid points
-    procedure, pass(this), public  :: copy                     => copy_b_spline_surface               !< returns a deep copy of the surface
     procedure, pass(this), public  :: destroy                  => destroy_b_spline_surface            !< deallocates all allocatable components and resets scalar members to defaults
 
     procedure, pass(this), public  :: area                     => calc_surface_area                   !< calculate the surface area by numerical integration
@@ -952,7 +951,7 @@ contains
       end do
 
       if (min_removed == 0) then
-        refined_surface = this%copy()
+        refined_surface = this
         return
       end if
 
@@ -1010,7 +1009,7 @@ contains
       end do
 
       if (min_removed == 0) then
-        refined_surface = this%copy()
+        refined_surface = this
         return
       end if
 
@@ -1723,31 +1722,6 @@ contains
 
   end function get_reference_axis
 
-  !####################################################################################################
-  !>@brief   Returns a deep copy of the B-spline surface.
-  !!@author  Johannes Rieke
-  !####################################################################################################
-  function copy_b_spline_surface(this) result(cp)
-    implicit none
-    class(b_spline_surface), intent(in) :: this !< input surface
-    type(b_spline_surface)              :: cp   !< deep copy
-
-    cp%shape_type   = this%shape_type
-    cp%rational     = this%rational
-    cp%fo_end_deriv = this%fo_end_deriv
-    cp%dimension    = this%dimension
-    cp%degree       = this%degree
-    cp%order        = this%order
-    cp%num_knots    = this%num_knots
-    cp%num_cpoints  = this%num_cpoints
-
-    if (allocated(this%knot_vector%u))    cp%knot_vector%u    = this%knot_vector%u
-    if (allocated(this%knot_vector%v))    cp%knot_vector%v    = this%knot_vector%v
-    if (allocated(this%c_points))         cp%c_points         = this%c_points
-    if (allocated(this%parameter_list%u)) cp%parameter_list%u = this%parameter_list%u
-    if (allocated(this%parameter_list%v)) cp%parameter_list%v = this%parameter_list%v
-
-  end function copy_b_spline_surface
 
   !####################################################################################################
   !>@brief   Returns a transformed copy of the B-spline surface.
@@ -1767,7 +1741,7 @@ contains
     real(rk), optional,      intent(in)           :: rot_angles(3)   !< rotation angles /rad: (1) about Z, (2) about Y, (3) about X
     real(rk), optional,      intent(in)           :: trans(3)        !< translation [tx, ty, tz]
     real(rk), optional,      intent(in)           :: scale_factor(3) !< non-uniform scale factors [sx, sy, sz]
-    type(b_spline_surface)                        :: transformed     !< transformed copy of the surface
+    class(b_spline_surface), allocatable          :: transformed     !< transformed copy of the surface
 
     ! locals
     integer  :: i, j
@@ -1777,8 +1751,8 @@ contains
     ! build the 4x4 transformation matrix
     T = transformation_matrix_4x4(rot_angles=rot_angles, trans=trans, scale_factor=scale_factor)
 
-    ! copy all attributes
-    transformed = this%copy()
+    ! copy all attributes and preserve the original type
+    transformed = this
 
     ! check whether T is identity; if so, return the plain copy immediately
     if (is_eye(T, eps)) return
@@ -1875,7 +1849,7 @@ contains
     implicit none
     class(b_spline_surface), intent(in)           :: this      !< input surface
     character(len=*),        intent(in), optional :: direction !< 'u', 'v', or 'uv' (default)
-    type(b_spline_surface)                        :: rev       !< reversed copy
+    class(b_spline_surface), allocatable          :: rev       !< reversed copy
 
     ! locals
     character(len=2) :: dir
@@ -1888,7 +1862,7 @@ contains
     do_u = (index(dir,'u') /= 0 .or. index(dir,'U') /= 0)
     do_v = (index(dir,'v') /= 0 .or. index(dir,'V') /= 0)
 
-    rev = this%copy()
+    rev = this
 
     nu = this%num_cpoints(1)
     nv = this%num_cpoints(2)
