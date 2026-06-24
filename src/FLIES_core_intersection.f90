@@ -99,6 +99,653 @@ contains
   end function bbox_intersects_plane
 
   !####################################################################################################
+  !>@brief Euclidean norm of the cross product of two 3D vectors.
+  !####################################################################################################
+  pure function cross_norm(vec_a, vec_b) result(norm_cross)
+    implicit none
+    real(rk), intent(in) :: vec_a(3)
+    real(rk), intent(in) :: vec_b(3)
+    real(rk)             :: norm_cross
+    real(rk)             :: cross_vec(3)
+
+    cross_vec(1) = vec_a(2) * vec_b(3) - vec_a(3) * vec_b(2)
+    cross_vec(2) = vec_a(3) * vec_b(1) - vec_a(1) * vec_b(3)
+    cross_vec(3) = vec_a(1) * vec_b(2) - vec_a(2) * vec_b(1)
+    norm_cross = sqrt(sum(cross_vec**2))
+
+  end function cross_norm
+
+  !####################################################################################################
+  !>@brief Estimate discrete curvature from three points on a curve.
+  !####################################################################################################
+  pure function discrete_curve_curvature(p0, p1, p2) result(curvature)
+    implicit none
+    real(rk), intent(in) :: p0(3)
+    real(rk), intent(in) :: p1(3)
+    real(rk), intent(in) :: p2(3)
+    real(rk)             :: curvature
+    real(rk)             :: edge01(3), edge12(3), edge02(3)
+    real(rk)             :: len01, len12, len02
+
+    edge01 = p1 - p0
+    edge12 = p2 - p1
+    edge02 = p2 - p0
+
+    len01 = sqrt(sum(edge01**2))
+    len12 = sqrt(sum(edge12**2))
+    len02 = sqrt(sum(edge02**2))
+
+    if (len01 <= eps .or. len12 <= eps .or. len02 <= eps) then
+      curvature = 0.0_rk
+    else
+      curvature = 2.0_rk * cross_norm(edge01, edge12) / (len01 * len12 * len02)
+    end if
+
+  end function discrete_curve_curvature
+
+  !####################################################################################################
+  !>@brief Estimate an adaptive subdivision count for curve-plane sampling.
+  !!
+  !! The estimate is based on physical curve length plus a discrete curvature proxy,
+  !! which is closer to the step-control philosophy used by SISL/OCC than a purely
+  !! fixed parameter-space subdivision count.
+  !####################################################################################################
+  function estimate_curve_plane_subdivisions(curve, base_num_subdiv, geom_tol) result(num_subdiv)
+    implicit none
+    class(b_spline_curve), intent(in) :: curve
+    integer,               intent(in) :: base_num_subdiv
+    real(rk),              intent(in) :: geom_tol
+    integer                           :: num_subdiv
+
+    integer, parameter :: NUM_PROBE = 17
+    integer, parameter :: MAX_SUBDIV = 4096
+
+    integer  :: i, n_curv
+    real(rk) :: u_start, u_end, du_probe
+    real(rk) :: curve_length, max_curvature
+    real(rk) :: base_step, shape_tol, step_curv
+    real(rk) :: probe_pts(3, NUM_PROBE)
+
+    u_start = curve%knot_vector(1)
+    u_end   = curve%knot_vector(size(curve%knot_vector))
+    du_probe = (u_end - u_start) / real(NUM_PROBE - 1, rk)
+
+    do i = 1, NUM_PROBE
+      probe_pts(:, i) = curve%evaluate(u_start + real(i - 1, rk) * du_probe)
+    end do
+
+    curve_length = 0.0_rk
+    do i = 1, NUM_PROBE - 1
+      curve_length = curve_length + sqrt(sum((probe_pts(:, i+1) - probe_pts(:, i))**2))
+    end do
+
+    max_curvature = 0.0_rk
+    do i = 2, NUM_PROBE - 1
+      max_curvature = max(max_curvature, discrete_curve_curvature(probe_pts(:, i-1), &
+                                                                  probe_pts(:, i),   &
+                                                                  probe_pts(:, i+1)))
+    end do
+
+    num_subdiv = max(8, base_num_subdiv)
+    if (curve_length <= eps) return
+
+    base_step = curve_length / real(num_subdiv, rk)
+    shape_tol = max(0.25_rk * base_step, 50.0_rk * geom_tol)
+
+    if (max_curvature > eps) then
+      step_curv = sqrt(8.0_rk * shape_tol / max_curvature)
+      if (step_curv > eps) then
+        n_curv = ceiling(curve_length / step_curv)
+        num_subdiv = max(num_subdiv, n_curv)
+      end if
+    end if
+
+    num_subdiv = min(MAX_SUBDIV, num_subdiv)
+
+  end function estimate_curve_plane_subdivisions
+
+  !####################################################################################################
+  !>@brief Estimate adaptive surface-plane sampling counts from span and curvature.
+  !!
+  !! `num_sub_u` and `num_sub_v` are scaled with the physical span in each parameter
+  !! direction and then refined further if the sampled surface curvature indicates
+  !! that the default step would under-resolve bends. Boundary edge sampling for
+  !! `intersect_curve_plane` is derived from the same estimate.
+  !####################################################################################################
+  subroutine estimate_surface_plane_subdivisions(surface, base_num_subdiv, geom_tol, &
+                                                 num_sub_u, num_sub_v, edge_sub_u, edge_sub_v)
+    implicit none
+    type(b_spline_surface), intent(in)  :: surface
+    integer,                intent(in)  :: base_num_subdiv
+    real(rk),               intent(in)  :: geom_tol
+    integer,                intent(out) :: num_sub_u
+    integer,                intent(out) :: num_sub_v
+    integer,                intent(out) :: edge_sub_u
+    integer,                intent(out) :: edge_sub_v
+
+    integer, parameter :: NUM_PROBE = 7
+    integer, parameter :: MIN_SUBDIV = 8
+    integer, parameter :: MAX_SURF_SUBDIV = 1024
+    integer, parameter :: MAX_EDGE_SUBDIV = 4096
+
+    integer  :: i, j, n_curv_u, n_curv_v
+    real(rk) :: u, v, span_u, span_v, span_ref
+    real(rk) :: base_step, shape_tol, step_curv_u, step_curv_v
+    real(rk) :: max_kappa_u, max_kappa_v, line_length
+    real(rk) :: pt_grid(3, NUM_PROBE, NUM_PROBE)
+    real(rk) :: du_vec(3), dv_vec(3), duu_vec(3), duv_vec(3), dvv_vec(3)
+    real(rk) :: speed_u, speed_v
+
+    do j = 1, NUM_PROBE
+      v = real(j - 1, rk) / real(NUM_PROBE - 1, rk)
+      do i = 1, NUM_PROBE
+        u = real(i - 1, rk) / real(NUM_PROBE - 1, rk)
+        pt_grid(:, i, j) = surface%evaluate(u, v)
+      end do
+    end do
+
+    span_u = 0.0_rk
+    do j = 1, NUM_PROBE
+      line_length = 0.0_rk
+      do i = 1, NUM_PROBE - 1
+        line_length = line_length + sqrt(sum((pt_grid(:, i+1, j) - pt_grid(:, i, j))**2))
+      end do
+      span_u = max(span_u, line_length)
+    end do
+
+    span_v = 0.0_rk
+    do i = 1, NUM_PROBE
+      line_length = 0.0_rk
+      do j = 1, NUM_PROBE - 1
+        line_length = line_length + sqrt(sum((pt_grid(:, i, j+1) - pt_grid(:, i, j))**2))
+      end do
+      span_v = max(span_v, line_length)
+    end do
+
+    span_ref = max(0.5_rk * (span_u + span_v), 100.0_rk * geom_tol, eps)
+    num_sub_u = max(MIN_SUBDIV, ceiling(real(max(base_num_subdiv, MIN_SUBDIV), rk) * span_u / span_ref))
+    num_sub_v = max(MIN_SUBDIV, ceiling(real(max(base_num_subdiv, MIN_SUBDIV), rk) * span_v / span_ref))
+
+    max_kappa_u = 0.0_rk
+    max_kappa_v = 0.0_rk
+    do j = 1, NUM_PROBE
+      v = real(j - 1, rk) / real(NUM_PROBE - 1, rk)
+      do i = 1, NUM_PROBE
+        u = real(i - 1, rk) / real(NUM_PROBE - 1, rk)
+        call surface%evaluate_derivs(u, v, du_vec, dv_vec)
+        call surface%evaluate_second_derivs(u, v, duu_vec, duv_vec, dvv_vec)
+
+        speed_u = sqrt(sum(du_vec**2))
+        speed_v = sqrt(sum(dv_vec**2))
+        if (speed_u > eps) max_kappa_u = max(max_kappa_u, cross_norm(du_vec, duu_vec) / speed_u**3)
+        if (speed_v > eps) max_kappa_v = max(max_kappa_v, cross_norm(dv_vec, dvv_vec) / speed_v**3)
+      end do
+    end do
+
+    base_step = span_ref / real(max(base_num_subdiv, MIN_SUBDIV), rk)
+    shape_tol = max(0.25_rk * base_step, 50.0_rk * geom_tol)
+
+    if (max_kappa_u > eps .and. span_u > eps) then
+      step_curv_u = sqrt(8.0_rk * shape_tol / max_kappa_u)
+      if (step_curv_u > eps) then
+        n_curv_u = ceiling(span_u / step_curv_u)
+        num_sub_u = max(num_sub_u, n_curv_u)
+      end if
+    end if
+
+    if (max_kappa_v > eps .and. span_v > eps) then
+      step_curv_v = sqrt(8.0_rk * shape_tol / max_kappa_v)
+      if (step_curv_v > eps) then
+        n_curv_v = ceiling(span_v / step_curv_v)
+        num_sub_v = max(num_sub_v, n_curv_v)
+      end if
+    end if
+
+    num_sub_u = min(MAX_SURF_SUBDIV, num_sub_u)
+    num_sub_v = min(MAX_SURF_SUBDIV, num_sub_v)
+    edge_sub_u = min(MAX_EDGE_SUBDIV, max(100, 2 * num_sub_u))
+    edge_sub_v = min(MAX_EDGE_SUBDIV, max(100, 2 * num_sub_v))
+
+  end subroutine estimate_surface_plane_subdivisions
+
+  !####################################################################################################
+  !>@brief Build a nonuniform parameter grid adapted to local surface span and curvature.
+  !!
+  !! The grid density is increased where the physical parameter-line speed is large and where
+  !! the directional curvature is high. This is especially important for surface-plane tracing,
+  !! where a globally uniform v-grid can miss narrow bends concentrated near one boundary.
+  !####################################################################################################
+  subroutine build_surface_plane_parameter_grid(surface, direction, num_subdiv, param_grid)
+    implicit none
+    type(b_spline_surface), intent(in)  :: surface
+    character(len=*),       intent(in)  :: direction
+    integer,                intent(in)  :: num_subdiv
+    real(rk), allocatable,  intent(out) :: param_grid(:)
+
+    integer, parameter :: NUM_PROFILE = 33
+    integer, parameter :: NUM_CROSS   = 9
+
+    character :: dir
+    integer   :: i, j, k
+    real(rk)  :: p, q, alpha, total_weight, target_weight, t
+    real(rk)  :: deriv_1(3), deriv_2(3), deriv_11(3), deriv_12(3), deriv_22(3)
+    real(rk)  :: speed_dir, curv_dir, span_est
+    real(rk)  :: speed_prof(NUM_PROFILE), curv_prof(NUM_PROFILE), weight_prof(NUM_PROFILE)
+    real(rk)  :: cum_weight(NUM_PROFILE), q_samples(NUM_CROSS)
+
+    dir = direction(1:1)
+    allocate(param_grid(0:num_subdiv))
+
+    do j = 1, NUM_CROSS
+      q_samples(j) = real(j - 1, rk) / real(NUM_CROSS - 1, rk)
+    end do
+
+    do i = 1, NUM_PROFILE
+      p = real(i - 1, rk) / real(NUM_PROFILE - 1, rk)
+      speed_prof(i) = 0.0_rk
+      curv_prof(i)  = 0.0_rk
+
+      do j = 1, NUM_CROSS
+        q = q_samples(j)
+        select case (dir)
+          case ('u', 'U')
+            call surface%evaluate_derivs(p, q, deriv_1, deriv_2)
+            call surface%evaluate_second_derivs(p, q, deriv_11, deriv_12, deriv_22)
+            speed_dir = sqrt(sum(deriv_1**2))
+            if (speed_dir > eps) then
+              curv_dir = cross_norm(deriv_1, deriv_11) / speed_dir**3
+            else
+              curv_dir = 0.0_rk
+            end if
+          case default
+            call surface%evaluate_derivs(q, p, deriv_1, deriv_2)
+            call surface%evaluate_second_derivs(q, p, deriv_11, deriv_12, deriv_22)
+            speed_dir = sqrt(sum(deriv_2**2))
+            if (speed_dir > eps) then
+              curv_dir = cross_norm(deriv_2, deriv_22) / speed_dir**3
+            else
+              curv_dir = 0.0_rk
+            end if
+        end select
+
+        speed_prof(i) = max(speed_prof(i), speed_dir)
+        curv_prof(i)  = max(curv_prof(i),  curv_dir)
+      end do
+    end do
+
+    span_est = 0.0_rk
+    do i = 1, NUM_PROFILE - 1
+      span_est = span_est + 0.5_rk * (speed_prof(i) + speed_prof(i+1)) / real(NUM_PROFILE - 1, rk)
+    end do
+    span_est = max(span_est, eps)
+
+    do i = 1, NUM_PROFILE
+      weight_prof(i) = max(speed_prof(i), eps) * (1.0_rk + sqrt(max(0.0_rk, curv_prof(i) * span_est)))
+    end do
+
+    cum_weight(1) = 0.0_rk
+    do i = 2, NUM_PROFILE
+      cum_weight(i) = cum_weight(i-1) + 0.5_rk * (weight_prof(i-1) + weight_prof(i)) / real(NUM_PROFILE - 1, rk)
+    end do
+    total_weight = cum_weight(NUM_PROFILE)
+
+    param_grid(0) = 0.0_rk
+    param_grid(num_subdiv) = 1.0_rk
+    if (total_weight <= eps) then
+      do k = 1, num_subdiv - 1
+        param_grid(k) = real(k, rk) / real(num_subdiv, rk)
+      end do
+      return
+    end if
+
+    do k = 1, num_subdiv - 1
+      target_weight = total_weight * real(k, rk) / real(num_subdiv, rk)
+      do i = 1, NUM_PROFILE - 1
+        if (cum_weight(i+1) >= target_weight) exit
+      end do
+
+      if (cum_weight(i+1) - cum_weight(i) > eps) then
+        alpha = (target_weight - cum_weight(i)) / (cum_weight(i+1) - cum_weight(i))
+      else
+        alpha = 0.0_rk
+      end if
+      t = (real(i - 1, rk) + alpha) / real(NUM_PROFILE - 1, rk)
+      param_grid(k) = max(param_grid(k-1) + eps, min(1.0_rk - eps, t))
+    end do
+
+  end subroutine build_surface_plane_parameter_grid
+
+  !####################################################################################################
+  !>@brief Signed distance of a curve point to a plane.
+  !####################################################################################################
+  function eval_curve_plane_distance(curve, p_normal, p_ref, para) result(dist)
+    implicit none
+    class(b_spline_curve), intent(in) :: curve
+    real(rk),              intent(in) :: p_normal(3)
+    real(rk),              intent(in) :: p_ref(3)
+    real(rk),              intent(in) :: para
+    real(rk)                          :: dist
+
+    dist = dot_product(p_normal, curve%evaluate(para) - p_ref)
+
+  end function eval_curve_plane_distance
+
+  !####################################################################################################
+  !>@brief Derivative of the signed distance function for curve-plane intersection.
+  !####################################################################################################
+  function eval_curve_plane_distance_deriv(curve, p_normal, para) result(dist_deriv)
+    implicit none
+    class(b_spline_curve), intent(in) :: curve
+    real(rk),              intent(in) :: p_normal(3)
+    real(rk),              intent(in) :: para
+    real(rk)                          :: dist_deriv
+
+    dist_deriv = dot_product(p_normal, curve%evaluate_deriv(para))
+
+  end function eval_curve_plane_distance_deriv
+
+  !####################################################################################################
+  !>@brief Safeguarded Newton-bisection refinement for a bracketed curve-plane root.
+  !####################################################################################################
+  subroutine refine_curve_plane_root(curve, p_normal, p_ref, u_left_in, u_right_in, &
+                                     tol, gtol, max_iter, u_root, converged)
+    implicit none
+    class(b_spline_curve), intent(in)  :: curve
+    real(rk),              intent(in)  :: p_normal(3)
+    real(rk),              intent(in)  :: p_ref(3)
+    real(rk),              intent(in)  :: u_left_in
+    real(rk),              intent(in)  :: u_right_in
+    real(rk),              intent(in)  :: tol
+    real(rk),              intent(in)  :: gtol
+    integer,               intent(in)  :: max_iter
+    real(rk),              intent(out) :: u_root
+    logical,               intent(out) :: converged
+
+    integer  :: iter
+    real(rk) :: u_left, u_right, u_curr, u_trial, f_left, f_right, f_curr, f_trial
+    real(rk) :: f_deriv
+
+    converged = .false.
+    u_left  = min(u_left_in, u_right_in)
+    u_right = max(u_left_in, u_right_in)
+    f_left  = eval_curve_plane_distance(curve, p_normal, p_ref, u_left)
+    f_right = eval_curve_plane_distance(curve, p_normal, p_ref, u_right)
+
+    if (abs(f_left) < gtol) then
+      u_root = u_left
+      converged = .true.
+      return
+    end if
+    if (abs(f_right) < gtol) then
+      u_root = u_right
+      converged = .true.
+      return
+    end if
+    if (f_left * f_right > 0.0_rk) then
+      u_root = 0.5_rk * (u_left + u_right)
+      return
+    end if
+
+    u_curr = 0.5_rk * (u_left + u_right)
+    do iter = 1, max_iter
+      f_curr = eval_curve_plane_distance(curve, p_normal, p_ref, u_curr)
+      if (abs(f_curr) < gtol .or. abs(u_right - u_left) < tol) then
+        u_root = u_curr
+        converged = .true.
+        return
+      end if
+
+      u_trial = 0.5_rk * (u_left + u_right)
+      f_deriv = eval_curve_plane_distance_deriv(curve, p_normal, u_curr)
+      if (abs(f_deriv) > eps) then
+        if (u_curr - f_curr / f_deriv > u_left .and. u_curr - f_curr / f_deriv < u_right) then
+          u_trial = u_curr - f_curr / f_deriv
+        end if
+      end if
+
+      f_trial = eval_curve_plane_distance(curve, p_normal, p_ref, u_trial)
+      if (abs(f_trial) < gtol) then
+        u_root = u_trial
+        converged = .true.
+        return
+      end if
+
+      if (f_left * f_trial <= 0.0_rk) then
+        u_right = u_trial
+        f_right = f_trial
+      else
+        u_left = u_trial
+        f_left = f_trial
+      end if
+      u_curr = 0.5_rk * (u_left + u_right)
+    end do
+
+    u_root = u_curr
+    converged = abs(eval_curve_plane_distance(curve, p_normal, p_ref, u_root)) < 10.0_rk * gtol
+
+  end subroutine refine_curve_plane_root
+
+  !####################################################################################################
+  !>@brief Refine a stationary point of the signed-distance function by bracketing f'(u)=0.
+  !####################################################################################################
+  subroutine refine_curve_plane_stationary(curve, p_normal, u_left_in, u_right_in, &
+                                           tol, max_iter, u_stat, converged)
+    implicit none
+    class(b_spline_curve), intent(in)  :: curve
+    real(rk),              intent(in)  :: p_normal(3)
+    real(rk),              intent(in)  :: u_left_in
+    real(rk),              intent(in)  :: u_right_in
+    real(rk),              intent(in)  :: tol
+    integer,               intent(in)  :: max_iter
+    real(rk),              intent(out) :: u_stat
+    logical,               intent(out) :: converged
+
+    integer  :: iter
+    real(rk) :: u_left, u_right, u_mid, fd_left, fd_right, fd_mid
+
+    converged = .false.
+    u_left  = min(u_left_in, u_right_in)
+    u_right = max(u_left_in, u_right_in)
+    fd_left = eval_curve_plane_distance_deriv(curve, p_normal, u_left)
+    fd_right = eval_curve_plane_distance_deriv(curve, p_normal, u_right)
+
+    if (abs(fd_left) < eps) then
+      u_stat = u_left
+      converged = .true.
+      return
+    end if
+    if (abs(fd_right) < eps) then
+      u_stat = u_right
+      converged = .true.
+      return
+    end if
+    if (fd_left * fd_right > 0.0_rk) then
+      u_stat = 0.5_rk * (u_left + u_right)
+      return
+    end if
+
+    do iter = 1, max_iter
+      u_mid = 0.5_rk * (u_left + u_right)
+      fd_mid = eval_curve_plane_distance_deriv(curve, p_normal, u_mid)
+      if (abs(fd_mid) < sqrt(max(tol, eps)) .or. abs(u_right - u_left) < tol) then
+        u_stat = u_mid
+        converged = .true.
+        return
+      end if
+
+      if (fd_left * fd_mid <= 0.0_rk) then
+        u_right = u_mid
+        fd_right = fd_mid
+      else
+        u_left = u_mid
+        fd_left = fd_mid
+      end if
+    end do
+
+    u_stat = 0.5_rk * (u_left + u_right)
+    converged = .true.
+
+  end subroutine refine_curve_plane_stationary
+
+  !####################################################################################################
+  !>@brief Append a curve-plane intersection unless it duplicates an existing one.
+  !####################################################################################################
+  subroutine append_curve_plane_intersection(curve, u_new, u_intersections, max_hits, num_hits, &
+                                             param_tol, geom_tol)
+    implicit none
+    class(b_spline_curve), intent(in)    :: curve
+    real(rk),              intent(in)    :: u_new
+    integer,               intent(in)    :: max_hits
+    integer,               intent(inout) :: num_hits
+    real(rk),              intent(inout) :: u_intersections(:)
+    real(rk),              intent(in)    :: param_tol
+    real(rk),              intent(in)    :: geom_tol
+
+    logical :: is_duplicate
+
+    if (num_hits >= max_hits) return
+
+    if (num_hits == 0) then
+      num_hits = 1
+      u_intersections(1) = u_new
+      return
+    end if
+
+    is_duplicate = check_duplicate_curve_plane(curve, u_new, u_intersections(1:num_hits), &
+                                               num_hits, param_tol, geom_tol)
+    if (.not. is_duplicate) then
+      num_hits = num_hits + 1
+      u_intersections(num_hits) = u_new
+    end if
+
+  end subroutine append_curve_plane_intersection
+
+  !####################################################################################################
+  !>@brief Recursively inspect an interval for curve-plane roots and tangencies.
+  !####################################################################################################
+  recursive subroutine search_curve_plane_interval(curve, plane, p_normal, p_ref, u_left, u_right, &
+                                                   f_left, f_right, depth, max_depth, u_tol_leaf, &
+                                                   tol, gtol, max_iter, bbox_check, u_intersections, &
+                                                   max_hits, num_hits)
+    implicit none
+    class(b_spline_curve),   intent(in)    :: curve
+    class(b_spline_surface), intent(in)    :: plane
+    real(rk),                intent(in)    :: p_normal(3)
+    real(rk),                intent(in)    :: p_ref(3)
+    real(rk),                intent(in)    :: u_left
+    real(rk),                intent(in)    :: u_right
+    real(rk),                intent(in)    :: f_left
+    real(rk),                intent(in)    :: f_right
+    integer,                 intent(in)    :: depth
+    integer,                 intent(in)    :: max_depth
+    real(rk),                intent(in)    :: u_tol_leaf
+    real(rk),                intent(in)    :: tol
+    real(rk),                intent(in)    :: gtol
+    integer,                 intent(in)    :: max_iter
+    logical,                 intent(in)    :: bbox_check
+    integer,                 intent(in)    :: max_hits
+    integer,                 intent(inout) :: num_hits
+    real(rk),                intent(inout) :: u_intersections(:)
+
+    logical  :: bbox_intersects, converged, found_candidate
+    real(rk) :: u_mid, f_mid, fd_left, fd_mid, fd_right, u_root, u_stat, f_stat
+    real(rk) :: bbox_min(3), bbox_max(3)
+
+    if (num_hits >= max_hits) return
+
+    bbox_intersects = .true.
+    if (bbox_check) then
+      call curve%compute_bbox(bbox_min, bbox_max, u_left, u_right)
+      bbox_intersects = bbox_intersects_plane(bbox_min, bbox_max, plane)
+    end if
+    if (.not. bbox_intersects) return
+
+    u_mid = 0.5_rk * (u_left + u_right)
+    f_mid = eval_curve_plane_distance(curve, p_normal, p_ref, u_mid)
+
+    if (abs(f_left) < gtol .and. abs(f_mid) < gtol .and. abs(f_right) < gtol) then
+      return
+    end if
+
+    if (abs(u_right - u_left) < u_tol_leaf) then
+      if (abs(f_mid) < gtol) then
+        call append_curve_plane_intersection(curve, u_mid, u_intersections, max_hits, num_hits, &
+                                             1000.0_rk * tol, gtol)
+      end if
+      return
+    end if
+
+    found_candidate = .false.
+
+    if (f_left * f_mid < 0.0_rk) then
+      call refine_curve_plane_root(curve, p_normal, p_ref, u_left, u_mid, tol, gtol, max_iter, &
+                                   u_root, converged)
+      if (converged) then
+        call append_curve_plane_intersection(curve, u_root, u_intersections, max_hits, num_hits, &
+                                             1000.0_rk * tol, gtol)
+        found_candidate = .true.
+      end if
+    end if
+
+    if (f_mid * f_right < 0.0_rk) then
+      call refine_curve_plane_root(curve, p_normal, p_ref, u_mid, u_right, tol, gtol, max_iter, &
+                                   u_root, converged)
+      if (converged) then
+        call append_curve_plane_intersection(curve, u_root, u_intersections, max_hits, num_hits, &
+                                             1000.0_rk * tol, gtol)
+        found_candidate = .true.
+      end if
+    end if
+
+    if (abs(f_mid) < gtol .and. abs(f_left) > gtol .and. abs(f_right) > gtol) then
+      call append_curve_plane_intersection(curve, u_mid, u_intersections, max_hits, num_hits, &
+                                           1000.0_rk * tol, gtol)
+      found_candidate = .true.
+    end if
+
+    fd_left = eval_curve_plane_distance_deriv(curve, p_normal, u_left)
+    fd_mid  = eval_curve_plane_distance_deriv(curve, p_normal, u_mid)
+    fd_right = eval_curve_plane_distance_deriv(curve, p_normal, u_right)
+
+    if (fd_left * fd_mid < 0.0_rk) then
+      call refine_curve_plane_stationary(curve, p_normal, u_left, u_mid, tol, max_iter, &
+                                         u_stat, converged)
+      if (converged) then
+        f_stat = eval_curve_plane_distance(curve, p_normal, p_ref, u_stat)
+        if (abs(f_stat) < gtol) then
+          call append_curve_plane_intersection(curve, u_stat, u_intersections, max_hits, num_hits, &
+                                               1000.0_rk * tol, gtol)
+          found_candidate = .true.
+        end if
+      end if
+    end if
+
+    if (fd_mid * fd_right < 0.0_rk) then
+      call refine_curve_plane_stationary(curve, p_normal, u_mid, u_right, tol, max_iter, &
+                                         u_stat, converged)
+      if (converged) then
+        f_stat = eval_curve_plane_distance(curve, p_normal, p_ref, u_stat)
+        if (abs(f_stat) < gtol) then
+          call append_curve_plane_intersection(curve, u_stat, u_intersections, max_hits, num_hits, &
+                                               1000.0_rk * tol, gtol)
+          found_candidate = .true.
+        end if
+      end if
+    end if
+
+    if (depth >= max_depth) return
+    if (found_candidate) return
+
+    call search_curve_plane_interval(curve, plane, p_normal, p_ref, u_left, u_mid, f_left, f_mid, &
+                                     depth + 1, max_depth, u_tol_leaf, tol, gtol, max_iter, &
+                                     bbox_check, u_intersections, max_hits, num_hits)
+    call search_curve_plane_interval(curve, plane, p_normal, p_ref, u_mid, u_right, f_mid, f_right, &
+                                     depth + 1, max_depth, u_tol_leaf, tol, gtol, max_iter, &
+                                     bbox_check, u_intersections, max_hits, num_hits)
+
+  end subroutine search_curve_plane_interval
+
+  !####################################################################################################
   !>@brief Find intersection points between a B-spline curve and a datum plane.
   !!
   !! This routine implements subdivision and Newton-Raphson refinement inspired approaches
@@ -146,19 +793,17 @@ contains
     real(rk), optional,           intent(in)    :: geom_tol         !< Optional: geometric tolerance for "on plane" (default: 1e-6)
 
     ! local variables
-    logical               :: converged, bbox_check, skip_interval
-    logical               :: is_endpoint_crossing, is_duplicate
+    logical               :: bbox_check
+    logical               :: is_endpoint_crossing
     integer               :: alloc_stat
-    integer               :: max_iter, num_subdiv, num_found
-    integer               :: i, iter, num_rejected
+    integer               :: max_iter, num_subdiv, num_found, max_candidates, max_depth
+    integer               :: i
     real(rk), allocatable :: u_samples(:), f_samples(:)
     real(rk), allocatable :: u_intersections(:)
-    real(rk)              :: u_curr, f_curr, f_deriv, delta_u
     real(rk)              :: point(3), deriv(3)
-    real(rk)              :: bbox_min(3), bbox_max(3)
     real(rk)              :: f_start, f_end, deriv_start(3), deriv_end(3)
     real(rk)              :: f_deriv_start, f_deriv_end
-    real(rk)              :: tol, u_start, u_end, du, gtol
+    real(rk)              :: tol, u_start, u_end, du, gtol, u_leaf_tol
     real(rk)              :: p_normal(3), p_ref(3)
 
     if (.not. plane%is_plane_flag) then
@@ -186,15 +831,20 @@ contains
     if (present(use_bbox))         bbox_check = use_bbox
     if (present(geom_tol))         gtol       = geom_tol
 
+    num_subdiv = estimate_curve_plane_subdivisions(curve, num_subdiv, gtol)
+
     ! Get curve parameter bounds
     u_start = curve%knot_vector(1)
     u_end   = curve%knot_vector(size(curve%knot_vector))
     du      = (u_end - u_start) / real(num_subdiv, rk)
+    max_candidates = max(16, 8 * num_subdiv + 2)
+    max_depth = min(10, ceiling(log(real(max(2, num_subdiv), rk)) / log(2.0_rk)) + 2)
+    u_leaf_tol = max(tol, du / 64.0_rk)
 
     ! Allocate arrays
     allocate(u_samples(num_subdiv + 1), stat=alloc_stat)
     allocate(f_samples(num_subdiv + 1), stat=alloc_stat)
-    allocate(u_intersections(num_subdiv + 2), stat=alloc_stat)  ! +2 for potential endpoints
+    allocate(u_intersections(max_candidates), stat=alloc_stat)
 
 
     ! Sample the curve and evaluate signed distance to plane
@@ -217,7 +867,6 @@ contains
     f_deriv_end = dot_product(p_normal, deriv_end)
 
     num_found = 0
-    num_rejected = 0
 
     ! ============================================================================
     ! Step 1: Check START ENDPOINT
@@ -241,111 +890,20 @@ contains
         end if
 
         if (is_endpoint_crossing) then
-          num_found = num_found + 1
-          u_intersections(num_found) = u_start
+          call append_curve_plane_intersection(curve, u_start, u_intersections, max_candidates, &
+                                               num_found, 1000.0_rk * tol, gtol)
         end if
       end if
     end if
 
     ! ============================================================================
-    ! Step 2: Find interior crossings via sign change detection
+    ! Step 2: Find interior crossings and tangencies by recursive interval isolation
     ! ============================================================================
     do i = 1, num_subdiv
-      skip_interval = .false.
-
-      ! Bounding box pre-filtering (optional but efficient)
-      if (bbox_check) then
-        call curve%compute_bbox(bbox_min, bbox_max, u_samples(i), u_samples(i+1))
-        if (.not. bbox_intersects_plane(bbox_min, bbox_max, plane)) then
-          skip_interval = .true.
-          num_rejected = num_rejected + 1
-        end if
-      end if
-
-      if (skip_interval) cycle
-
-      ! Check for sign change between consecutive samples
-      ! Sign change indicates a crossing of the plane
-      if (f_samples(i) * f_samples(i+1) < 0.0_rk) then
-        ! Use midpoint as initial guess for Newton-Raphson
-        u_curr = 0.5_rk * (u_samples(i) + u_samples(i+1))
-
-        ! Newton-Raphson iteration to refine the intersection point
-        converged = .false.
-        do iter = 1, max_iter
-          ! Evaluate curve point and distance to plane
-          point = curve%evaluate(u_curr)
-          f_curr = dot_product(p_normal, point - p_ref)
-
-          ! Check convergence
-          if (abs(f_curr) < tol) then
-            converged = .true.
-            exit
-          end if
-
-          ! Evaluate curve derivative
-          deriv = curve%evaluate_deriv(u_curr)
-
-          ! Derivative of distance function: f'(u) = N · C'(u)
-          f_deriv = dot_product(p_normal, deriv)
-
-          ! Check if derivative is too small (tangential case or stationary point)
-          if (abs(f_deriv) < eps) then
-            exit
-          end if
-
-          ! Newton-Raphson update: u_new = u - f(u)/f'(u)
-          delta_u = f_curr / f_deriv
-          u_curr = u_curr - delta_u
-
-          ! Clamp parameter to valid range
-          if (u_curr < u_start) u_curr = u_start
-          if (u_curr > u_end)   u_curr = u_end
-
-          ! Check parameter convergence
-          if (abs(delta_u) < tol) then
-            converged = .true.
-            exit
-          end if
-        end do
-
-        ! Store intersection if converged and not a duplicate
-        if (converged) then
-          if (num_found == 0) then
-            num_found = num_found + 1
-            u_intersections(num_found) = u_curr
-          else
-            ! Check for duplicates using both parameter and geometric distance
-            is_duplicate = check_duplicate_curve_plane(curve, u_curr, u_intersections(1:num_found), &
-                                                       num_found, 1000.0_rk * tol, gtol)
-            if (.not. is_duplicate) then
-              num_found = num_found + 1
-              u_intersections(num_found) = u_curr
-            end if
-          end if
-        end if
-      else if (abs(f_samples(i)) < gtol) then
-        ! Sample point i is exactly on the plane (but not a sign change)
-        ! This might be part of a tangent touch or coincident segment
-        ! Only add if it's an isolated point (not part of coincident segment)
-        if (i > 1 .and. i < num_subdiv + 1) then
-          if (abs(f_samples(i-1)) > gtol .and. abs(f_samples(i+1)) > gtol) then
-            ! Isolated point on plane → likely tangent contact
-            u_curr = u_samples(i)
-            if (num_found == 0) then
-              num_found = num_found + 1
-              u_intersections(num_found) = u_curr
-            else
-              is_duplicate = check_duplicate_curve_plane(curve, u_curr, u_intersections(1:num_found), &
-                                                         num_found, 1000.0_rk * tol, gtol)
-              if (.not. is_duplicate) then
-                num_found = num_found + 1
-                u_intersections(num_found) = u_curr
-              end if
-            end if
-          end if
-        end if
-      end if
+      call search_curve_plane_interval(curve, plane, p_normal, p_ref, u_samples(i), u_samples(i+1), &
+                                       f_samples(i), f_samples(i+1), 0, max_depth, u_leaf_tol, &
+                                       tol, gtol, max_iter, bbox_check, u_intersections, &
+                                       max_candidates, num_found)
     end do
 
     ! ============================================================================
@@ -364,18 +922,8 @@ contains
         end if
 
         if (is_endpoint_crossing) then
-          ! Check for duplicate with existing intersections
-          if (num_found == 0) then
-            num_found = num_found + 1
-            u_intersections(num_found) = u_end
-          else
-            is_duplicate = check_duplicate_curve_plane(curve, u_end, u_intersections(1:num_found), &
-                                                       num_found, 1000.0_rk * tol, gtol)
-            if (.not. is_duplicate) then
-              num_found = num_found + 1
-              u_intersections(num_found) = u_end
-            end if
-          end if
+          call append_curve_plane_intersection(curve, u_end, u_intersections, max_candidates, &
+                                               num_found, 1000.0_rk * tol, gtol)
         end if
       end if
     end if
@@ -871,6 +1419,233 @@ contains
 
   end function check_duplicate_intersection
 
+  !####################################################################################################
+  !>@brief Refine a surface-plane seed by the minimum-norm Newton step.
+  !####################################################################################################
+  subroutine refine_surface_plane_seed(surface, p_normal, p_ref, u_curr, v_curr, &
+                                       tol, gtol, max_iter, converged)
+    implicit none
+    type(b_spline_surface), intent(in)    :: surface
+    real(rk),               intent(in)    :: p_normal(3)
+    real(rk),               intent(in)    :: p_ref(3)
+    real(rk),               intent(inout) :: u_curr
+    real(rk),               intent(inout) :: v_curr
+    real(rk),               intent(in)    :: tol
+    real(rk),               intent(in)    :: gtol
+    integer,                intent(in)    :: max_iter
+    logical,                intent(out)   :: converged
+
+    integer, parameter :: MAX_BACKTRACK = 3
+
+    integer  :: iter, bt
+    real(rk) :: f, f_du, f_dv, denom, delta_u, delta_v, f_prev, step
+    real(rk) :: pt(3), du_vec(3), dv_vec(3)
+
+    converged = .false.
+    pt = surface%evaluate(u_curr, v_curr)
+    f  = dot_product(p_normal, pt - p_ref)
+
+    do iter = 1, max_iter
+      if (abs(f) < gtol) then
+        converged = .true.
+        return
+      end if
+
+      call surface%evaluate_derivs(u_curr, v_curr, du_vec, dv_vec)
+      f_du  = dot_product(p_normal, du_vec)
+      f_dv  = dot_product(p_normal, dv_vec)
+      denom = f_du**2 + f_dv**2
+      if (denom < eps**2) return
+
+      delta_u = -f * f_du / denom
+      delta_v = -f * f_dv / denom
+
+      f_prev = abs(f)
+      step   = 1.0_rk
+      do bt = 0, MAX_BACKTRACK
+        u_curr = max(0.0_rk, min(1.0_rk, u_curr + step * delta_u))
+        v_curr = max(0.0_rk, min(1.0_rk, v_curr + step * delta_v))
+        pt = surface%evaluate(u_curr, v_curr)
+        f  = dot_product(p_normal, pt - p_ref)
+        if (abs(f) <= f_prev .or. bt == MAX_BACKTRACK) exit
+        u_curr = u_curr - step * delta_u
+        v_curr = v_curr - step * delta_v
+        step = 0.5_rk * step
+      end do
+
+      if (delta_u*delta_u + delta_v*delta_v < tol*tol) then
+        converged = (abs(f) < gtol)
+        return
+      end if
+    end do
+
+  end subroutine refine_surface_plane_seed
+
+  !####################################################################################################
+  !>@brief Insert or reuse a marching node for surface-plane intersection.
+  !####################################################################################################
+  subroutine append_surface_plane_node(surface, p_normal, p_ref, u_seed, v_seed, &
+                                       tol, gtol, max_iter, dup_tol_u, dup_tol_v, &
+                                       u_buf, v_buf, pt_buf, max_results, num_found, node_idx)
+    implicit none
+    type(b_spline_surface), intent(in)    :: surface
+    real(rk),               intent(in)    :: p_normal(3)
+    real(rk),               intent(in)    :: p_ref(3)
+    real(rk),               intent(in)    :: u_seed
+    real(rk),               intent(in)    :: v_seed
+    real(rk),               intent(in)    :: tol
+    real(rk),               intent(in)    :: gtol
+    integer,                intent(in)    :: max_iter
+    real(rk),               intent(in)    :: dup_tol_u
+    real(rk),               intent(in)    :: dup_tol_v
+    integer,                intent(in)    :: max_results
+    integer,                intent(inout) :: num_found
+    real(rk),               intent(inout) :: u_buf(max_results)
+    real(rk),               intent(inout) :: v_buf(max_results)
+    real(rk),               intent(inout) :: pt_buf(3, max_results)
+    integer,                intent(out)   :: node_idx
+
+    logical  :: converged
+    integer  :: k
+    real(rk) :: u_new, v_new, scaled_dist
+
+    u_new = max(0.0_rk, min(1.0_rk, u_seed))
+    v_new = max(0.0_rk, min(1.0_rk, v_seed))
+    call refine_surface_plane_seed(surface, p_normal, p_ref, u_new, v_new, tol, gtol, max_iter, converged)
+    if (.not. converged) then
+      node_idx = 0
+      return
+    end if
+
+    do k = 1, num_found
+      scaled_dist = sqrt((u_new - u_buf(k))**2 / dup_tol_u**2 + &
+                         (v_new - v_buf(k))**2 / dup_tol_v**2)
+      if (scaled_dist < 0.5_rk) then
+        node_idx = k
+        return
+      end if
+    end do
+
+    if (num_found >= max_results) then
+      node_idx = 0
+      return
+    end if
+
+    num_found = num_found + 1
+    u_buf(num_found)     = u_new
+    v_buf(num_found)     = v_new
+    pt_buf(:, num_found) = surface%evaluate(u_new, v_new)
+    node_idx = num_found
+
+  end subroutine append_surface_plane_node
+
+  !####################################################################################################
+  !>@brief Order surface-plane marching nodes by segment connectivity.
+  !!
+  !! The longest connected component is returned, which matches the single-curve output
+  !! convention of this routine more closely than nearest-neighbour sorting.
+  !####################################################################################################
+  subroutine order_surface_plane_nodes_by_segments(num_nodes, num_segments, seg_start, seg_end, &
+                                                   order_idx, num_ordered)
+    implicit none
+    integer, intent(in)  :: num_nodes
+    integer, intent(in)  :: num_segments
+    integer, intent(in)  :: seg_start(:)
+    integer, intent(in)  :: seg_end(:)
+    integer, intent(out) :: order_idx(:)
+    integer, intent(out) :: num_ordered
+
+    integer :: degree(num_nodes), adj(2, num_nodes)
+    logical :: comp_marked(num_nodes)
+    logical :: queued(num_nodes)
+    integer :: queue(num_nodes), comp_nodes(num_nodes), temp_order(num_nodes), best_order(num_nodes)
+    integer :: i, a, b, head, tail, n_comp, start_node, curr, prev, next_node, n_temp, best_n, k
+
+    degree = 0
+    adj    = 0
+    comp_marked = .false.
+    best_n = 0
+
+    do i = 1, num_segments
+      a = seg_start(i)
+      b = seg_end(i)
+      if (a <= 0 .or. b <= 0 .or. a > num_nodes .or. b > num_nodes .or. a == b) cycle
+      if (all(adj(:, a) /= b) .and. degree(a) < 2) then
+        degree(a) = degree(a) + 1
+        adj(degree(a), a) = b
+      end if
+      if (all(adj(:, b) /= a) .and. degree(b) < 2) then
+        degree(b) = degree(b) + 1
+        adj(degree(b), b) = a
+      end if
+    end do
+
+    do i = 1, num_nodes
+      if (comp_marked(i)) cycle
+      queued = .false.
+      head = 1
+      tail = 1
+      queue(1) = i
+      queued(i) = .true.
+      comp_marked(i) = .true.
+      n_comp = 0
+
+      do while (head <= tail)
+        curr = queue(head)
+        head = head + 1
+        n_comp = n_comp + 1
+        comp_nodes(n_comp) = curr
+        do k = 1, degree(curr)
+          next_node = adj(k, curr)
+          if (next_node <= 0) cycle
+          if (.not. queued(next_node)) then
+            tail = tail + 1
+            queue(tail) = next_node
+            queued(next_node) = .true.
+            comp_marked(next_node) = .true.
+          end if
+        end do
+      end do
+
+      start_node = comp_nodes(1)
+      do k = 1, n_comp
+        if (degree(comp_nodes(k)) == 1) then
+          start_node = comp_nodes(k)
+          exit
+        end if
+      end do
+
+      n_temp = 0
+      curr = start_node
+      prev = 0
+      do
+        n_temp = n_temp + 1
+        temp_order(n_temp) = curr
+        next_node = 0
+        do k = 1, degree(curr)
+          if (adj(k, curr) /= prev .and. adj(k, curr) > 0) then
+            next_node = adj(k, curr)
+            exit
+          end if
+        end do
+        if (next_node == 0) exit
+        if (next_node == start_node) exit
+        prev = curr
+        curr = next_node
+        if (n_temp >= num_nodes) exit
+      end do
+
+      if (n_temp > best_n) then
+        best_n = n_temp
+        best_order(1:best_n) = temp_order(1:best_n)
+      end if
+    end do
+
+    num_ordered = best_n
+    if (best_n > 0) order_idx(1:best_n) = best_order(1:best_n)
+
+  end subroutine order_surface_plane_nodes_by_segments
+
 
 
   !####################################################################################################
@@ -878,15 +1653,15 @@ contains
   !!
   !! Follows the SISL s1850/s1770 two-phase strategy and the OCC IntPatch framework:
   !!
-  !!  Phase 1 – Coarse uniform grid scan (SISL "marching init" step):
-  !!    Sample f(u,v) = n·(S(u,v)−p₀) on a regular (num_subdivisions+1)² grid.
-  !!    For every grid cell whose four corners contain a sign change (or a zero),
-  !!    record the cell-centre as a candidate.  Cost: O(N²) surface evaluations.
+   !!  Phase 1 – Coarse uniform grid scan (SISL "marching init" step):
+   !!    Sample f(u,v) = n·(S(u,v)−p₀) on a regular (num_subdivisions+1)² grid.
+   !!    For every active cell whose four corners contain a sign change (or a zero),
+   !!    compute analytical edge offsets by linear interpolation of the signed plane
+   !!    distances on the cell edges.  Cost: O(N²) surface evaluations.
   !!
-  !!  Phase 2 – Newton-Raphson refinement per candidate (SISL s1771 / OCC math_FunctionSetRoot):
-  !!    Seed each candidate cell by linear interpolation of the zero-crossing on
-  !!    every cell edge that exhibits a sign change (marching-squares seed) and
-  !!    refine with the minimum-norm Newton step for the single residual f(u,v):
+   !!  Phase 2 – Marching-cells connectivity + Newton refinement (SISL/OCC style):
+   !!    Each cell contributes one or two segments between edge seeds.  The seeds are
+   !!    refined with the minimum-norm Newton step for the single residual f(u,v):
   !!      [Δu,Δv] = -f · [f_u, f_v] / (f_u² + f_v²)
   !!    This is the pseudo-inverse / Gauss-Newton step for an underdetermined
   !!    1×2 system and converges quadratically near regular roots.  A backtracking
@@ -905,9 +1680,9 @@ contains
   !!    interior seed is replaced by the exact boundary point (not discarded), so
   !!    the fitted curve reaches the true surface limits.
   !!
-  !!  Post-processing:
-  !!    Nearest-neighbour ordering of seeds + cubic B-spline fit with chord-length
-  !!    parameterisation (consistent with SISL curve output convention).
+   !!  Post-processing:
+   !!    Connectivity-based ordering of the marching segments + cubic B-spline fit
+   !!    with chord-length parameterisation.
   !!
   !! Return convention (consistent with intersect_curve_plane / intersect_curve_surface):
   !!  - points(1:3, 1:n_intersect)      Cartesian coordinates
@@ -941,25 +1716,23 @@ contains
 
     integer, parameter :: CURVE_DEGREE = 3
     integer, parameter :: MAX_RESULTS  = 4096
+    integer, parameter :: MAX_SEGMENTS = 8192
 
     ! locals
-    integer  :: iter
-    real(rk) :: tol, gtol, dup_tol
-    integer  :: max_iter, num_sub
-    integer  :: nu, nv, i, j, k, nearest, num_found, alloc_stat
+    real(rk) :: tol, gtol, dup_tol_u, dup_tol_v
+    integer  :: max_iter, num_sub, edge_sub_u, edge_sub_v
+    integer  :: nu, nv, i, j, k, num_found, alloc_stat, num_segments, num_ordered
     real(rk) :: du, dv, u_i, v_j
     real(rk), allocatable :: f_grid(:,:)           ! signed distance on (nu+1)x(nv+1) grid
     real(rk) :: u_buf(MAX_RESULTS), v_buf(MAX_RESULTS)
     real(rk) :: pt_buf(3, MAX_RESULTS)
-    real(rk) :: u_c, v_c, pt(3), du_vec(3), dv_vec(3)
-    real(rk) :: f, f_du, f_dv, denom, delta_u, delta_v
-    real(rk) :: f00, f10, f01, f11
-    real(rk) :: s_init, t_init, s_sum, t_sum, f_prev, step
-    integer  :: s_cnt, t_cnt, bt
+    integer  :: seg_start(MAX_SEGMENTS), seg_end(MAX_SEGMENTS)
+    integer  :: edge_node(4), n_edge, num_local
+    real(rk) :: u_c, v_c, pt(3)
+    real(rk) :: f00, f10, f01, f11, fc, alpha, u_tmp, v_tmp
+    real(rk) :: edge_u(4), edge_v(4)
     logical  :: converged, is_dup
-    real(rk) :: dist_sq, min_dist_sq
     integer  :: order_idx(MAX_RESULTS)
-    logical  :: visited(MAX_RESULTS)
     real(rk), allocatable :: ordered_pts(:,:), ordered_u(:), ordered_v(:)
 
     ! Phase 3 boundary locals
@@ -968,8 +1741,7 @@ contains
     integer               :: ib, edge
     integer               :: bnd_status, bnd_n
     real(rk)              :: u_seed, v_seed
-
-    integer, parameter :: MAX_BACKTRACK = 3
+    real(rk)              :: p_normal(3), p_ref(3)
 
     ! -- defaults
     tol      = 1.0e-10_rk
@@ -982,15 +1754,20 @@ contains
     if (present(num_subdivisions)) num_sub  = num_subdivisions
     if (present(geom_tol))         gtol     = geom_tol
 
-    ! duplicate tolerance: one cell width in parameter space
-    dup_tol = 2.0_rk / real(num_sub, rk)
-
     if (present(n_intersect)) n_intersect = 0
     status      = 0
     num_found   = 0
+    num_segments = 0
 
-    nu = num_sub
-    nv = num_sub
+    call estimate_surface_plane_subdivisions(surface, num_sub, gtol, nu, nv, edge_sub_u, edge_sub_v)
+
+    ! duplicate tolerance: one cell width in parameter space for each direction
+    dup_tol_u = 2.0_rk / real(nu, rk)
+    dup_tol_v = 2.0_rk / real(nv, rk)
+
+    p_normal = plane%normal()
+    p_ref    = plane%reference_point()
+
     du = 1.0_rk / real(nu, rk)
     dv = 1.0_rk / real(nv, rk)
 
@@ -1001,19 +1778,19 @@ contains
     allocate(f_grid(0:nu, 0:nv), stat=alloc_stat)
 
     !$OMP PARALLEL DO COLLAPSE(2) SCHEDULE(STATIC) DEFAULT(NONE) &
-    !$OMP   PRIVATE(i, j, u_i, v_j, pt) SHARED(nu, nv, du, dv, surface, plane, f_grid)
+    !$OMP   PRIVATE(i, j, u_i, v_j, pt) SHARED(nu, nv, du, dv, surface, p_normal, p_ref, f_grid)
     do j = 0, nv
       v_j = real(j, rk) * dv
       do i = 0, nu
         u_i = real(i, rk) * du
         pt          = surface%evaluate(u_i, v_j)
-        f_grid(i,j) = dot_product(plane%normal(), pt - plane%reference_point())
+        f_grid(i,j) = dot_product(p_normal, pt - p_ref)
       end do
     end do
     !$OMP END PARALLEL DO
 
     ! =========================================================================
-    ! Phase 2: scan every grid cell for sign changes, refine with Newton-Raphson
+    ! Phase 2: marching-cells extraction with analytical edge offsets
     ! =========================================================================
     do j = 0, nv - 1
       do i = 0, nu - 1
@@ -1028,111 +1805,117 @@ contains
         if (f00 < 0.0_rk .and. f10 < 0.0_rk .and. &
             f01 < 0.0_rk .and. f11 < 0.0_rk) cycle
 
-        if (num_found >= MAX_RESULTS) exit
+        if (num_found >= MAX_RESULTS .or. num_segments >= MAX_SEGMENTS) exit
 
-        ! -----------------------------------------------------------------
-        ! Marching-squares initial guess: linearly interpolate the zero-
-        ! crossing on each cell edge that shows a sign change and take the
-        ! mean as the seed.  This is dramatically closer to the true root
-        ! than the cell centre and typically halves the Newton iteration
-        ! count; the four corner values f00..f11 are already known so the
-        ! extra cost is a handful of FLOPs.
-        ! -----------------------------------------------------------------
-        s_sum = 0.0_rk ; s_cnt = 0
-        t_sum = 0.0_rk ; t_cnt = 0
-        if (f00 * f10 < 0.0_rk) then
-          s_sum = s_sum + f00 / (f00 - f10) ; s_cnt = s_cnt + 1
-        end if
-        if (f01 * f11 < 0.0_rk) then
-          s_sum = s_sum + f01 / (f01 - f11) ; s_cnt = s_cnt + 1
-        end if
-        if (f00 * f01 < 0.0_rk) then
-          t_sum = t_sum + f00 / (f00 - f01) ; t_cnt = t_cnt + 1
-        end if
-        if (f10 * f11 < 0.0_rk) then
-          t_sum = t_sum + f10 / (f10 - f11) ; t_cnt = t_cnt + 1
-        end if
-        if (s_cnt > 0) then
-          s_init = s_sum / real(s_cnt, rk)
-        else
-          s_init = 0.5_rk
-        end if
-        if (t_cnt > 0) then
-          t_init = t_sum / real(t_cnt, rk)
-        else
-          t_init = 0.5_rk
-        end if
-        u_c = (real(i, rk) + s_init) * du
-        v_c = (real(j, rk) + t_init) * dv
+        n_edge = 0
 
-        ! -----------------------------------------------------------------
-        ! Minimum-norm Newton-Raphson on the underdetermined system
-        !   f(u,v) = n.(S(u,v) - p0) = 0   (1 eq, 2 unknowns)
-        ! The pseudo-inverse / Gauss-Newton step
-        !   [Δu,Δv] = -f * [f_u, f_v] / (f_u² + f_v²)
-        ! is the *correct* Newton step for a single residual and converges
-        ! quadratically near regular roots.  Backtracking (max 3 halvings)
-        ! guards against overshoot near near-tangential crossings.
-        ! -----------------------------------------------------------------
-        converged = .false.
-        pt = surface%evaluate(u_c, v_c)
-        f  = dot_product(plane%normal(), pt - plane%reference_point())
-
-        do iter = 1, max_iter
-          if (abs(f) < gtol) then
-            converged = .true.
-            exit
+        if (abs(f00) < gtol .or. abs(f10) < gtol .or. f00 * f10 < 0.0_rk) then
+          if (abs(f00 - f10) > eps) then
+            alpha = f00 / (f00 - f10)
+          else
+            alpha = 0.5_rk
           end if
+          alpha = max(0.0_rk, min(1.0_rk, alpha))
+          n_edge = n_edge + 1
+          edge_u(n_edge) = (real(i, rk) + alpha) * du
+          edge_v(n_edge) = real(j, rk) * dv
+        end if
+        if (abs(f10) < gtol .or. abs(f11) < gtol .or. f10 * f11 < 0.0_rk) then
+          if (abs(f10 - f11) > eps) then
+            alpha = f10 / (f10 - f11)
+          else
+            alpha = 0.5_rk
+          end if
+          alpha = max(0.0_rk, min(1.0_rk, alpha))
+          n_edge = n_edge + 1
+          edge_u(n_edge) = real(i + 1, rk) * du
+          edge_v(n_edge) = (real(j, rk) + alpha) * dv
+        end if
+        if (abs(f01) < gtol .or. abs(f11) < gtol .or. f01 * f11 < 0.0_rk) then
+          if (abs(f01 - f11) > eps) then
+            alpha = f01 / (f01 - f11)
+          else
+            alpha = 0.5_rk
+          end if
+          alpha = max(0.0_rk, min(1.0_rk, alpha))
+          n_edge = n_edge + 1
+          edge_u(n_edge) = (real(i, rk) + alpha) * du
+          edge_v(n_edge) = real(j + 1, rk) * dv
+        end if
+        if (abs(f00) < gtol .or. abs(f01) < gtol .or. f00 * f01 < 0.0_rk) then
+          if (abs(f00 - f01) > eps) then
+            alpha = f00 / (f00 - f01)
+          else
+            alpha = 0.5_rk
+          end if
+          alpha = max(0.0_rk, min(1.0_rk, alpha))
+          n_edge = n_edge + 1
+          edge_u(n_edge) = real(i, rk) * du
+          edge_v(n_edge) = (real(j, rk) + alpha) * dv
+        end if
 
-          call surface%evaluate_derivs(u_c, v_c, du_vec, dv_vec)
-          f_du  = dot_product(plane%normal(), du_vec)
-          f_dv  = dot_product(plane%normal(), dv_vec)
-          denom = f_du**2 + f_dv**2
-
-          if (denom < eps**2) exit
-
-          delta_u = -f * f_du / denom
-          delta_v = -f * f_dv / denom
-
-          ! Backtracking: ensure the step actually decreases |f|.
-          f_prev = abs(f)
-          step   = 1.0_rk
-          do bt = 0, MAX_BACKTRACK
-            u_c = max(0.0_rk, min(1.0_rk, u_c + step * delta_u))
-            v_c = max(0.0_rk, min(1.0_rk, v_c + step * delta_v))
-            pt  = surface%evaluate(u_c, v_c)
-            f   = dot_product(plane%normal(), pt - plane%reference_point())
-            if (abs(f) <= f_prev .or. bt == MAX_BACKTRACK) exit
-            ! Undo and try a smaller step
-            u_c  = u_c - step * delta_u
-            v_c  = v_c - step * delta_v
-            step = 0.5_rk * step
-          end do
-
-          if (delta_u*delta_u + delta_v*delta_v < tol*tol) then
-            converged = (abs(f) < gtol)
-            exit
+        num_local = n_edge
+        n_edge = 0
+        do k = 1, num_local
+          u_tmp = edge_u(k)
+          v_tmp = edge_v(k)
+          is_dup = .false.
+          if (n_edge > 0) then
+            if (any((abs(edge_u(1:n_edge) - u_tmp) < 1.0e-12_rk) .and. &
+                    (abs(edge_v(1:n_edge) - v_tmp) < 1.0e-12_rk))) is_dup = .true.
+          end if
+          if (.not. is_dup) then
+            n_edge = n_edge + 1
+            edge_u(n_edge) = u_tmp
+            edge_v(n_edge) = v_tmp
           end if
         end do
 
-        if (.not. converged) cycle
+        if (n_edge /= 2 .and. n_edge /= 4) cycle
 
-        ! Duplicate check in parameter space
-        is_dup = .false.
-        do k = 1, num_found
-          if (sqrt((u_c - u_buf(k))**2 + (v_c - v_buf(k))**2) < dup_tol) then
-            is_dup = .true.
-            exit
-          end if
+        edge_node = 0
+        do k = 1, n_edge
+          call append_surface_plane_node(surface, p_normal, p_ref, edge_u(k), edge_v(k), &
+                                         tol, gtol, max_iter, dup_tol_u, dup_tol_v, &
+                                         u_buf, v_buf, pt_buf, MAX_RESULTS, num_found, edge_node(k))
         end do
-        if (is_dup) cycle
 
-        num_found = num_found + 1
-        u_buf(num_found)      = u_c
-        v_buf(num_found)      = v_c
-        pt_buf(:, num_found)  = pt   ! reuse pt — already evaluated at (u_c, v_c)
+        if (n_edge == 2) then
+          if (edge_node(1) > 0 .and. edge_node(2) > 0 .and. edge_node(1) /= edge_node(2)) then
+            num_segments = num_segments + 1
+            seg_start(num_segments) = edge_node(1)
+            seg_end  (num_segments) = edge_node(2)
+          end if
+        else
+          fc = 0.25_rk * (f00 + f10 + f01 + f11)
+          if (fc * f00 >= 0.0_rk) then
+            if (edge_node(1) > 0 .and. edge_node(2) > 0 .and. edge_node(1) /= edge_node(2)) then
+              num_segments = num_segments + 1
+              seg_start(num_segments) = edge_node(1)
+              seg_end  (num_segments) = edge_node(2)
+            end if
+            if (num_segments >= MAX_SEGMENTS) exit
+            if (edge_node(3) > 0 .and. edge_node(4) > 0 .and. edge_node(3) /= edge_node(4)) then
+              num_segments = num_segments + 1
+              seg_start(num_segments) = edge_node(3)
+              seg_end  (num_segments) = edge_node(4)
+            end if
+          else
+            if (edge_node(1) > 0 .and. edge_node(4) > 0 .and. edge_node(1) /= edge_node(4)) then
+              num_segments = num_segments + 1
+              seg_start(num_segments) = edge_node(1)
+              seg_end  (num_segments) = edge_node(4)
+            end if
+            if (num_segments >= MAX_SEGMENTS) exit
+            if (edge_node(2) > 0 .and. edge_node(3) > 0 .and. edge_node(2) /= edge_node(3)) then
+              num_segments = num_segments + 1
+              seg_start(num_segments) = edge_node(2)
+              seg_end  (num_segments) = edge_node(3)
+            end if
+          end if
+        end if
       end do
-      if (num_found >= MAX_RESULTS) exit
+      if (num_found >= MAX_RESULTS .or. num_segments >= MAX_SEGMENTS) exit
     end do
 
     deallocate(f_grid)
@@ -1153,7 +1936,9 @@ contains
 
         call intersect_curve_plane(edge_curve, plane, bnd_pts, bnd_par, bnd_uv, &
                                    bnd_n, bnd_status, tolerance=tol,            &
-                                   max_iterations=max_iter, geom_tol=gtol)
+                                   max_iterations=max_iter,                     &
+                                   num_subdivisions=merge(edge_sub_u, edge_sub_v, edge <= 2), &
+                                   geom_tol=gtol)
 
         if (bnd_status == 0 .and. bnd_n > 0) then
           do ib = 1, bnd_n
@@ -1196,7 +1981,8 @@ contains
             pt = surface%evaluate(u_seed, v_seed)
             is_dup = .false.
             do k = 1, num_found
-              if (sqrt((u_seed - u_buf(k))**2 + (v_seed - v_buf(k))**2) < dup_tol) then
+              if (sqrt((u_seed - u_buf(k))**2 / dup_tol_u**2 + &
+                       (v_seed - v_buf(k))**2 / dup_tol_v**2) < 1.0_rk) then
                 ! Replace the inexact interior seed with the exact boundary seed
                 u_buf(k)      = u_seed
                 v_buf(k)      = v_seed
@@ -1221,9 +2007,8 @@ contains
         if (num_found >= MAX_RESULTS) exit
       end do
 
-    if (present(n_intersect)) n_intersect = num_found
-
     if (num_found < 2) then
+      if (present(n_intersect)) n_intersect = num_found
       status = 1
       if (present(points)) then
         allocate(points(3, num_found), stat=alloc_stat)
@@ -1240,37 +2025,36 @@ contains
     end if
 
     ! =========================================================================
-    ! Nearest-neighbour ordering (consistent with SISL curve tracing output)
+    ! Connectivity ordering from marching segments
     ! =========================================================================
-    visited   = .false.
     order_idx = 0
 
-    nearest = 1
-    do i = 2, num_found
-      if (u_buf(i) < u_buf(nearest)) nearest = i
-    end do
-    order_idx(1)     = nearest
-    visited(nearest) = .true.
+    call order_surface_plane_nodes_by_segments(num_found, num_segments, &
+                                               seg_start(1:num_segments), seg_end(1:num_segments), &
+                                               order_idx, num_ordered)
 
-    do j = 2, num_found
-      min_dist_sq = huge(1.0_rk)
-      nearest     = -1
-      do i = 1, num_found
-        if (visited(i)) cycle
-        dist_sq = sum((pt_buf(:, i) - pt_buf(:, order_idx(j-1)))**2)
-        if (dist_sq < min_dist_sq) then
-          min_dist_sq = dist_sq
-          nearest     = i
+    if (present(n_intersect)) n_intersect = num_ordered
+
+    if (num_ordered < 2) then
+      status = 1
+      if (present(points)) then
+        allocate(points(3, max(0, num_ordered)), stat=alloc_stat)
+        if (num_ordered == 1) points(:, 1) = pt_buf(:, order_idx(1))
+      end if
+      if (present(par_surface)) then
+        allocate(par_surface(2, max(0, num_ordered)), stat=alloc_stat)
+        if (num_ordered == 1) then
+          par_surface(1, 1) = u_buf(order_idx(1))
+          par_surface(2, 1) = v_buf(order_idx(1))
         end if
-      end do
-      order_idx(j)     = nearest
-      visited(nearest) = .true.
-    end do
+      end if
+      return
+    end if
 
-    allocate(ordered_pts(3, num_found), stat=alloc_stat)
-    allocate(ordered_u(num_found),      stat=alloc_stat)
-    allocate(ordered_v(num_found),      stat=alloc_stat)
-    do j = 1, num_found
+    allocate(ordered_pts(3, num_ordered), stat=alloc_stat)
+    allocate(ordered_u(num_ordered),      stat=alloc_stat)
+    allocate(ordered_v(num_ordered),      stat=alloc_stat)
+    do j = 1, num_ordered
       ordered_pts(:, j) = pt_buf(:,   order_idx(j))
       ordered_u(j)      = u_buf(order_idx(j))
       ordered_v(j)      = v_buf(order_idx(j))
@@ -1280,16 +2064,16 @@ contains
     ! Fit B-spline with chord-length parameterisation.
     ! Clamp degree so it never exceeds num_found-1.
     ! =========================================================================
-    call inter_curve%create(min(CURVE_DEGREE, num_found - 1), ordered_pts, method='chord_length')
+    call inter_curve%create(min(CURVE_DEGREE, num_ordered - 1), ordered_pts, method='chord_length')
 
     status = 0
 
     if (present(points)) then
-      allocate(points(3, num_found), stat=alloc_stat)
+      allocate(points(3, num_ordered), stat=alloc_stat)
       points = ordered_pts
     end if
     if (present(par_surface)) then
-      allocate(par_surface(2, num_found), stat=alloc_stat)
+      allocate(par_surface(2, num_ordered), stat=alloc_stat)
       par_surface(1, :) = ordered_u
       par_surface(2, :) = ordered_v
     end if
