@@ -9,7 +9,7 @@ module FLIES_core_surface
 
   private
 
-  public :: b_spline_surface
+  public :: b_spline_surface, b_spline_plane
 
   ! -------------------------------------------------------------------------------------------------
   ! private types for surface class
@@ -28,7 +28,6 @@ module FLIES_core_surface
   !!@author Johannes Rieke
   !####################################################################################################
   type, extends(shape_class) :: b_spline_surface
-    logical               :: is_plane_flag  = .false.  !< flag to indicate if the surface is a plane
     integer               :: degree(2)      = 0        !< degree of b-spline                    in u and v direction
     integer               :: order(2)       = 0        !< order  of b-spline, order = degree+1, in u and v direction
     integer               :: num_knots(2)   = 0        !< number of knots in the knot vector    in u and v direction
@@ -38,21 +37,21 @@ module FLIES_core_surface
     real(rk), allocatable :: c_points(:,:,:)           !< 3D array of 2D/3D control points including weights in rational case
 
     contains
-    procedure, pass(this), public  :: create                   => create_b_spline_surface             !< creates the surface from degree, rational flag and grid points by calling the above
-    procedure, pass(this), public  :: create_datum_plane                                              !< create the datum plane patch from point, normal and dimensions
+    procedure, pass(this), public  :: create_b_spline_surface                                         !< creates the surface from degree, rational flag and grid points by calling the above
     procedure, pass(this), public  :: destroy                  => destroy_b_spline_surface            !< deallocates all allocatable components and resets scalar members to defaults
     procedure, pass(this)          :: initialize               => initialize_b_spline_surface         !< initializes the surface with degree, rational flag and grid points
-    procedure, pass(this), public  :: is_plane                 => is_plane_b_spline_surface           !< returns true if the surface is a plane
+    procedure, pass(this), public  :: is_plane                                                        !< returns true if the surface is a plane
 
     procedure, pass(this), public  :: area                     => calc_surface_area                   !< calculate the surface area by numerical integration
     procedure, pass(this), public  :: create_knots             => create_knots_from_grid_points       !< creates knot vectors from the grid points and parameters
     procedure, pass(this), public  :: calculate_control_points => calculate_control_points_surface    !< solves the interpolation problem and calculates the control points from the grid points
     procedure, pass(this), public  :: closest_point            => find_closest_point                  !< find the closest point on the surface to a given point in space by numerical optimization
     procedure, pass(this), public  :: compute_bbox             => compute_surface_bbox                !< compute the axis-aligned bounding box of the surface by evaluating the corners of the control net and the Greville points
+    procedure, pass(this), private :: evaluate_surface_at_parameter                                   !< compute a point on the surface for given parameters u and v
+    procedure, pass(this), private :: evaluate_surface_at_parameters                                  !< compute points on the surface for multiple parameters in u and v, returns the tensor-product grid of all parameter combinations
     procedure, pass(this), public  :: evaluate_derivs          => evaluate_surface_derivatives        !< evaluate partial derivatives of the surface at given parameters u and v, returns dS/du and dS/dv
     procedure, pass(this), public  :: evaluate_second_derivs   => evaluate_surface_second_derivatives !< evaluate second partial derivatives of the surface at given parameters u and v, returns d2S/du2, d2S/dv2 and d2S/dudv
-    procedure, pass(this), public  :: normal                   => get_plane_normal                    !< calculate the normal vector of the surface at given parameters u and v
-    procedure, pass(this), public  :: reference_point          => get_plane_reference_point           !< get the reference point of the surface in case it is a plane
+    procedure, pass(this), public  :: normal_surface                                                  !< calculate the normal vector of the surface at given parameters u and v
 
     procedure, pass(this), public  :: extract_curve            => extract_curve_from_surface          !< extracts an isoparametric curve at constant u or v from the surface
     procedure, pass(this), public  :: insert_knot              => insert_knot_b_spline_surface        !< insert a knot r times into the surface in u- or v-direction
@@ -62,10 +61,34 @@ module FLIES_core_surface
     procedure, pass(this), public  :: split                    => split_b_spline_surface              !< splits the surface at given parameters in u and v direction and returns the resulting four patches as new surfaces
     procedure, pass(this), public  :: swap_uv                  => swap_uv_b_spline_surface            !< returns a copy with u and v parameters swapped; geometry is identical
 
+    generic, public :: create   => create_b_spline_surface
     generic, public :: evaluate => evaluate_surface_at_parameter, evaluate_surface_at_parameters
-    procedure, pass(this), private :: evaluate_surface_at_parameter                                   !< compute a point on the surface for given parameters u and v
-    procedure, pass(this), private :: evaluate_surface_at_parameters                                  !< compute points on the surface for multiple parameters in u and v, returns the tensor-product grid of all parameter combinations
+    generic, public :: normal   => normal_surface
   end type b_spline_surface
+
+
+  !####################################################################################################
+  !>@brief This is the extended class b-spline shape for planes (two independent parameters u and v).
+  !!
+  !! The b_spline_plane class is a specialization of the b_spline_surface class, specifically designed
+  !! to represent planar surfaces. This allows for optimized handling of planar surfaces in geometric
+  !! computations. Thus the degree in u and v direction is fixed to 1, the knot vectors are fixed
+  !! to [0,0,1,1] and the control points are fixed to the four corners of the plane.
+  !!
+  !!@author Johannes Rieke
+  !####################################################################################################
+  type, extends(b_spline_surface) :: b_spline_plane
+
+    contains
+    procedure, pass(this), public  :: create_datum_plane                                              !< create the datum plane patch from point, normal and dimensions
+    procedure, pass(this), public  :: split                    => split_b_spline_plane               !< split a plane patch directly without generic spline knot insertion
+
+    procedure, pass(this), public  :: normal_plane                                                    !< calculate the normal vector of the plane
+    procedure, pass(this), public  :: reference_point          => get_plane_reference_point           !< get the reference point of the surface in case it is a plane
+
+    generic, public :: create => create_datum_plane
+    generic, public :: normal => normal_plane
+  end type b_spline_plane
 
 contains
 
@@ -1038,28 +1061,25 @@ contains
   !>@brief   Split a B-spline surface
   !!         The returned surface patches are re-parameterized to the interval [0,1] in the split direction.
   !!@author  Johannes Rieke
-  !!@version 0.1
-  !!@date    07.05.2026
   !####################################################################################################
   subroutine split_b_spline_surface(this, para, direction, surface_left, surface_right)
     implicit none
     ! parameter
-    class(b_spline_surface), intent(in)  :: this           !< b-spline surface class
-    real(rk)               , intent(in)  :: para           !< split parameter in the open interval (0,1)
-    character(len=*)       , intent(in)  :: direction      !< split direction: 'u' or 'v'
-    type(b_spline_surface) , intent(out) :: surface_left   !< first surface patch on [0,1]
-    type(b_spline_surface) , intent(out) :: surface_right  !< second surface patch on [0,1]
+    class(b_spline_surface), intent(in)                      :: this           !< b-spline surface class
+    real(rk)               , intent(in)                      :: para           !< split parameter in the open interval (0,1)
+    character(len=*)       , intent(in)                      :: direction      !< split direction: 'u' or 'v'
+    class(b_spline_surface), allocatable, intent(out)        :: surface_left   !< first surface patch on [0,1]
+    class(b_spline_surface), allocatable, intent(out)        :: surface_right  !< second surface patch on [0,1]
 
     ! locals
-    type(b_spline_surface) :: refined_surface
-    integer                :: multiplicity
-    integer                :: insertions
-    integer                :: left_num_cpoints
-    integer                :: right_num_cpoints
-    integer                :: left_num_knots
-    integer                :: right_num_knots
-    integer                :: cpoint_rows
-    character              :: dir
+    class(b_spline_surface), allocatable :: refined_surface
+    integer                              :: multiplicity
+    integer                              :: insertions
+    integer                              :: left_num_cpoints
+    integer                              :: right_num_cpoints
+    integer                              :: left_num_knots
+    integer                              :: right_num_knots
+    character                            :: dir
 
     if (para <= eps .or. para >= 1.0_rk-eps) then
       write(*,'("split_b_spline_surface: split parameter must be in the open interval (0,1): para = ",ES16.8)') para
@@ -1074,21 +1094,8 @@ contains
     end if
 
     dir = direction(1:1)
-    cpoint_rows = size(this%c_points,dim=1)
-
-    surface_left%shape_type   = 2
-    surface_left%rational     = this%rational
-    surface_left%fo_end_deriv = .false.
-    surface_left%dimension    = this%dimension
-    surface_left%degree       = this%degree
-    surface_left%order        = this%order
-
-    surface_right%shape_type   = 2
-    surface_right%rational     = this%rational
-    surface_right%fo_end_deriv = .false.
-    surface_right%dimension    = this%dimension
-    surface_right%degree       = this%degree
-    surface_right%order        = this%order
+    surface_left = this
+    surface_right = this
 
     if (dir == 'u' .or. dir == 'U') then
       multiplicity = count(abs(this%knot_vector%u-para) <= eps)
@@ -1102,14 +1109,9 @@ contains
 
       surface_left%num_cpoints  = [left_num_cpoints, this%num_cpoints(2)]
       surface_left%num_knots    = [left_num_knots, this%num_knots(2)]
-      allocate(surface_left%parameter_list%u(left_num_cpoints))
-      allocate(surface_left%parameter_list%v(this%num_cpoints(2)))
-      allocate(surface_left%knot_vector%u(left_num_knots))
-      allocate(surface_left%knot_vector%v(this%num_knots(2)))
-      allocate(surface_left%c_points(cpoint_rows, left_num_cpoints, this%num_cpoints(2)))
       surface_left%c_points = refined_surface%c_points(:,1:left_num_cpoints,:)
-      surface_left%knot_vector%u(1:left_num_cpoints) = refined_surface%knot_vector%u(1:left_num_cpoints)
-      surface_left%knot_vector%u(left_num_cpoints+1:left_num_knots) = para
+      surface_left%knot_vector%u = [refined_surface%knot_vector%u(1:left_num_cpoints), &
+                                    (para, multiplicity = 1, this%order(1))]
       surface_left%knot_vector%u = surface_left%knot_vector%u/para
       surface_left%knot_vector%v = this%knot_vector%v
       surface_left%parameter_list%u = get_greville_from_knot_vector(this%degree(1), left_num_cpoints, surface_left%knot_vector%u)
@@ -1121,15 +1123,10 @@ contains
 
       surface_right%num_cpoints = [right_num_cpoints, this%num_cpoints(2)]
       surface_right%num_knots   = [right_num_knots, this%num_knots(2)]
-      allocate(surface_right%parameter_list%u(right_num_cpoints))
-      allocate(surface_right%parameter_list%v(this%num_cpoints(2)))
-      allocate(surface_right%knot_vector%u(right_num_knots))
-      allocate(surface_right%knot_vector%v(this%num_knots(2)))
-      allocate(surface_right%c_points(cpoint_rows, right_num_cpoints, this%num_cpoints(2)))
       surface_right%c_points = refined_surface%c_points(:,left_num_cpoints:refined_surface%num_cpoints(1),:)
-      surface_right%knot_vector%u(1:this%order(1)) = para
-      surface_right%knot_vector%u(this%order(1)+1:right_num_knots) = &
-        refined_surface%knot_vector%u(refined_surface%num_knots(1)-right_num_cpoints+1:refined_surface%num_knots(1))
+      surface_right%knot_vector%u = [(para, multiplicity = 1, this%order(1)), &
+                                     refined_surface%knot_vector%u(refined_surface%num_knots(1)-right_num_cpoints+1: &
+                                                                   refined_surface%num_knots(1))]
       surface_right%knot_vector%u = (surface_right%knot_vector%u-para)/(1.0_rk-para)
       surface_right%knot_vector%v = this%knot_vector%v
       surface_right%parameter_list%u = get_greville_from_knot_vector(this%degree(1), right_num_cpoints, surface_right%knot_vector%u)
@@ -1151,15 +1148,10 @@ contains
 
       surface_left%num_cpoints  = [this%num_cpoints(1), left_num_cpoints]
       surface_left%num_knots    = [this%num_knots(1), left_num_knots]
-      allocate(surface_left%parameter_list%u(this%num_cpoints(1)))
-      allocate(surface_left%parameter_list%v(left_num_cpoints))
-      allocate(surface_left%knot_vector%u(this%num_knots(1)))
-      allocate(surface_left%knot_vector%v(left_num_knots))
-      allocate(surface_left%c_points(cpoint_rows, this%num_cpoints(1), left_num_cpoints))
       surface_left%c_points = refined_surface%c_points(:,:,1:left_num_cpoints)
       surface_left%knot_vector%u = this%knot_vector%u
-      surface_left%knot_vector%v(1:left_num_cpoints) = refined_surface%knot_vector%v(1:left_num_cpoints)
-      surface_left%knot_vector%v(left_num_cpoints+1:left_num_knots) = para
+      surface_left%knot_vector%v = [refined_surface%knot_vector%v(1:left_num_cpoints), &
+                                    (para, multiplicity = 1, this%order(2))]
       surface_left%knot_vector%v = surface_left%knot_vector%v/para
       if (allocated(this%parameter_list%u)) then
         surface_left%parameter_list%u = this%parameter_list%u
@@ -1170,16 +1162,11 @@ contains
 
       surface_right%num_cpoints = [this%num_cpoints(1), right_num_cpoints]
       surface_right%num_knots   = [this%num_knots(1), right_num_knots]
-      allocate(surface_right%parameter_list%u(this%num_cpoints(1)))
-      allocate(surface_right%parameter_list%v(right_num_cpoints))
-      allocate(surface_right%knot_vector%u(this%num_knots(1)))
-      allocate(surface_right%knot_vector%v(right_num_knots))
-      allocate(surface_right%c_points(cpoint_rows, this%num_cpoints(1), right_num_cpoints))
       surface_right%c_points = refined_surface%c_points(:,:,left_num_cpoints:refined_surface%num_cpoints(2))
       surface_right%knot_vector%u = this%knot_vector%u
-      surface_right%knot_vector%v(1:this%order(2)) = para
-      surface_right%knot_vector%v(this%order(2)+1:right_num_knots) = &
-        refined_surface%knot_vector%v(refined_surface%num_knots(2)-right_num_cpoints+1:refined_surface%num_knots(2))
+      surface_right%knot_vector%v = [(para, multiplicity = 1, this%order(2)), &
+                                     refined_surface%knot_vector%v(refined_surface%num_knots(2)-right_num_cpoints+1: &
+                                                                   refined_surface%num_knots(2))]
       surface_right%knot_vector%v = (surface_right%knot_vector%v-para)/(1.0_rk-para)
       if (allocated(this%parameter_list%u)) then
         surface_right%parameter_list%u = this%parameter_list%u
@@ -1196,6 +1183,89 @@ contains
 
     return
   end subroutine split_b_spline_surface
+
+
+  !####################################################################################################
+  !>@brief   Split a degree-1 plane patch directly by linear interpolation of its corner control points.
+  !!         This avoids the generic knot-insertion based surface split for the special case of planes.
+  !!@author  Johannes Rieke
+  !####################################################################################################
+  subroutine split_b_spline_plane(this, para, direction, surface_left, surface_right)
+    implicit none
+    class(b_spline_plane)  , intent(in)                      :: this           !< plane patch
+    real(rk)               , intent(in)                      :: para           !< split parameter in the open interval (0,1)
+    character(len=*)       , intent(in)                      :: direction      !< split direction: 'u' or 'v'
+    class(b_spline_surface), allocatable, intent(out)        :: surface_left   !< first surface patch on [0,1]
+    class(b_spline_surface), allocatable, intent(out)        :: surface_right  !< second surface patch on [0,1]
+
+    character    :: dir
+    real(rk)     :: q0(size(this%c_points,1))
+    real(rk)     :: q1(size(this%c_points,1))
+
+    if (para <= eps .or. para >= 1.0_rk-eps) then
+      write(*,'("split_b_spline_plane: split parameter must be in the open interval (0,1): para = ",ES16.8)') para
+      read(*,*)
+      stop
+    end if
+
+    if (.not. allocated(this%c_points)) then
+      write(*,'("split_b_spline_plane: control points must be available before splitting! Abort!")')
+      read(*,*)
+      stop
+    end if
+
+    dir = direction(1:1)
+
+    surface_left = this
+    surface_right = this
+
+    surface_left%parameter_list%u = [0.0_rk, 1.0_rk]
+    surface_left%parameter_list%v = [0.0_rk, 1.0_rk]
+    surface_left%knot_vector%u = [0.0_rk, 0.0_rk, 1.0_rk, 1.0_rk]
+    surface_left%knot_vector%v = [0.0_rk, 0.0_rk, 1.0_rk, 1.0_rk]
+
+    surface_right%parameter_list%u = [0.0_rk, 1.0_rk]
+    surface_right%parameter_list%v = [0.0_rk, 1.0_rk]
+    surface_right%knot_vector%u = [0.0_rk, 0.0_rk, 1.0_rk, 1.0_rk]
+    surface_right%knot_vector%v = [0.0_rk, 0.0_rk, 1.0_rk, 1.0_rk]
+
+    if (dir == 'u' .or. dir == 'U') then
+      q0 = (1.0_rk-para)*this%c_points(:,1,1) + para*this%c_points(:,2,1)
+      q1 = (1.0_rk-para)*this%c_points(:,1,2) + para*this%c_points(:,2,2)
+
+      surface_left%c_points(:,1,1)  = this%c_points(:,1,1)
+      surface_left%c_points(:,2,1)  = q0
+      surface_left%c_points(:,1,2)  = this%c_points(:,1,2)
+      surface_left%c_points(:,2,2)  = q1
+
+      surface_right%c_points(:,1,1) = q0
+      surface_right%c_points(:,2,1) = this%c_points(:,2,1)
+      surface_right%c_points(:,1,2) = q1
+      surface_right%c_points(:,2,2) = this%c_points(:,2,2)
+
+    else if (dir == 'v' .or. dir == 'V') then
+      q0 = (1.0_rk-para)*this%c_points(:,1,1) + para*this%c_points(:,1,2)
+      q1 = (1.0_rk-para)*this%c_points(:,2,1) + para*this%c_points(:,2,2)
+
+      surface_left%c_points(:,1,1)  = this%c_points(:,1,1)
+      surface_left%c_points(:,2,1)  = this%c_points(:,2,1)
+      surface_left%c_points(:,1,2)  = q0
+      surface_left%c_points(:,2,2)  = q1
+
+      surface_right%c_points(:,1,1) = q0
+      surface_right%c_points(:,2,1) = q1
+      surface_right%c_points(:,1,2) = this%c_points(:,1,2)
+      surface_right%c_points(:,2,2) = this%c_points(:,2,2)
+
+    else
+      write(*,'("split_b_spline_plane: direction must be ''u'' or ''v''! Abort!")')
+      read(*,*)
+      stop
+    end if
+
+    return
+  end subroutine split_b_spline_plane
+
 
   !####################################################################################################
   !>@brief   Calculates the surface area of a B-spline surface.
@@ -1506,11 +1576,11 @@ contains
     real(rk), optional     , intent(in)            :: v_hi        !< Optional upper v bound of sub-patch (default 1)
 
     ! locals
-    type(b_spline_surface) :: sub_patch, tmp, next_patch
-    integer                :: i, j, n_rows
-    real(rk)               :: cp(3)
-    logical                :: need_sub
-    real(rk)               :: lo_u, hi_u, lo_v, hi_v
+    class(b_spline_surface), allocatable :: sub_patch, tmp, next_patch
+    integer                              :: i, j, n_rows
+    real(rk)                             :: cp(3)
+    logical                              :: need_sub
+    real(rk)                             :: lo_u, hi_u, lo_v, hi_v
 
     if (.not. allocated(this%c_points)) then
       write(*,'("compute_surface_bbox: control points not allocated! Abort!")')
@@ -1593,11 +1663,11 @@ contains
   subroutine create_datum_plane(this, reference_point, normal, dimensions, rational)
     use FLIES_aux_math, only: cross_product
     implicit none
-    class(b_spline_surface), intent(inout)           :: this               !< datum plane object
-    real(rk)               , intent(in   )           :: reference_point(3) !< point located on the plane
-    real(rk)               , intent(in   )           :: normal(3)          !< plane normal, does not need to be normalized
-    real(rk)               , intent(in   )           :: dimensions(2)      !< absolute dimensions in local u and v
-    logical                , intent(in   ), optional :: rational           !< create a rational surface representation if true
+    class(b_spline_plane), intent(inout)           :: this               !< datum plane object
+    real(rk)             , intent(in   )           :: reference_point(3) !< point located on the plane
+    real(rk)             , intent(in   )           :: normal(3)          !< plane normal, does not need to be normalized
+    real(rk)             , intent(in   )           :: dimensions(2)      !< absolute dimensions in local u and v
+    logical              , intent(in   ), optional :: rational           !< create a rational surface representation if true
 
     logical  :: is_rational
     real(rk) :: plane_normal(3)
@@ -1651,7 +1721,6 @@ contains
     if (allocated(this%knot_vector%v   )) deallocate(this%knot_vector%v)
     if (allocated(this%c_points        )) deallocate(this%c_points)
 
-    this%is_plane_flag= .true.
     this%shape_type   = 2
     this%rational     = is_rational
     this%fo_end_deriv = .false.
@@ -1686,61 +1755,72 @@ contains
   !##################################################################################################
   !>@brief Returns true, if it is a plane
   !##################################################################################################
-  pure function is_plane_b_spline_surface(this) result(is_plane)
+  pure function is_plane(this)
     implicit none
-    class(b_spline_surface), intent(in) :: this
-    logical                             :: is_plane
-    is_plane = this%is_plane_flag
-  end function is_plane_b_spline_surface
+    class(b_spline_surface), intent(in) :: this     !< b-spline surface or plane object
+    logical                             :: is_plane !< true if it is a plane, false otherwise
+
+    select type (this)
+    type is (b_spline_plane)
+      is_plane = .true.
+    class default
+      is_plane = .false.
+    end select
+
+  end function is_plane
 
 
   !##################################################################################################
-  !< calculate the normal vector of the surface at given parameters u and v
+  !< calculate the normal vector of the plane
   !##################################################################################################
-  function  get_plane_normal(this) result(normal)
+  function  normal_plane(this) result(normal)
   use FLIES_aux_math, only: vector_norm, cross_product
     implicit none
-    class(b_spline_surface), intent(in) :: this
-    real(rk)                            :: normal(3)
+    class(b_spline_plane), intent(in) :: this       !< b-spline plane object
+    real(rk)                          :: normal(3)  !< normalized plane normal
 
     ! locals
     real(rk) :: deriv_u(3), deriv_v(3)
 
-    if (.not. this%is_plane_flag) then
-      write(*,'("get_plane_normal: surface is not a plane! Abort!")')
-      read(*,*)
-      stop
-    end if
-
-    ! since it is a plane, we can evaluate the derivatives at any point, here at (0,0)
-    call evaluate_surface_derivatives(this, 0.0_rk, 0.0_rk, deriv_u, deriv_v)
+    ! since it is a plane, we can directly use the control points
+    deriv_u = this%c_points(1:3,2,1) - this%c_points(1:3,1,1)
+    deriv_v = this%c_points(1:3,1,2) - this%c_points(1:3,1,1)
     normal = vector_norm(cross_product(deriv_u, deriv_v))
 
-  end function get_plane_normal
+  end function normal_plane
+
+
+  !##################################################################################################
+  !< calculate the normal vector of the plane at given parameters u and v
+  !##################################################################################################
+  function  normal_surface(this, u, v) result(normal)
+  use FLIES_aux_math, only: vector_norm, cross_product
+    implicit none
+    class(b_spline_surface), intent(in) :: this        !< b-spline surface object
+    real(rk), intent(in)                :: u           !< u parameter in [0,1]
+    real(rk), intent(in)                :: v           !< v parameter in [0,1]
+    real(rk)                            :: normal(3)   !< normalized surface normal at (u,v)
+
+    ! locals
+    real(rk) :: deriv_u(3), deriv_v(3)
+
+    call evaluate_surface_derivatives(this, u, v, deriv_u, deriv_v)
+    normal = vector_norm(cross_product(deriv_u, deriv_v))
+
+  end function normal_surface
 
   !##################################################################################################
   !< get the reference point of the surface in case it is a plane
   !##################################################################################################
   function get_plane_reference_point(this) result(reference_point)
     implicit none
-    class(b_spline_surface), intent(in) :: this
-    real(rk)                            :: reference_point(3)
+    class(b_spline_plane), intent(in) :: this
+    real(rk)                          :: reference_point(3)
 
-    ! locals
-    real(rk) :: pnt(3,4)
-
-    if (.not. this%is_plane_flag) then
-      write(*,'("get_plane_normal: surface is not a plane! Abort!")')
-      read(*,*)
-      stop
-    end if
-
-    pnt(:,1) = this%evaluate(0.0_rk, 0.0_rk)
-    pnt(:,2) = this%evaluate(0.0_rk, 1.0_rk)
-    pnt(:,3) = this%evaluate(1.0_rk, 0.0_rk)
-    pnt(:,4) = this%evaluate(1.0_rk, 1.0_rk)
-
-    reference_point = 0.25_rk * (pnt(:,1) + pnt(:,2) + pnt(:,3) + pnt(:,4))
+    reference_point = 0.25_rk * (this%c_points(1:3,1,1) + &
+                                 this%c_points(1:3,1,2) + &
+                                 this%c_points(1:3,2,1) + &
+                                 this%c_points(1:3,2,2)   )
 
   end function get_plane_reference_point
 
@@ -1780,11 +1860,11 @@ contains
     use FLIES_aux_math, only : transformation_matrix_4x4, is_eye
     implicit none
     ! parameters
-    class(b_spline_surface), intent(in) :: this            !< input surface
-    real(rk), optional,      intent(in) :: rot_angles(3)   !< rotation angles /rad: (1) about Z, (2) about Y, (3) about X
-    real(rk), optional,      intent(in) :: trans(3)        !< translation [tx, ty, tz]
-    real(rk), optional,      intent(in) :: scale_factor(3) !< non-uniform scale factors [sx, sy, sz]
-    type(b_spline_surface)              :: transformed     !< transformed copy of the surface
+    class(b_spline_surface), intent(in)  :: this            !< input surface
+    real(rk), optional,      intent(in)  :: rot_angles(3)   !< rotation angles /rad: (1) about Z, (2) about Y, (3) about X
+    real(rk), optional,      intent(in)  :: trans(3)        !< translation [tx, ty, tz]
+    real(rk), optional,      intent(in)  :: scale_factor(3) !< non-uniform scale factors [sx, sy, sz]
+    class(b_spline_surface), allocatable :: transformed     !< transformed copy of the surface
 
     ! locals
     integer  :: i, j
@@ -1834,16 +1914,14 @@ contains
   !####################################################################################################
   function swap_uv_b_spline_surface(this) result(swapped)
     implicit none
-    class(b_spline_surface), intent(in) :: this    !< input surface
-    type(b_spline_surface)              :: swapped !< copy with u and v swapped
+    class(b_spline_surface), intent(in)  :: this    !< input surface
+    class(b_spline_surface), allocatable :: swapped !< copy with u and v swapped
 
     ! locals
     integer :: d
 
-    swapped%shape_type   = this%shape_type
-    swapped%rational     = this%rational
-    swapped%fo_end_deriv = this%fo_end_deriv
-    swapped%dimension    = this%dimension
+    ! create a full copy of the surface first, then swap the relevant attributes
+    swapped = this
 
     ! swap degree, order, knot counts and control point counts
     swapped%degree     = [this%degree(2),     this%degree(1)    ]
@@ -1852,15 +1930,20 @@ contains
     swapped%num_cpoints= [this%num_cpoints(2),this%num_cpoints(1)]
 
     ! swap knot vectors
+    deallocate(swapped%knot_vector%u)
+    deallocate(swapped%knot_vector%v)
     if (allocated(this%knot_vector%u)) allocate(swapped%knot_vector%v, source=this%knot_vector%u)
     if (allocated(this%knot_vector%v)) allocate(swapped%knot_vector%u, source=this%knot_vector%v)
 
     ! swap parameter lists
+    deallocate(swapped%parameter_list%u)
+    deallocate(swapped%parameter_list%v)
     if (allocated(this%parameter_list%u)) allocate(swapped%parameter_list%v, source=this%parameter_list%u)
     if (allocated(this%parameter_list%v)) allocate(swapped%parameter_list%u, source=this%parameter_list%v)
 
     ! transpose control point net: c_points(dim,i,j) -> c_points(dim,j,i)
     if (allocated(this%c_points)) then
+      deallocate(swapped%c_points)
       allocate(swapped%c_points(size(this%c_points,1), this%num_cpoints(2), this%num_cpoints(1)))
 !$omp parallel do default(none) private(d) shared(this, swapped)
       do d = 1, size(this%c_points,1)
@@ -1892,7 +1975,7 @@ contains
     implicit none
     class(b_spline_surface), intent(in)           :: this      !< input surface
     character(len=*),        intent(in), optional :: direction !< 'u', 'v', or 'uv' (default)
-    type(b_spline_surface)                        :: rev       !< reversed copy
+    class(b_spline_surface), allocatable          :: rev       !< reversed copy
 
     ! locals
     character(len=2) :: dir

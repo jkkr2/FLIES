@@ -24,20 +24,20 @@ program example_sp_intersection
   use FLIES_precision        , only: rk
   use example_data           , only: get_example_data
   use FLIES_core_curve       , only: b_spline_curve
-  use FLIES_core_surface     , only: b_spline_surface
+  use FLIES_core_surface     , only: b_spline_surface, b_spline_plane
   use FLIES_core_intersection, only: intersect_surface_plane
-  use FLIES_export           , only: export_to_iges_curve, export_to_iges_surface, &
+  use FLIES_export           , only: export_to_iges_curve, export_to_iges, &
                                      export_curve_points_to_vtk
 
   implicit none
 
   ! Surface geometry
-  class(b_spline_surface), allocatable :: my_surface
+  type(b_spline_surface)    :: my_surface
   integer                   :: degree_s(2)
   real(rk), allocatable     :: surface_points(:,:,:)
 
   ! Datum plane
-  type(b_spline_surface) :: my_plane_tmp
+  type(b_spline_plane)      :: my_plane_tmp
 
   ! Intersection results
   type(b_spline_curve)      :: inter_curve
@@ -66,7 +66,6 @@ program example_sp_intersection
   write(*,'(A)') 'Step 1: Creating wavy B-spline surface...'
 
   call get_example_data(example_surface=1, surface_points=surface_points, degree_s=degree_s)
-  allocate(b_spline_surface :: my_surface)
   call my_surface%create(degree=degree_s, grid_points=surface_points)
 
   write(*,'(A,2I4)')    '  - Surface degree (u,v):            ', my_surface%degree
@@ -83,7 +82,7 @@ program example_sp_intersection
   ! ==========================================================================
   write(*,'(A)') 'Step 2: Creating datum plane (tilted through surface interior)...'
 
-  call my_plane_tmp%create_datum_plane( &
+  call my_plane_tmp%create( &
     reference_point = [10.0_rk, 5.0_rk, 1.0_rk], &
     normal          = [0.0_rk, 0.3_rk, 1.0_rk],   &
     dimensions      = [25.0_rk, 25.0_rk]          )
@@ -211,10 +210,8 @@ program example_sp_intersection
   write(*,'(A)') 'Step 6: Exporting geometry...'
 
   ! Export surface and plane together as an IGES surface file
-  allocate(srf_array(2))
-  srf_array(1) = my_surface
-  srf_array(2) = my_plane_tmp
-  call export_to_iges_surface(srf_array, 'sp_intersection_geometry')
+  call export_to_iges(my_surface, 'sp_intersection_surface')
+  call export_to_iges(my_plane_tmp, 'sp_intersection_plane')
   write(*,'(A)') '  - Surface + plane exported to sp_intersection_geometry.iges'
 
   ! Export intersection curve as IGES

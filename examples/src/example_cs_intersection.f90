@@ -7,8 +7,6 @@
 !! 4. Displaying results and verifying accuracy
 !!
 !!@author Johannes Rieke
-!!@version 0.1
-!!@date 2024
 !####################################################################################################
 program example_cs_intersection
   use FLIES_precision         , only: rk

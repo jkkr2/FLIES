@@ -30,7 +30,7 @@
 module FLIES_core_intersection
   use FLIES_precision    , only: rk, eps
   use FLIES_core_curve   , only: b_spline_curve
-  use FLIES_core_surface , only: b_spline_surface
+  use FLIES_core_surface , only: b_spline_surface, b_spline_plane
   implicit none
 
   private
@@ -54,10 +54,10 @@ contains
   function bbox_intersects_plane(bbox_min, bbox_max, plane) result(intersects)
     implicit none
     ! parameters
-    real(rk),               intent(in) :: bbox_min(3) !< Minimum corner of bbox
-    real(rk),               intent(in) :: bbox_max(3) !< Maximum corner of bbox
-    type(b_spline_surface), intent(in) :: plane       !< The datum plane
-    logical                            :: intersects  !< True if bbox potentially intersects plane
+    real(rk),             intent(in) :: bbox_min(3) !< Minimum corner of bbox
+    real(rk),             intent(in) :: bbox_max(3) !< Maximum corner of bbox
+    type(b_spline_plane), intent(in) :: plane       !< The datum plane
+    logical                          :: intersects  !< True if bbox potentially intersects plane
 
     ! local
     real(rk) :: corners(3, 8), dist(8)
@@ -67,7 +67,7 @@ contains
 
     intersects = .false.
 
-    if (.not. plane%is_plane_flag) then
+    if (.not. plane%is_plane()) then
       write(*,'("The provided surface is not a plane. Aborting intersection check.")')
       return
     end if
@@ -629,7 +629,7 @@ contains
                                                    max_hits, num_hits)
     implicit none
     class(b_spline_curve),   intent(in)    :: curve
-    class(b_spline_surface), intent(in)    :: plane
+    class(b_spline_plane),   intent(in)    :: plane
     real(rk),                intent(in)    :: p_normal(3)
     real(rk),                intent(in)    :: p_ref(3)
     real(rk),                intent(in)    :: u_left
@@ -780,7 +780,7 @@ contains
 
     ! parameters
     class(b_spline_curve),        intent(in)    :: curve            !< The B-spline curve to intersect
-    class(b_spline_surface),      intent(in)    :: plane            !< The datum plane surface to intersect with
+    class(b_spline_plane),        intent(in)    :: plane            !< The datum plane surface to intersect with
     real(rk), allocatable,        intent(out)   :: points(:,:)      !< Array of intersection point coordinates (3, n_intersect)
     real(rk), allocatable,        intent(out)   :: par_curve(:)     !< Array of curve parameters t at intersections (n_intersect)
     real(rk), allocatable,        intent(out)   :: par_surface(:,:) !< Array of surface parameters (u,v) - not used for plane (2, n_intersect)
@@ -806,7 +806,7 @@ contains
     real(rk)              :: tol, u_start, u_end, du, gtol, u_leaf_tol
     real(rk)              :: p_normal(3), p_ref(3)
 
-    if (.not. plane%is_plane_flag) then
+    if (.not. plane%is_plane()) then
       write(*,'("intersect_surface_plane: plane is not a plane! Abort!")')
       read(*,*)
       stop
@@ -1703,7 +1703,7 @@ contains
 
     ! parameters
     type(b_spline_surface),    intent(in)            :: surface          !< The B-spline surface to intersect
-    type(b_spline_surface),    intent(in)            :: plane            !< The datum plane to intersect with
+    type(b_spline_plane),      intent(in)            :: plane            !< The datum plane to intersect with
     type(b_spline_curve),      intent(out)           :: inter_curve      !< Intersection curve (B-spline, degree 3)
     integer,                   intent(out)           :: status           !< 0=success, 1=no intersections, <0=error
     integer,                   intent(out), optional :: n_intersect      !< Number of intersection points found
