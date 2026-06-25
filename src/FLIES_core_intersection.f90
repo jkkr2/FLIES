@@ -152,10 +152,10 @@ contains
   !####################################################################################################
   function estimate_curve_plane_subdivisions(curve, base_num_subdiv, geom_tol) result(num_subdiv)
     implicit none
-    class(b_spline_curve), intent(in) :: curve
-    integer,               intent(in) :: base_num_subdiv
-    real(rk),              intent(in) :: geom_tol
-    integer                           :: num_subdiv
+    type(b_spline_curve), intent(in) :: curve
+    integer,              intent(in) :: base_num_subdiv
+    real(rk),             intent(in) :: geom_tol
+    integer                          :: num_subdiv
 
     integer, parameter :: NUM_PROBE = 17
     integer, parameter :: MAX_SUBDIV = 4096
@@ -420,7 +420,7 @@ contains
   !####################################################################################################
   function eval_curve_plane_distance(curve, p_normal, p_ref, para) result(dist)
     implicit none
-    class(b_spline_curve), intent(in) :: curve
+    type(b_spline_curve),  intent(in) :: curve
     real(rk),              intent(in) :: p_normal(3)
     real(rk),              intent(in) :: p_ref(3)
     real(rk),              intent(in) :: para
@@ -435,7 +435,7 @@ contains
   !####################################################################################################
   function eval_curve_plane_distance_deriv(curve, p_normal, para) result(dist_deriv)
     implicit none
-    class(b_spline_curve), intent(in) :: curve
+    type(b_spline_curve),  intent(in) :: curve
     real(rk),              intent(in) :: p_normal(3)
     real(rk),              intent(in) :: para
     real(rk)                          :: dist_deriv
@@ -450,7 +450,7 @@ contains
   subroutine refine_curve_plane_root(curve, p_normal, p_ref, u_left_in, u_right_in, &
                                      tol, gtol, max_iter, u_root, converged)
     implicit none
-    class(b_spline_curve), intent(in)  :: curve
+    type(b_spline_curve),  intent(in)  :: curve
     real(rk),              intent(in)  :: p_normal(3)
     real(rk),              intent(in)  :: p_ref(3)
     real(rk),              intent(in)  :: u_left_in
@@ -531,7 +531,7 @@ contains
   subroutine refine_curve_plane_stationary(curve, p_normal, u_left_in, u_right_in, &
                                            tol, max_iter, u_stat, converged)
     implicit none
-    class(b_spline_curve), intent(in)  :: curve
+    type(b_spline_curve),  intent(in)  :: curve
     real(rk),              intent(in)  :: p_normal(3)
     real(rk),              intent(in)  :: u_left_in
     real(rk),              intent(in)  :: u_right_in
@@ -593,7 +593,7 @@ contains
   subroutine append_curve_plane_intersection(curve, u_new, u_intersections, max_hits, num_hits, &
                                              param_tol, geom_tol)
     implicit none
-    class(b_spline_curve), intent(in)    :: curve
+    type(b_spline_curve),  intent(in)    :: curve
     real(rk),              intent(in)    :: u_new
     integer,               intent(in)    :: max_hits
     integer,               intent(inout) :: num_hits
@@ -628,8 +628,8 @@ contains
                                                    tol, gtol, max_iter, bbox_check, u_intersections, &
                                                    max_hits, num_hits)
     implicit none
-    class(b_spline_curve),   intent(in)    :: curve
-    class(b_spline_plane),   intent(in)    :: plane
+    type(b_spline_curve),    intent(in)    :: curve
+    type(b_spline_plane),    intent(in)    :: plane
     real(rk),                intent(in)    :: p_normal(3)
     real(rk),                intent(in)    :: p_ref(3)
     real(rk),                intent(in)    :: u_left
@@ -779,8 +779,8 @@ contains
     implicit none
 
     ! parameters
-    class(b_spline_curve),        intent(in)    :: curve            !< The B-spline curve to intersect
-    class(b_spline_plane),        intent(in)    :: plane            !< The datum plane surface to intersect with
+    type(b_spline_curve),         intent(in)    :: curve            !< The B-spline curve to intersect
+    type(b_spline_plane),         intent(in)    :: plane            !< The datum plane surface to intersect with
     real(rk), allocatable,        intent(out)   :: points(:,:)      !< Array of intersection point coordinates (3, n_intersect)
     real(rk), allocatable,        intent(out)   :: par_curve(:)     !< Array of curve parameters t at intersections (n_intersect)
     real(rk), allocatable,        intent(out)   :: par_surface(:,:) !< Array of surface parameters (u,v) - not used for plane (2, n_intersect)
@@ -1308,13 +1308,14 @@ contains
                                        param_tol, geom_tol) result(is_duplicate)
     implicit none
     ! parameters
-    class(b_spline_curve), intent(in) :: curve         !< The B-spline curve
-    real(rk),              intent(in) :: t_new         !< New curve parameter
-    real(rk),              intent(in) :: t_existing(:) !< Array of existing curve parameters
-    integer,               intent(in) :: n_existing    !< Number of existing intersections
-    real(rk),              intent(in) :: param_tol     !< Parameter tolerance
-    real(rk),              intent(in) :: geom_tol      !< Geometric tolerance (will be multiplied by 10)
-    logical                           :: is_duplicate  !< True if new point is a duplicate
+    type(b_spline_curve), intent(in) :: curve         !< The B-spline curve
+    real(rk),             intent(in) :: t_new         !< New curve parameter
+    real(rk),             intent(in) :: t_existing(:) !< Array of existing curve parameters
+    integer,              intent(in) :: n_existing    !< Number of existing intersections
+    real(rk),             intent(in) :: param_tol     !< Parameter tolerance
+    real(rk),             intent(in) :: geom_tol      !< Geometric tolerance (will be multiplied by 10)
+    logical                          :: is_duplicate  !< True if new point is a duplicate
+
     ! local variables
     integer  :: i
     real(rk) :: p_new(3), p_existing(3), dist
@@ -1425,15 +1426,15 @@ contains
   subroutine refine_surface_plane_seed(surface, p_normal, p_ref, u_curr, v_curr, &
                                        tol, gtol, max_iter, converged)
     implicit none
-    type(b_spline_surface), intent(in)    :: surface
-    real(rk),               intent(in)    :: p_normal(3)
-    real(rk),               intent(in)    :: p_ref(3)
-    real(rk),               intent(inout) :: u_curr
-    real(rk),               intent(inout) :: v_curr
-    real(rk),               intent(in)    :: tol
-    real(rk),               intent(in)    :: gtol
-    integer,                intent(in)    :: max_iter
-    logical,                intent(out)   :: converged
+    type(b_spline_surface), intent(in)    :: surface      !< input surface to refine
+    real(rk),               intent(in)    :: p_normal(3)  !< normal vector of the plane
+    real(rk),               intent(in)    :: p_ref(3)     !< reference point on the plane
+    real(rk),               intent(inout) :: u_curr       !< current u parameter (will be updated)
+    real(rk),               intent(inout) :: v_curr       !< current v parameter (will be updated)
+    real(rk),               intent(in)    :: tol          !< tolerance for Newton convergence
+    real(rk),               intent(in)    :: gtol         !< geometric tolerance for "on plane" check
+    integer,                intent(in)    :: max_iter     !< maximum number of Newton iterations
+    logical,                intent(out)   :: converged    !< true if convergence achieved
 
     integer, parameter :: MAX_BACKTRACK = 3
 
@@ -1488,22 +1489,22 @@ contains
                                        tol, gtol, max_iter, dup_tol_u, dup_tol_v, &
                                        u_buf, v_buf, pt_buf, max_results, num_found, node_idx)
     implicit none
-    type(b_spline_surface), intent(in)    :: surface
-    real(rk),               intent(in)    :: p_normal(3)
-    real(rk),               intent(in)    :: p_ref(3)
-    real(rk),               intent(in)    :: u_seed
-    real(rk),               intent(in)    :: v_seed
-    real(rk),               intent(in)    :: tol
-    real(rk),               intent(in)    :: gtol
-    integer,                intent(in)    :: max_iter
-    real(rk),               intent(in)    :: dup_tol_u
-    real(rk),               intent(in)    :: dup_tol_v
-    integer,                intent(in)    :: max_results
-    integer,                intent(inout) :: num_found
-    real(rk),               intent(inout) :: u_buf(max_results)
-    real(rk),               intent(inout) :: v_buf(max_results)
-    real(rk),               intent(inout) :: pt_buf(3, max_results)
-    integer,                intent(out)   :: node_idx
+    type(b_spline_surface), intent(in)    :: surface                 !< input surface to intersect
+    real(rk),               intent(in)    :: p_normal(3)             !< normal vector of the plane
+    real(rk),               intent(in)    :: p_ref(3)                !< reference point on the plane
+    real(rk),               intent(in)    :: u_seed                  !< initial u parameter for seed
+    real(rk),               intent(in)    :: v_seed                  !< initial v parameter for seed
+    real(rk),               intent(in)    :: tol                     !< tolerance for Newton convergence
+    real(rk),               intent(in)    :: gtol                    !< geometric tolerance for "on plane" check
+    integer,                intent(in)    :: max_iter                !< maximum number of iterations for Newton method
+    real(rk),               intent(in)    :: dup_tol_u               !< duplicate tolerance in u direction
+    real(rk),               intent(in)    :: dup_tol_v               !< duplicate tolerance in v direction
+    integer,                intent(in)    :: max_results             !< maximum number of results
+    integer,                intent(inout) :: num_found               !< number of nodes found
+    real(rk),               intent(inout) :: u_buf(max_results)      !< buffer for u parameters
+    real(rk),               intent(inout) :: v_buf(max_results)      !< buffer for v parameters
+    real(rk),               intent(inout) :: pt_buf(3, max_results)  !< buffer for points
+    integer,                intent(out)   :: node_idx                !< index of the node
 
     logical  :: converged
     integer  :: k
@@ -1548,12 +1549,12 @@ contains
   subroutine order_surface_plane_nodes_by_segments(num_nodes, num_segments, seg_start, seg_end, &
                                                    order_idx, num_ordered)
     implicit none
-    integer, intent(in)  :: num_nodes
-    integer, intent(in)  :: num_segments
-    integer, intent(in)  :: seg_start(:)
-    integer, intent(in)  :: seg_end(:)
-    integer, intent(out) :: order_idx(:)
-    integer, intent(out) :: num_ordered
+    integer, intent(in)  :: num_nodes     !< number of nodes
+    integer, intent(in)  :: num_segments  !< number of segments
+    integer, intent(in)  :: seg_start(:)  !< start indices of segments
+    integer, intent(in)  :: seg_end(:)    !< end indices of segments
+    integer, intent(out) :: order_idx(:)  !< ordered indices of nodes
+    integer, intent(out) :: num_ordered   !< number of ordered nodes
 
     integer :: degree(num_nodes), adj(2, num_nodes)
     logical :: comp_marked(num_nodes)

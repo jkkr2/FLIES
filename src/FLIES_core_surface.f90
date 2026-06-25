@@ -81,10 +81,11 @@ module FLIES_core_surface
 
     contains
     procedure, pass(this), public  :: create_datum_plane                                              !< create the datum plane patch from point, normal and dimensions
-    procedure, pass(this), public  :: split                    => split_b_spline_plane               !< split a plane patch directly without generic spline knot insertion
 
     procedure, pass(this), public  :: normal_plane                                                    !< calculate the normal vector of the plane
     procedure, pass(this), public  :: reference_point          => get_plane_reference_point           !< get the reference point of the surface in case it is a plane
+
+    procedure, pass(this), public  :: split                    => split_b_spline_plane                !< split a plane patch directly without generic spline knot insertion
 
     generic, public :: create => create_datum_plane
     generic, public :: normal => normal_plane

@@ -14,7 +14,7 @@
 program example_intersection
   use FLIES_precision         , only: rk
   use FLIES_core_fitting      , only: b_spline_interpolation
-  use FLIES_core_surface      , only: b_spline_surface
+  use FLIES_core_surface      , only: b_spline_plane
   use FLIES_core_intersection , only: intersect_curve_plane
   use FLIES_export            , only: export_to_iges_curve, export_to_iges_surface, &
                                       export_curve_points_to_vtk
@@ -22,7 +22,7 @@ program example_intersection
   implicit none
 
   type(b_spline_interpolation) :: curve
-  type(b_spline_surface)       :: plane
+  type(b_spline_plane)         :: plane
   real(rk), allocatable        :: data_points(:,:)
   real(rk), allocatable        :: points(:,:)       ! Intersection points (3, n_intersect)
   real(rk), allocatable        :: par_curve(:)      ! Curve parameters (n_intersect)
@@ -68,9 +68,9 @@ program example_intersection
   ! ============================================================================
   write(*,'(A)') 'Step 2: Defining datum plane...'
 
-  call plane%create_datum_plane(reference_point=[0.0_rk, 0.0_rk, 0.0_rk], &
-                                normal=[0.0_rk, 1.0_rk, 0.0_rk], &
-                                dimensions=[10.0_rk, 10.0_rk])
+  call plane%create(reference_point=[0.0_rk, 0.0_rk, 0.0_rk], &
+                    normal=[0.0_rk, 1.0_rk, 0.0_rk], &
+                    dimensions=[10.0_rk, 10.0_rk])
 
   write(*,'(A,3F10.4)') '  - Plane reference point: ', plane%reference_point()
   write(*,'(A,3F10.4)') '  - Plane normal: ', plane%normal()
