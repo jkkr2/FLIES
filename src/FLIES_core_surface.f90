@@ -58,12 +58,13 @@ module FLIES_core_surface
     procedure, pass(this), public  :: remove_knot              => remove_knot_b_spline_surface        !< remove a knot r times from the surface in u- or v-direction
     procedure, pass(this), public  :: transform                => transform_b_spline_surface          !< returns a transformed copy of the surface
     procedure, pass(this), public  :: reverse                  => reverse_b_spline_surface            !< returns a copy with the parameterisation direction reversed in u, v, or both
-    procedure, pass(this), public  :: split                    => split_b_spline_surface              !< splits the surface at given parameters in u and v direction and returns the resulting four patches as new surfaces
+    procedure, pass(this), public  :: split_b_spline_surface                                          !< splits the surface at given parameters in u and v direction and returns the resulting four patches as new surfaces
     procedure, pass(this), public  :: swap_uv                  => swap_uv_b_spline_surface            !< returns a copy with u and v parameters swapped; geometry is identical
 
     generic, public :: create   => create_b_spline_surface
     generic, public :: evaluate => evaluate_surface_at_parameter, evaluate_surface_at_parameters
     generic, public :: normal   => normal_surface
+    generic, public :: split  => split_b_spline_surface
   end type b_spline_surface
 
 
@@ -85,10 +86,11 @@ module FLIES_core_surface
     procedure, pass(this), public  :: normal_plane                                                    !< calculate the normal vector of the plane
     procedure, pass(this), public  :: reference_point          => get_plane_reference_point           !< get the reference point of the surface in case it is a plane
 
-    procedure, pass(this), public  :: split                    => split_b_spline_plane                !< split a plane patch directly without generic spline knot insertion
+    procedure, pass(this), public  :: split_b_spline_plane                                            !< split a plane patch directly without generic spline knot insertion
 
     generic, public :: create => create_datum_plane
     generic, public :: normal => normal_plane
+    generic, public :: split  => split_b_spline_plane
   end type b_spline_plane
 
 contains
@@ -1066,11 +1068,11 @@ contains
   subroutine split_b_spline_surface(this, para, direction, surface_left, surface_right)
     implicit none
     ! parameter
-    class(b_spline_surface), intent(in)                      :: this           !< b-spline surface class
-    real(rk)               , intent(in)                      :: para           !< split parameter in the open interval (0,1)
-    character(len=*)       , intent(in)                      :: direction      !< split direction: 'u' or 'v'
-    class(b_spline_surface), allocatable, intent(out)        :: surface_left   !< first surface patch on [0,1]
-    class(b_spline_surface), allocatable, intent(out)        :: surface_right  !< second surface patch on [0,1]
+    class(b_spline_surface), intent(in   ) :: this           !< b-spline surface class
+    real(rk)               , intent(in   ) :: para           !< split parameter in the open interval (0,1)
+    character(len=*)       , intent(in   ) :: direction      !< split direction: 'u' or 'v'
+    type(b_spline_surface) , intent(  out) :: surface_left   !< first surface patch on [0,1]
+    type(b_spline_surface) , intent(  out) :: surface_right  !< second surface patch on [0,1]
 
     ! locals
     class(b_spline_surface), allocatable :: refined_surface
@@ -1193,11 +1195,11 @@ contains
   !####################################################################################################
   subroutine split_b_spline_plane(this, para, direction, surface_left, surface_right)
     implicit none
-    class(b_spline_plane)  , intent(in)                      :: this           !< plane patch
-    real(rk)               , intent(in)                      :: para           !< split parameter in the open interval (0,1)
-    character(len=*)       , intent(in)                      :: direction      !< split direction: 'u' or 'v'
-    class(b_spline_surface), allocatable, intent(out)        :: surface_left   !< first surface patch on [0,1]
-    class(b_spline_surface), allocatable, intent(out)        :: surface_right  !< second surface patch on [0,1]
+    class(b_spline_plane), intent(in   ) :: this           !< plane patch
+    real(rk)             , intent(in   ) :: para           !< split parameter in the open interval (0,1)
+    character(len=*)     , intent(in   ) :: direction      !< split direction: 'u' or 'v'
+    type(b_spline_plane) , intent(  out) :: surface_left   !< first surface patch on [0,1]
+    type(b_spline_plane) , intent(  out) :: surface_right  !< second surface patch on [0,1]
 
     character    :: dir
     real(rk)     :: q0(size(this%c_points,1))
