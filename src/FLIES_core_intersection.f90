@@ -1540,6 +1540,231 @@ contains
 
   end subroutine append_surface_plane_node
 
+
+  !####################################################################################################
+  !>@brief Extract marching segments from one surface-plane cell.
+  !####################################################################################################
+  subroutine process_surface_plane_cell(surface, p_normal, p_ref, u_left, u_right, v_bottom, v_top, &
+                                        f00, f10, f01, f11, tol, gtol, max_iter, dup_tol_u, &
+                                        dup_tol_v, u_buf, v_buf, pt_buf, max_results, num_found, &
+                                        seg_start, seg_end, max_segments, num_segments)
+    implicit none
+    type(b_spline_surface), intent(in)    :: surface                 !< input surface
+    real(rk),               intent(in)    :: p_normal(3)             !< normal vector of the plane
+    real(rk),               intent(in)    :: p_ref(3)                !< reference point on the plane
+    real(rk),               intent(in)    :: u_left                  !< left boundary in u direction
+    real(rk),               intent(in)    :: u_right                 !< right boundary in u direction
+    real(rk),               intent(in)    :: v_bottom                !< bottom boundary in v direction
+    real(rk),               intent(in)    :: v_top                   !< top boundary in v direction
+    real(rk),               intent(in)    :: f00                     !< function value at (u_left, v_bottom)
+    real(rk),               intent(in)    :: f10                     !< function value at (u_right, v_bottom)
+    real(rk),               intent(in)    :: f01                     !< function value at (u_left, v_top)
+    real(rk),               intent(in)    :: f11                     !< function value at (u_right, v_top)
+    real(rk),               intent(in)    :: tol                     !< tolerance for Newton convergence
+    real(rk),               intent(in)    :: gtol                    !< geometric tolerance for "on plane" check
+    real(rk),               intent(in)    :: dup_tol_u               !< duplicate tolerance in u direction
+    real(rk),               intent(in)    :: dup_tol_v               !< duplicate tolerance in v direction
+    integer,                intent(in)    :: max_iter                !< maximum number of iterations for Newton method
+    integer,                intent(in)    :: max_results             !< maximum number of results
+    integer,                intent(in)    :: max_segments            !< maximum number of segments
+    integer,                intent(inout) :: num_found               !< number of nodes found
+    integer,                intent(inout) :: num_segments            !< number of segments found
+    real(rk),               intent(inout) :: u_buf(max_results)      !< buffer for u coordinates of nodes
+    real(rk),               intent(inout) :: v_buf(max_results)      !< buffer for v coordinates of nodes
+    real(rk),               intent(inout) :: pt_buf(3, max_results)  !< buffer for coordinates of nodes
+    integer,                intent(inout) :: seg_start(max_segments) !< start indices of segments
+    integer,                intent(inout) :: seg_end(max_segments)   !< end indices of segments
+
+    ! local variables
+    logical  :: is_dup
+    integer  :: edge_node(4), k, n_edge, num_local
+    real(rk) :: alpha, f_center, u_c, u_tmp, v_c, v_tmp
+    real(rk) :: edge_u(4), edge_v(4)
+
+    if (num_found >= max_results .or. num_segments >= max_segments) return
+
+    n_edge = 0
+
+    if (abs(f00) < gtol .or. abs(f10) < gtol .or. f00 * f10 < 0.0_rk) then
+      if (abs(f00 - f10) > eps) then
+        alpha = f00 / (f00 - f10)
+      else
+        alpha = 0.5_rk
+      end if
+      alpha = max(0.0_rk, min(1.0_rk, alpha))
+      n_edge = n_edge + 1
+      edge_u(n_edge) = u_left + alpha * (u_right - u_left)
+      edge_v(n_edge) = v_bottom
+    end if
+    if (abs(f10) < gtol .or. abs(f11) < gtol .or. f10 * f11 < 0.0_rk) then
+      if (abs(f10 - f11) > eps) then
+        alpha = f10 / (f10 - f11)
+      else
+        alpha = 0.5_rk
+      end if
+      alpha = max(0.0_rk, min(1.0_rk, alpha))
+      n_edge = n_edge + 1
+      edge_u(n_edge) = u_right
+      edge_v(n_edge) = v_bottom + alpha * (v_top - v_bottom)
+    end if
+    if (abs(f01) < gtol .or. abs(f11) < gtol .or. f01 * f11 < 0.0_rk) then
+      if (abs(f01 - f11) > eps) then
+        alpha = f01 / (f01 - f11)
+      else
+        alpha = 0.5_rk
+      end if
+      alpha = max(0.0_rk, min(1.0_rk, alpha))
+      n_edge = n_edge + 1
+      edge_u(n_edge) = u_left + alpha * (u_right - u_left)
+      edge_v(n_edge) = v_top
+    end if
+    if (abs(f00) < gtol .or. abs(f01) < gtol .or. f00 * f01 < 0.0_rk) then
+      if (abs(f00 - f01) > eps) then
+        alpha = f00 / (f00 - f01)
+      else
+        alpha = 0.5_rk
+      end if
+      alpha = max(0.0_rk, min(1.0_rk, alpha))
+      n_edge = n_edge + 1
+      edge_u(n_edge) = u_left
+      edge_v(n_edge) = v_bottom + alpha * (v_top - v_bottom)
+    end if
+
+    num_local = n_edge
+    n_edge = 0
+    do k = 1, num_local
+      u_tmp = edge_u(k)
+      v_tmp = edge_v(k)
+      is_dup = .false.
+      if (n_edge > 0) then
+        if (any((abs(edge_u(1:n_edge) - u_tmp) < 1.0e-12_rk) .and. &
+                (abs(edge_v(1:n_edge) - v_tmp) < 1.0e-12_rk))) is_dup = .true.
+      end if
+      if (.not. is_dup) then
+        n_edge = n_edge + 1
+        edge_u(n_edge) = u_tmp
+        edge_v(n_edge) = v_tmp
+      end if
+    end do
+
+    if (n_edge /= 2 .and. n_edge /= 4) return
+
+    edge_node = 0
+    do k = 1, n_edge
+      call append_surface_plane_node(surface, p_normal, p_ref, edge_u(k), edge_v(k), &
+                                     tol, gtol, max_iter, dup_tol_u, dup_tol_v, &
+                                     u_buf, v_buf, pt_buf, max_results, num_found, edge_node(k))
+    end do
+
+    if (n_edge == 2) then
+      if (edge_node(1) > 0 .and. edge_node(2) > 0 .and. edge_node(1) /= edge_node(2)) then
+        if (num_segments < max_segments) then
+          num_segments = num_segments + 1
+          seg_start(num_segments) = edge_node(1)
+          seg_end  (num_segments) = edge_node(2)
+        end if
+      end if
+    else
+      u_c = 0.5_rk * (u_left + u_right)
+      v_c = 0.5_rk * (v_bottom + v_top)
+      f_center = dot_product(p_normal, surface%evaluate(u_c, v_c) - p_ref)
+
+      if (f_center * f00 >= 0.0_rk) then
+        if (edge_node(1) > 0 .and. edge_node(2) > 0 .and. edge_node(1) /= edge_node(2)) then
+          if (num_segments < max_segments) then
+            num_segments = num_segments + 1
+            seg_start(num_segments) = edge_node(1)
+            seg_end  (num_segments) = edge_node(2)
+          end if
+        end if
+        if (edge_node(3) > 0 .and. edge_node(4) > 0 .and. edge_node(3) /= edge_node(4)) then
+          if (num_segments < max_segments) then
+            num_segments = num_segments + 1
+            seg_start(num_segments) = edge_node(3)
+            seg_end  (num_segments) = edge_node(4)
+          end if
+        end if
+      else
+        if (edge_node(1) > 0 .and. edge_node(4) > 0 .and. edge_node(1) /= edge_node(4)) then
+          if (num_segments < max_segments) then
+            num_segments = num_segments + 1
+            seg_start(num_segments) = edge_node(1)
+            seg_end  (num_segments) = edge_node(4)
+          end if
+        end if
+        if (edge_node(2) > 0 .and. edge_node(3) > 0 .and. edge_node(2) /= edge_node(3)) then
+          if (num_segments < max_segments) then
+            num_segments = num_segments + 1
+            seg_start(num_segments) = edge_node(2)
+            seg_end  (num_segments) = edge_node(3)
+          end if
+        end if
+      end if
+    end if
+
+  end subroutine process_surface_plane_cell
+
+  !####################################################################################################
+  !>@brief Connect a boundary node to the current marching graph if a nearby endpoint exists.
+  !####################################################################################################
+  subroutine connect_surface_plane_boundary_node(new_node, num_nodes, u_buf, v_buf, dup_tol_u, dup_tol_v, &
+                                                 seg_start, seg_end, max_segments, num_segments)
+    implicit none
+    integer,  intent(in)    :: new_node
+    integer,  intent(in)    :: num_nodes
+    integer,  intent(in)    :: max_segments
+    real(rk), intent(in)    :: u_buf(:)
+    real(rk), intent(in)    :: v_buf(:)
+    real(rk), intent(in)    :: dup_tol_u
+    real(rk), intent(in)    :: dup_tol_v
+    integer,  intent(inout) :: num_segments
+    integer,  intent(inout) :: seg_start(max_segments)
+    integer,  intent(inout) :: seg_end(max_segments)
+
+    integer  :: candidate, degree(num_nodes), i, pass
+    real(rk) :: best_dist, scaled_dist
+    integer  :: best_node
+
+    if (new_node <= 0 .or. new_node > num_nodes) return
+    if (num_segments >= max_segments) return
+
+    degree = 0
+    do i = 1, num_segments
+      if (seg_start(i) > 0 .and. seg_start(i) <= num_nodes) degree(seg_start(i)) = min(2, degree(seg_start(i)) + 1)
+      if (seg_end(i) > 0 .and. seg_end(i) <= num_nodes) degree(seg_end(i)) = min(2, degree(seg_end(i)) + 1)
+    end do
+
+    do pass = 1, 2
+      best_dist = huge(1.0_rk)
+      best_node = 0
+      do candidate = 1, num_nodes
+        if (candidate == new_node) cycle
+        if (pass == 1 .and. degree(candidate) /= 1) cycle
+        if (pass == 2 .and. degree(candidate) /= 0) cycle
+
+        if (num_segments > 0) then
+          if (any((seg_start(1:num_segments) == candidate .and. seg_end(1:num_segments) == new_node) .or. &
+                  (seg_start(1:num_segments) == new_node .and. seg_end(1:num_segments) == candidate))) cycle
+        end if
+
+        scaled_dist = sqrt((u_buf(new_node) - u_buf(candidate))**2 / dup_tol_u**2 + &
+                           (v_buf(new_node) - v_buf(candidate))**2 / dup_tol_v**2)
+        if (scaled_dist < best_dist) then
+          best_dist = scaled_dist
+          best_node = candidate
+        end if
+      end do
+
+      if (best_node > 0 .and. best_dist < 3.0_rk) then
+        num_segments = num_segments + 1
+        seg_start(num_segments) = best_node
+        seg_end  (num_segments) = new_node
+        return
+      end if
+    end do
+
+  end subroutine connect_surface_plane_boundary_node
+
   !####################################################################################################
   !>@brief Order surface-plane marching nodes by segment connectivity.
   !!
@@ -1654,8 +1879,8 @@ contains
   !!
   !! Follows the SISL s1850/s1770 two-phase strategy and the OCC IntPatch framework:
   !!
-   !!  Phase 1 – Coarse uniform grid scan (SISL "marching init" step):
-   !!    Sample f(u,v) = n·(S(u,v)−p₀) on a regular (num_subdivisions+1)² grid.
+   !!  Phase 1 – Coarse adaptive parameter-grid scan (SISL "marching init" step):
+   !!    Sample f(u,v) = n·(S(u,v)−p₀) on an anisotropic parameter grid.
    !!    For every active cell whose four corners contain a sign change (or a zero),
    !!    compute analytical edge offsets by linear interpolation of the signed plane
    !!    distances on the cell edges.  Cost: O(N²) surface evaluations.
@@ -1723,16 +1948,18 @@ contains
     real(rk) :: tol, gtol, dup_tol_u, dup_tol_v
     integer  :: max_iter, num_sub, edge_sub_u, edge_sub_v
     integer  :: nu, nv, i, j, k, num_found, alloc_stat, num_segments, num_ordered
-    real(rk) :: du, dv, u_i, v_j
+    integer  :: new_node
+    real(rk) :: f00, f10, f01, f11, f0m, f1m, fm0, fm1, fc
+    real(rk) :: f_du_mid, f_dv_mid, grad_span, max_corner_abs
+    real(rk) :: u_i, u_left, u_mid, u_right, v_j, v_bottom, v_mid, v_top
+    logical  :: is_same_sign, is_suspicious
     real(rk), allocatable :: f_grid(:,:)           ! signed distance on (nu+1)x(nv+1) grid
+    real(rk), allocatable :: u_grid(:), v_grid(:)
     real(rk) :: u_buf(MAX_RESULTS), v_buf(MAX_RESULTS)
     real(rk) :: pt_buf(3, MAX_RESULTS)
     integer  :: seg_start(MAX_SEGMENTS), seg_end(MAX_SEGMENTS)
-    integer  :: edge_node(4), n_edge, num_local
-    real(rk) :: u_c, v_c, pt(3)
-    real(rk) :: f00, f10, f01, f11, fc, alpha, u_tmp, v_tmp
-    real(rk) :: edge_u(4), edge_v(4)
-    logical  :: converged, is_dup
+    real(rk) :: pt(3), du_vec(3), dv_vec(3)
+    logical  :: is_dup
     integer  :: order_idx(MAX_RESULTS)
     real(rk), allocatable :: ordered_pts(:,:), ordered_u(:), ordered_v(:)
 
@@ -1769,21 +1996,21 @@ contains
     p_normal = plane%normal()
     p_ref    = plane%reference_point()
 
-    du = 1.0_rk / real(nu, rk)
-    dv = 1.0_rk / real(nv, rk)
+    call build_surface_plane_parameter_grid(surface, 'u', nu, u_grid)
+    call build_surface_plane_parameter_grid(surface, 'v', nv, v_grid)
 
     ! =========================================================================
-    ! Phase 1: evaluate f on the full (nu+1) x (nv+1) grid  — O(N²) cost
+    ! Phase 1: evaluate f on the full (nu+1) x (nv+1) adaptive grid  — O(N²) cost
     ! Each grid point is independent: safe for OpenMP collapse(2).
     ! =========================================================================
     allocate(f_grid(0:nu, 0:nv), stat=alloc_stat)
 
     !$OMP PARALLEL DO COLLAPSE(2) SCHEDULE(STATIC) DEFAULT(NONE) &
-    !$OMP   PRIVATE(i, j, u_i, v_j, pt) SHARED(nu, nv, du, dv, surface, p_normal, p_ref, f_grid)
+    !$OMP   PRIVATE(i, j, u_i, v_j, pt) SHARED(nu, nv, u_grid, v_grid, surface, p_normal, p_ref, f_grid)
     do j = 0, nv
-      v_j = real(j, rk) * dv
+      v_j = v_grid(j)
       do i = 0, nu
-        u_i = real(i, rk) * du
+        u_i = u_grid(i)
         pt          = surface%evaluate(u_i, v_j)
         f_grid(i,j) = dot_product(p_normal, pt - p_ref)
       end do
@@ -1800,120 +2027,61 @@ contains
         f01 = f_grid(i,   j+1)
         f11 = f_grid(i+1, j+1)
 
+        u_left   = u_grid(i)
+        u_right  = u_grid(i+1)
+        v_bottom = v_grid(j)
+        v_top    = v_grid(j+1)
+        u_mid    = 0.5_rk * (u_left + u_right)
+        v_mid    = 0.5_rk * (v_bottom + v_top)
+
         ! Skip if all four corners share the same strict sign (no crossing)
-        if (f00 > 0.0_rk .and. f10 > 0.0_rk .and. &
-            f01 > 0.0_rk .and. f11 > 0.0_rk) cycle
-        if (f00 < 0.0_rk .and. f10 < 0.0_rk .and. &
-            f01 < 0.0_rk .and. f11 < 0.0_rk) cycle
+        is_same_sign = (f00 > 0.0_rk .and. f10 > 0.0_rk .and. f01 > 0.0_rk .and. f11 > 0.0_rk) .or. &
+                       (f00 < 0.0_rk .and. f10 < 0.0_rk .and. f01 < 0.0_rk .and. f11 < 0.0_rk)
 
         if (num_found >= MAX_RESULTS .or. num_segments >= MAX_SEGMENTS) exit
 
-        n_edge = 0
+        if (is_same_sign) then
+          pt = surface%evaluate(u_mid, v_mid)
+          fc = dot_product(p_normal, pt - p_ref)
+          call surface%evaluate_derivs(u_mid, v_mid, du_vec, dv_vec)
+          f_du_mid = dot_product(p_normal, du_vec)
+          f_dv_mid = dot_product(p_normal, dv_vec)
+          max_corner_abs = max(abs(f00), abs(f10), abs(f01), abs(f11))
+          grad_span = abs(f_du_mid) * (u_right - u_left) + abs(f_dv_mid) * (v_top - v_bottom)
+          is_suspicious = abs(fc) < max(5.0_rk * gtol, 0.25_rk * max_corner_abs)
+          if (.not. is_suspicious) then
+            is_suspicious = grad_span < max(10.0_rk * gtol, 0.25_rk * max_corner_abs) .and. &
+                            abs(fc) < max(max_corner_abs, 10.0_rk * gtol)
+          end if
 
-        if (abs(f00) < gtol .or. abs(f10) < gtol .or. f00 * f10 < 0.0_rk) then
-          if (abs(f00 - f10) > eps) then
-            alpha = f00 / (f00 - f10)
-          else
-            alpha = 0.5_rk
-          end if
-          alpha = max(0.0_rk, min(1.0_rk, alpha))
-          n_edge = n_edge + 1
-          edge_u(n_edge) = (real(i, rk) + alpha) * du
-          edge_v(n_edge) = real(j, rk) * dv
-        end if
-        if (abs(f10) < gtol .or. abs(f11) < gtol .or. f10 * f11 < 0.0_rk) then
-          if (abs(f10 - f11) > eps) then
-            alpha = f10 / (f10 - f11)
-          else
-            alpha = 0.5_rk
-          end if
-          alpha = max(0.0_rk, min(1.0_rk, alpha))
-          n_edge = n_edge + 1
-          edge_u(n_edge) = real(i + 1, rk) * du
-          edge_v(n_edge) = (real(j, rk) + alpha) * dv
-        end if
-        if (abs(f01) < gtol .or. abs(f11) < gtol .or. f01 * f11 < 0.0_rk) then
-          if (abs(f01 - f11) > eps) then
-            alpha = f01 / (f01 - f11)
-          else
-            alpha = 0.5_rk
-          end if
-          alpha = max(0.0_rk, min(1.0_rk, alpha))
-          n_edge = n_edge + 1
-          edge_u(n_edge) = (real(i, rk) + alpha) * du
-          edge_v(n_edge) = real(j + 1, rk) * dv
-        end if
-        if (abs(f00) < gtol .or. abs(f01) < gtol .or. f00 * f01 < 0.0_rk) then
-          if (abs(f00 - f01) > eps) then
-            alpha = f00 / (f00 - f01)
-          else
-            alpha = 0.5_rk
-          end if
-          alpha = max(0.0_rk, min(1.0_rk, alpha))
-          n_edge = n_edge + 1
-          edge_u(n_edge) = real(i, rk) * du
-          edge_v(n_edge) = (real(j, rk) + alpha) * dv
-        end if
+          if (is_suspicious) then
+            fm0 = dot_product(p_normal, surface%evaluate(u_mid,  v_bottom) - p_ref)
+            fm1 = dot_product(p_normal, surface%evaluate(u_mid,  v_top   ) - p_ref)
+            f0m = dot_product(p_normal, surface%evaluate(u_left, v_mid   ) - p_ref)
+            f1m = dot_product(p_normal, surface%evaluate(u_right, v_mid  ) - p_ref)
 
-        num_local = n_edge
-        n_edge = 0
-        do k = 1, num_local
-          u_tmp = edge_u(k)
-          v_tmp = edge_v(k)
-          is_dup = .false.
-          if (n_edge > 0) then
-            if (any((abs(edge_u(1:n_edge) - u_tmp) < 1.0e-12_rk) .and. &
-                    (abs(edge_v(1:n_edge) - v_tmp) < 1.0e-12_rk))) is_dup = .true.
-          end if
-          if (.not. is_dup) then
-            n_edge = n_edge + 1
-            edge_u(n_edge) = u_tmp
-            edge_v(n_edge) = v_tmp
-          end if
-        end do
-
-        if (n_edge /= 2 .and. n_edge /= 4) cycle
-
-        edge_node = 0
-        do k = 1, n_edge
-          call append_surface_plane_node(surface, p_normal, p_ref, edge_u(k), edge_v(k), &
-                                         tol, gtol, max_iter, dup_tol_u, dup_tol_v, &
-                                         u_buf, v_buf, pt_buf, MAX_RESULTS, num_found, edge_node(k))
-        end do
-
-        if (n_edge == 2) then
-          if (edge_node(1) > 0 .and. edge_node(2) > 0 .and. edge_node(1) /= edge_node(2)) then
-            num_segments = num_segments + 1
-            seg_start(num_segments) = edge_node(1)
-            seg_end  (num_segments) = edge_node(2)
+            call process_surface_plane_cell(surface, p_normal, p_ref, u_left, u_mid, v_bottom, v_mid, &
+                                            f00, fm0, f0m, fc, tol, gtol, max_iter, dup_tol_u, dup_tol_v, &
+                                            u_buf, v_buf, pt_buf, MAX_RESULTS, num_found, seg_start, seg_end, &
+                                            MAX_SEGMENTS, num_segments)
+            call process_surface_plane_cell(surface, p_normal, p_ref, u_mid, u_right, v_bottom, v_mid, &
+                                            fm0, f10, fc, f1m, tol, gtol, max_iter, dup_tol_u, dup_tol_v, &
+                                            u_buf, v_buf, pt_buf, MAX_RESULTS, num_found, seg_start, seg_end, &
+                                            MAX_SEGMENTS, num_segments)
+            call process_surface_plane_cell(surface, p_normal, p_ref, u_left, u_mid, v_mid, v_top, &
+                                            f0m, fc, f01, fm1, tol, gtol, max_iter, dup_tol_u, dup_tol_v, &
+                                            u_buf, v_buf, pt_buf, MAX_RESULTS, num_found, seg_start, seg_end, &
+                                            MAX_SEGMENTS, num_segments)
+            call process_surface_plane_cell(surface, p_normal, p_ref, u_mid, u_right, v_mid, v_top, &
+                                            fc, f1m, fm1, f11, tol, gtol, max_iter, dup_tol_u, dup_tol_v, &
+                                            u_buf, v_buf, pt_buf, MAX_RESULTS, num_found, seg_start, seg_end, &
+                                            MAX_SEGMENTS, num_segments)
           end if
         else
-          fc = 0.25_rk * (f00 + f10 + f01 + f11)
-          if (fc * f00 >= 0.0_rk) then
-            if (edge_node(1) > 0 .and. edge_node(2) > 0 .and. edge_node(1) /= edge_node(2)) then
-              num_segments = num_segments + 1
-              seg_start(num_segments) = edge_node(1)
-              seg_end  (num_segments) = edge_node(2)
-            end if
-            if (num_segments >= MAX_SEGMENTS) exit
-            if (edge_node(3) > 0 .and. edge_node(4) > 0 .and. edge_node(3) /= edge_node(4)) then
-              num_segments = num_segments + 1
-              seg_start(num_segments) = edge_node(3)
-              seg_end  (num_segments) = edge_node(4)
-            end if
-          else
-            if (edge_node(1) > 0 .and. edge_node(4) > 0 .and. edge_node(1) /= edge_node(4)) then
-              num_segments = num_segments + 1
-              seg_start(num_segments) = edge_node(1)
-              seg_end  (num_segments) = edge_node(4)
-            end if
-            if (num_segments >= MAX_SEGMENTS) exit
-            if (edge_node(2) > 0 .and. edge_node(3) > 0 .and. edge_node(2) /= edge_node(3)) then
-              num_segments = num_segments + 1
-              seg_start(num_segments) = edge_node(2)
-              seg_end  (num_segments) = edge_node(3)
-            end if
-          end if
+          call process_surface_plane_cell(surface, p_normal, p_ref, u_left, u_right, v_bottom, v_top, &
+                                          f00, f10, f01, f11, tol, gtol, max_iter, dup_tol_u, dup_tol_v, &
+                                          u_buf, v_buf, pt_buf, MAX_RESULTS, num_found, seg_start, seg_end, &
+                                          MAX_SEGMENTS, num_segments)
         end if
       end do
       if (num_found >= MAX_RESULTS .or. num_segments >= MAX_SEGMENTS) exit
@@ -1999,6 +2167,9 @@ contains
             u_buf(num_found)     = u_seed
             v_buf(num_found)     = v_seed
             pt_buf(:, num_found) = pt
+            new_node = num_found
+            call connect_surface_plane_boundary_node(new_node, num_found, u_buf, v_buf, dup_tol_u, dup_tol_v, &
+                                                     seg_start, seg_end, MAX_SEGMENTS, num_segments)
           end do
         end if
 
@@ -2007,6 +2178,9 @@ contains
         if (allocated(bnd_uv))  deallocate(bnd_uv)
         if (num_found >= MAX_RESULTS) exit
       end do
+
+    if (allocated(u_grid)) deallocate(u_grid)
+    if (allocated(v_grid)) deallocate(v_grid)
 
     if (num_found < 2) then
       if (present(n_intersect)) n_intersect = num_found
