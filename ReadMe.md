@@ -24,7 +24,7 @@ intersections of the surface with planes to derive geometries for further usage 
 It is explicitly not the aim to create a general purpose CAD kernal as OpenCASCADE.
 
 Below a simple example as provided in Haron2012 is depicted:
-<img src="./doc/pics/Haron2012_data_set_01.png" alt="Data set one of Haron" width="600" />
+<img src="./docs/pics/Haron2012_data_set_01.png" alt="Data set one of Haron" width="600" />
 
 ## Getting started
 
@@ -144,7 +144,7 @@ A [Code::Blocks](https://cbfortran.sourceforge.io/) project file for building th
 - [Example of a b-spline interpolation](EX_HARON.md)
 
 ## Documentation
-The source code is documented with Doxygen. The documentation can be build with Doxygen with [doxyfile](./doc/doxyfile).
+The source code is documented with Doxygen. The documentation can be build with Doxygen with [doxyfile](./docs/doxyfile).
 
 ## Disclaimer
 The project icon as well as commits starting 2026 were created with help of AI.
