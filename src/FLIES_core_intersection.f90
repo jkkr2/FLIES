@@ -1962,6 +1962,166 @@ module FLIES_core_intersection
 
   end subroutine order_surface_plane_nodes_by_segments
 
+  !####################################################################################################
+  !>@brief Decide whether a traced surface-plane segment needs midpoint refinement before fitting.
+  !!
+  !! SISL/OCC typically do not fit a single cubic directly through a sparse marching polyline.
+  !! They keep marching with step control until the traced polyline resolves the local geometry
+  !! sufficiently.  This helper emulates that idea by checking a candidate midpoint on the true
+  !! intersection and requesting refinement if either
+  !! - the midpoint deviates too much from the segment chord (curvature / deflection test), or
+  !! - the segment spans too large a parameter jump compared with the local marching-cell size.
+  !####################################################################################################
+  subroutine check_surface_plane_segment_refinement(surface, p_normal, p_ref, p_left, p_right, &
+                                                    u_left, v_left, u_right, v_right, tol, gtol, &
+                                                    max_iter, dup_tol_u, dup_tol_v, needs_refine, &
+                                                    midpoint_converged, u_mid, v_mid, p_mid)
+    implicit none
+    type(b_spline_surface), intent(in)  :: surface
+    real(rk),               intent(in)  :: p_normal(3)
+    real(rk),               intent(in)  :: p_ref(3)
+    real(rk),               intent(in)  :: p_left(3)
+    real(rk),               intent(in)  :: p_right(3)
+    real(rk),               intent(in)  :: u_left
+    real(rk),               intent(in)  :: v_left
+    real(rk),               intent(in)  :: u_right
+    real(rk),               intent(in)  :: v_right
+    real(rk),               intent(in)  :: tol
+    real(rk),               intent(in)  :: gtol
+    integer,                intent(in)  :: max_iter
+    real(rk),               intent(in)  :: dup_tol_u
+    real(rk),               intent(in)  :: dup_tol_v
+    logical,                intent(out) :: needs_refine
+    logical,                intent(out) :: midpoint_converged
+    real(rk),               intent(out) :: u_mid
+    real(rk),               intent(out) :: v_mid
+    real(rk),               intent(out) :: p_mid(3)
+
+    real(rk), parameter :: PARAM_REFINE_FACTOR = 0.75_rk
+    real(rk), parameter :: DEFLECTION_FACTOR   = 0.02_rk
+
+    real(rk) :: seg_len, sagitta, chord_mid(3)
+
+    needs_refine = .false.
+    midpoint_converged = .false.
+    p_mid = 0.0_rk
+
+    u_mid = 0.5_rk * (u_left + u_right)
+    v_mid = 0.5_rk * (v_left + v_right)
+    call refine_surface_plane_seed(surface, p_normal, p_ref, u_mid, v_mid, tol, gtol, max_iter, midpoint_converged)
+    if (.not. midpoint_converged) return
+
+    p_mid = surface%evaluate(u_mid, v_mid)
+    chord_mid = 0.5_rk * (p_left + p_right)
+    seg_len = sqrt(sum((p_right - p_left)**2))
+    sagitta = sqrt(sum((p_mid - chord_mid)**2))
+
+    needs_refine = sagitta > max(10.0_rk * gtol, DEFLECTION_FACTOR * seg_len)
+    if (.not. needs_refine) then
+      needs_refine = abs(u_right - u_left) > max(4.0_rk * tol, PARAM_REFINE_FACTOR * dup_tol_u) .or. &
+                     abs(v_right - v_left) > max(4.0_rk * tol, PARAM_REFINE_FACTOR * dup_tol_v)
+    end if
+
+  end subroutine check_surface_plane_segment_refinement
+
+  !####################################################################################################
+  !>@brief Densify the ordered surface-plane trace before the final curve fit.
+  !!
+  !! The marching stages provide a correct topological ordering, but on very slender surfaces the
+  !! last few segments can still be too coarse for a direct cubic interpolation.  This routine adds
+  !! Newton-refined midpoints on the true intersection until the traced polyline satisfies a simple
+  !! deflection / step-size criterion, which is closer to the step-control strategy used by SISL and
+  !! OCC before they build an approximating curve representation.
+  !####################################################################################################
+  subroutine densify_surface_plane_fit_points(surface, p_normal, p_ref, tol, gtol, max_iter, &
+                                              dup_tol_u, dup_tol_v, pts_in, u_in, v_in, num_in, &
+                                              pts_out, u_out, v_out, num_out)
+    implicit none
+    type(b_spline_surface), intent(in)  :: surface           !< input surface to intersect
+    real(rk),               intent(in)  :: p_normal(3)       !< normal vector of the plane
+    real(rk),               intent(in)  :: p_ref(3)          !< reference point on the plane
+    real(rk),               intent(in)  :: tol               !< tolerance for Newton convergence
+    real(rk),               intent(in)  :: gtol              !< geometric tolerance for "on plane" check
+    integer,                intent(in)  :: max_iter          !< maximum number of iterations for Newton method
+    real(rk),               intent(in)  :: dup_tol_u         !< duplicate tolerance in u direction
+    real(rk),               intent(in)  :: dup_tol_v         !< duplicate tolerance in v direction
+    integer,                intent(in)  :: num_in            !< number of input points
+    real(rk),               intent(in)  :: pts_in(3, num_in) !< input points on the surface-plane intersection
+    real(rk),               intent(in)  :: u_in(num_in)      !< input u parameters corresponding to pts_in
+    real(rk),               intent(in)  :: v_in(num_in)      !< input v parameters corresponding to pts_in
+    real(rk), allocatable,  intent(out) :: pts_out(:,:)      !< output points after densification
+    real(rk), allocatable,  intent(out) :: u_out(:)          !< output u parameters after densification
+    real(rk), allocatable,  intent(out) :: v_out(:)          !< output v parameters after densification
+    integer,                intent(out) :: num_out           !< number of output points after densification
+
+    integer, parameter :: MAX_REFINE_PASSES = 4
+
+    logical  :: needs_refine, midpoint_converged
+    integer  :: pass, i, j, n_curr, n_next
+    real(rk) :: u_mid, v_mid, p_mid(3)
+    real(rk), allocatable :: pts_curr(:,:), pts_next(:,:)
+    real(rk), allocatable :: u_curr(:), v_curr(:), u_next(:), v_next(:)
+
+    allocate(pts_curr(3, num_in))
+    allocate(u_curr(num_in))
+    allocate(v_curr(num_in))
+    pts_curr = pts_in
+    u_curr   = u_in
+    v_curr   = v_in
+    n_curr   = num_in
+
+    do pass = 1, MAX_REFINE_PASSES
+      n_next = 1
+      do i = 1, n_curr - 1
+        call check_surface_plane_segment_refinement(surface, p_normal, p_ref, pts_curr(:, i), pts_curr(:, i+1), &
+                                                    u_curr(i), v_curr(i), u_curr(i+1), v_curr(i+1), tol, gtol, &
+                                                    max_iter, dup_tol_u, dup_tol_v, needs_refine, midpoint_converged, &
+                                                    u_mid, v_mid, p_mid)
+        n_next = n_next + 1
+        if (needs_refine .and. midpoint_converged) n_next = n_next + 1
+      end do
+
+      if (n_next == n_curr) exit
+
+      allocate(pts_next(3, n_next))
+      allocate(u_next(n_next))
+      allocate(v_next(n_next))
+
+      j = 1
+      pts_next(:, j) = pts_curr(:, 1)
+      u_next(j)      = u_curr(1)
+      v_next(j)      = v_curr(1)
+
+      do i = 1, n_curr - 1
+        call check_surface_plane_segment_refinement(surface, p_normal, p_ref, pts_curr(:, i), pts_curr(:, i+1), &
+                                                    u_curr(i), v_curr(i), u_curr(i+1), v_curr(i+1), tol, gtol, &
+                                                    max_iter, dup_tol_u, dup_tol_v, needs_refine, midpoint_converged, &
+                                                    u_mid, v_mid, p_mid)
+        if (needs_refine .and. midpoint_converged) then
+          j = j + 1
+          pts_next(:, j) = p_mid
+          u_next(j)      = u_mid
+          v_next(j)      = v_mid
+        end if
+        j = j + 1
+        pts_next(:, j) = pts_curr(:, i+1)
+        u_next(j)      = u_curr(i+1)
+        v_next(j)      = v_curr(i+1)
+      end do
+
+      call move_alloc(pts_next, pts_curr)
+      call move_alloc(u_next,   u_curr)
+      call move_alloc(v_next,   v_curr)
+      n_curr = n_next
+    end do
+
+    num_out = n_curr
+    call move_alloc(pts_curr, pts_out)
+    call move_alloc(u_curr,   u_out)
+    call move_alloc(v_curr,   v_out)
+
+  end subroutine densify_surface_plane_fit_points
+
 
 
   !####################################################################################################
@@ -2037,7 +2197,7 @@ module FLIES_core_intersection
     ! locals
     real(rk) :: tol, gtol, dup_tol_u, dup_tol_v
     integer  :: max_iter, num_sub, edge_sub_u, edge_sub_v
-    integer  :: nu, nv, i, j, k, num_found, alloc_stat, num_segments, num_ordered
+    integer  :: nu, nv, i, j, k, num_found, alloc_stat, num_segments, num_ordered, num_fit
     integer  :: new_node
     real(rk) :: f00, f10, f01, f11, f0m, f1m, fm0, fm1, fc
     real(rk) :: f_du_mid, f_dv_mid, grad_span, max_corner_abs
@@ -2052,6 +2212,7 @@ module FLIES_core_intersection
     logical  :: is_dup
     integer  :: order_idx(MAX_RESULTS)
     real(rk), allocatable :: ordered_pts(:,:), ordered_u(:), ordered_v(:)
+    real(rk), allocatable :: fit_pts(:,:), fit_u(:), fit_v(:)
 
     ! Phase 3 boundary locals
     type(b_spline_curve)  :: edge_curve
@@ -2325,25 +2486,30 @@ module FLIES_core_intersection
       ordered_v(j)      = v_buf(order_idx(j))
     end do
 
+    call densify_surface_plane_fit_points(surface, p_normal, p_ref, tol, gtol, max_iter, dup_tol_u, dup_tol_v, &
+                                          ordered_pts, ordered_u, ordered_v, num_ordered, fit_pts, fit_u, fit_v, num_fit)
+
+    if (present(n_intersect)) n_intersect = num_fit
+
     ! =========================================================================
     ! Fit B-spline with chord-length parameterisation.
     ! Clamp degree so it never exceeds num_found-1.
     ! =========================================================================
-    call inter_curve%create(min(CURVE_DEGREE, num_ordered - 1), ordered_pts, method='chord_length')
+    call inter_curve%create(min(CURVE_DEGREE, num_fit - 1), fit_pts, method='chord_length')
 
     status = 0
 
     if (present(points)) then
-      allocate(points(3, num_ordered), stat=alloc_stat)
-      points = ordered_pts
+      allocate(points(3, num_fit), stat=alloc_stat)
+      points = fit_pts
     end if
     if (present(par_surface)) then
-      allocate(par_surface(2, num_ordered), stat=alloc_stat)
-      par_surface(1, :) = ordered_u
-      par_surface(2, :) = ordered_v
+      allocate(par_surface(2, num_fit), stat=alloc_stat)
+      par_surface(1, :) = fit_u
+      par_surface(2, :) = fit_v
     end if
 
-    deallocate(ordered_pts, ordered_u, ordered_v)
+    deallocate(ordered_pts, ordered_u, ordered_v, fit_pts, fit_u, fit_v)
 
   end subroutine intersect_surface_plane
 
