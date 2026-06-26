@@ -40,7 +40,14 @@ module FLIES_core_intersection
   public :: intersect_surface_plane
   public :: intersect_surface_surface
 
-contains
+  contains
+  ! ===================================================================================================
+  ! ===================================================================================================
+  !
+  ! ****************************************   Shared utilities   *************************************
+  !
+  ! ===================================================================================================
+  ! ===================================================================================================
 
   !####################################################################################################
   !>@brief Check if a bounding box intersects a plane.
@@ -98,32 +105,18 @@ contains
 
   end function bbox_intersects_plane
 
-  !####################################################################################################
-  !>@brief Euclidean norm of the cross product of two 3D vectors.
-  !####################################################################################################
-  pure function cross_norm(vec_a, vec_b) result(norm_cross)
-    implicit none
-    real(rk), intent(in) :: vec_a(3)
-    real(rk), intent(in) :: vec_b(3)
-    real(rk)             :: norm_cross
-    real(rk)             :: cross_vec(3)
-
-    cross_vec(1) = vec_a(2) * vec_b(3) - vec_a(3) * vec_b(2)
-    cross_vec(2) = vec_a(3) * vec_b(1) - vec_a(1) * vec_b(3)
-    cross_vec(3) = vec_a(1) * vec_b(2) - vec_a(2) * vec_b(1)
-    norm_cross = sqrt(sum(cross_vec**2))
-
-  end function cross_norm
 
   !####################################################################################################
   !>@brief Estimate discrete curvature from three points on a curve.
   !####################################################################################################
-  pure function discrete_curve_curvature(p0, p1, p2) result(curvature)
+  function discrete_curve_curvature(p0, p1, p2) result(curvature)
+    use FLIES_aux_math, only: cross_norm
     implicit none
-    real(rk), intent(in) :: p0(3)
-    real(rk), intent(in) :: p1(3)
-    real(rk), intent(in) :: p2(3)
-    real(rk)             :: curvature
+    real(rk), intent(in) :: p0(3)      !< First point on the curve
+    real(rk), intent(in) :: p1(3)      !< Second point on the curve
+    real(rk), intent(in) :: p2(3)      !< Third point on the curve
+    real(rk)             :: curvature  !< Estimated discrete curvature
+
     real(rk)             :: edge01(3), edge12(3), edge02(3)
     real(rk)             :: len01, len12, len02
 
@@ -143,6 +136,16 @@ contains
 
   end function discrete_curve_curvature
 
+  ! ===================================================================================================
+  ! ===================================================================================================
+  !
+  ! ***********************************   Curve-plane intersection   **********************************
+  !
+  ! ===================================================================================================
+  ! ===================================================================================================
+
+
+
   !####################################################################################################
   !>@brief Estimate an adaptive subdivision count for curve-plane sampling.
   !!
@@ -152,10 +155,10 @@ contains
   !####################################################################################################
   function estimate_curve_plane_subdivisions(curve, base_num_subdiv, geom_tol) result(num_subdiv)
     implicit none
-    type(b_spline_curve), intent(in) :: curve
-    integer,              intent(in) :: base_num_subdiv
-    real(rk),             intent(in) :: geom_tol
-    integer                          :: num_subdiv
+    type(b_spline_curve), intent(in) :: curve           !< Curve to be sampled
+    integer,              intent(in) :: base_num_subdiv !< User-provided base subdivision count
+    real(rk),             intent(in) :: geom_tol        !< Geometric tolerance used for step estimation
+    integer                          :: num_subdiv      !< Estimated number of subdivisions
 
     integer, parameter :: NUM_PROBE = 17
     integer, parameter :: MAX_SUBDIV = 4096
@@ -179,6 +182,8 @@ contains
       curve_length = curve_length + sqrt(sum((probe_pts(:, i+1) - probe_pts(:, i))**2))
     end do
 
+    ! use here a quick discrete curvature estimate to adaptively refine the step size
+    ! B-spline exact curvature is not needed and can be expensive to compute for high-degree curves.
     max_curvature = 0.0_rk
     do i = 2, NUM_PROBE - 1
       max_curvature = max(max_curvature, discrete_curve_curvature(probe_pts(:, i-1), &
@@ -205,225 +210,14 @@ contains
   end function estimate_curve_plane_subdivisions
 
   !####################################################################################################
-  !>@brief Estimate adaptive surface-plane sampling counts from span and curvature.
-  !!
-  !! `num_sub_u` and `num_sub_v` are scaled with the physical span in each parameter
-  !! direction and then refined further if the sampled surface curvature indicates
-  !! that the default step would under-resolve bends. Boundary edge sampling for
-  !! `intersect_curve_plane` is derived from the same estimate.
-  !####################################################################################################
-  subroutine estimate_surface_plane_subdivisions(surface, base_num_subdiv, geom_tol, &
-                                                 num_sub_u, num_sub_v, edge_sub_u, edge_sub_v)
-    implicit none
-    type(b_spline_surface), intent(in)  :: surface
-    integer,                intent(in)  :: base_num_subdiv
-    real(rk),               intent(in)  :: geom_tol
-    integer,                intent(out) :: num_sub_u
-    integer,                intent(out) :: num_sub_v
-    integer,                intent(out) :: edge_sub_u
-    integer,                intent(out) :: edge_sub_v
-
-    integer, parameter :: NUM_PROBE = 7
-    integer, parameter :: MIN_SUBDIV = 8
-    integer, parameter :: MAX_SURF_SUBDIV = 1024
-    integer, parameter :: MAX_EDGE_SUBDIV = 4096
-
-    integer  :: i, j, n_curv_u, n_curv_v
-    real(rk) :: u, v, span_u, span_v, span_ref
-    real(rk) :: base_step, shape_tol, step_curv_u, step_curv_v
-    real(rk) :: max_kappa_u, max_kappa_v, line_length
-    real(rk) :: pt_grid(3, NUM_PROBE, NUM_PROBE)
-    real(rk) :: du_vec(3), dv_vec(3), duu_vec(3), duv_vec(3), dvv_vec(3)
-    real(rk) :: speed_u, speed_v
-
-    do j = 1, NUM_PROBE
-      v = real(j - 1, rk) / real(NUM_PROBE - 1, rk)
-      do i = 1, NUM_PROBE
-        u = real(i - 1, rk) / real(NUM_PROBE - 1, rk)
-        pt_grid(:, i, j) = surface%evaluate(u, v)
-      end do
-    end do
-
-    span_u = 0.0_rk
-    do j = 1, NUM_PROBE
-      line_length = 0.0_rk
-      do i = 1, NUM_PROBE - 1
-        line_length = line_length + sqrt(sum((pt_grid(:, i+1, j) - pt_grid(:, i, j))**2))
-      end do
-      span_u = max(span_u, line_length)
-    end do
-
-    span_v = 0.0_rk
-    do i = 1, NUM_PROBE
-      line_length = 0.0_rk
-      do j = 1, NUM_PROBE - 1
-        line_length = line_length + sqrt(sum((pt_grid(:, i, j+1) - pt_grid(:, i, j))**2))
-      end do
-      span_v = max(span_v, line_length)
-    end do
-
-    span_ref = max(0.5_rk * (span_u + span_v), 100.0_rk * geom_tol, eps)
-    num_sub_u = max(MIN_SUBDIV, ceiling(real(max(base_num_subdiv, MIN_SUBDIV), rk) * span_u / span_ref))
-    num_sub_v = max(MIN_SUBDIV, ceiling(real(max(base_num_subdiv, MIN_SUBDIV), rk) * span_v / span_ref))
-
-    max_kappa_u = 0.0_rk
-    max_kappa_v = 0.0_rk
-    do j = 1, NUM_PROBE
-      v = real(j - 1, rk) / real(NUM_PROBE - 1, rk)
-      do i = 1, NUM_PROBE
-        u = real(i - 1, rk) / real(NUM_PROBE - 1, rk)
-        call surface%evaluate_derivs(u, v, du_vec, dv_vec)
-        call surface%evaluate_second_derivs(u, v, duu_vec, duv_vec, dvv_vec)
-
-        speed_u = sqrt(sum(du_vec**2))
-        speed_v = sqrt(sum(dv_vec**2))
-        if (speed_u > eps) max_kappa_u = max(max_kappa_u, cross_norm(du_vec, duu_vec) / speed_u**3)
-        if (speed_v > eps) max_kappa_v = max(max_kappa_v, cross_norm(dv_vec, dvv_vec) / speed_v**3)
-      end do
-    end do
-
-    base_step = span_ref / real(max(base_num_subdiv, MIN_SUBDIV), rk)
-    shape_tol = max(0.25_rk * base_step, 50.0_rk * geom_tol)
-
-    if (max_kappa_u > eps .and. span_u > eps) then
-      step_curv_u = sqrt(8.0_rk * shape_tol / max_kappa_u)
-      if (step_curv_u > eps) then
-        n_curv_u = ceiling(span_u / step_curv_u)
-        num_sub_u = max(num_sub_u, n_curv_u)
-      end if
-    end if
-
-    if (max_kappa_v > eps .and. span_v > eps) then
-      step_curv_v = sqrt(8.0_rk * shape_tol / max_kappa_v)
-      if (step_curv_v > eps) then
-        n_curv_v = ceiling(span_v / step_curv_v)
-        num_sub_v = max(num_sub_v, n_curv_v)
-      end if
-    end if
-
-    num_sub_u = min(MAX_SURF_SUBDIV, num_sub_u)
-    num_sub_v = min(MAX_SURF_SUBDIV, num_sub_v)
-    edge_sub_u = min(MAX_EDGE_SUBDIV, max(100, 2 * num_sub_u))
-    edge_sub_v = min(MAX_EDGE_SUBDIV, max(100, 2 * num_sub_v))
-
-  end subroutine estimate_surface_plane_subdivisions
-
-  !####################################################################################################
-  !>@brief Build a nonuniform parameter grid adapted to local surface span and curvature.
-  !!
-  !! The grid density is increased where the physical parameter-line speed is large and where
-  !! the directional curvature is high. This is especially important for surface-plane tracing,
-  !! where a globally uniform v-grid can miss narrow bends concentrated near one boundary.
-  !####################################################################################################
-  subroutine build_surface_plane_parameter_grid(surface, direction, num_subdiv, param_grid)
-    implicit none
-    type(b_spline_surface), intent(in)  :: surface
-    character(len=*),       intent(in)  :: direction
-    integer,                intent(in)  :: num_subdiv
-    real(rk), allocatable,  intent(out) :: param_grid(:)
-
-    integer, parameter :: NUM_PROFILE = 33
-    integer, parameter :: NUM_CROSS   = 9
-
-    character :: dir
-    integer   :: i, j, k
-    real(rk)  :: p, q, alpha, total_weight, target_weight, t
-    real(rk)  :: deriv_1(3), deriv_2(3), deriv_11(3), deriv_12(3), deriv_22(3)
-    real(rk)  :: speed_dir, curv_dir, span_est
-    real(rk)  :: speed_prof(NUM_PROFILE), curv_prof(NUM_PROFILE), weight_prof(NUM_PROFILE)
-    real(rk)  :: cum_weight(NUM_PROFILE), q_samples(NUM_CROSS)
-
-    dir = direction(1:1)
-    allocate(param_grid(0:num_subdiv))
-
-    do j = 1, NUM_CROSS
-      q_samples(j) = real(j - 1, rk) / real(NUM_CROSS - 1, rk)
-    end do
-
-    do i = 1, NUM_PROFILE
-      p = real(i - 1, rk) / real(NUM_PROFILE - 1, rk)
-      speed_prof(i) = 0.0_rk
-      curv_prof(i)  = 0.0_rk
-
-      do j = 1, NUM_CROSS
-        q = q_samples(j)
-        select case (dir)
-          case ('u', 'U')
-            call surface%evaluate_derivs(p, q, deriv_1, deriv_2)
-            call surface%evaluate_second_derivs(p, q, deriv_11, deriv_12, deriv_22)
-            speed_dir = sqrt(sum(deriv_1**2))
-            if (speed_dir > eps) then
-              curv_dir = cross_norm(deriv_1, deriv_11) / speed_dir**3
-            else
-              curv_dir = 0.0_rk
-            end if
-          case default
-            call surface%evaluate_derivs(q, p, deriv_1, deriv_2)
-            call surface%evaluate_second_derivs(q, p, deriv_11, deriv_12, deriv_22)
-            speed_dir = sqrt(sum(deriv_2**2))
-            if (speed_dir > eps) then
-              curv_dir = cross_norm(deriv_2, deriv_22) / speed_dir**3
-            else
-              curv_dir = 0.0_rk
-            end if
-        end select
-
-        speed_prof(i) = max(speed_prof(i), speed_dir)
-        curv_prof(i)  = max(curv_prof(i),  curv_dir)
-      end do
-    end do
-
-    span_est = 0.0_rk
-    do i = 1, NUM_PROFILE - 1
-      span_est = span_est + 0.5_rk * (speed_prof(i) + speed_prof(i+1)) / real(NUM_PROFILE - 1, rk)
-    end do
-    span_est = max(span_est, eps)
-
-    do i = 1, NUM_PROFILE
-      weight_prof(i) = max(speed_prof(i), eps) * (1.0_rk + sqrt(max(0.0_rk, curv_prof(i) * span_est)))
-    end do
-
-    cum_weight(1) = 0.0_rk
-    do i = 2, NUM_PROFILE
-      cum_weight(i) = cum_weight(i-1) + 0.5_rk * (weight_prof(i-1) + weight_prof(i)) / real(NUM_PROFILE - 1, rk)
-    end do
-    total_weight = cum_weight(NUM_PROFILE)
-
-    param_grid(0) = 0.0_rk
-    param_grid(num_subdiv) = 1.0_rk
-    if (total_weight <= eps) then
-      do k = 1, num_subdiv - 1
-        param_grid(k) = real(k, rk) / real(num_subdiv, rk)
-      end do
-      return
-    end if
-
-    do k = 1, num_subdiv - 1
-      target_weight = total_weight * real(k, rk) / real(num_subdiv, rk)
-      do i = 1, NUM_PROFILE - 1
-        if (cum_weight(i+1) >= target_weight) exit
-      end do
-
-      if (cum_weight(i+1) - cum_weight(i) > eps) then
-        alpha = (target_weight - cum_weight(i)) / (cum_weight(i+1) - cum_weight(i))
-      else
-        alpha = 0.0_rk
-      end if
-      t = (real(i - 1, rk) + alpha) / real(NUM_PROFILE - 1, rk)
-      param_grid(k) = max(param_grid(k-1) + eps, min(1.0_rk - eps, t))
-    end do
-
-  end subroutine build_surface_plane_parameter_grid
-
-  !####################################################################################################
   !>@brief Signed distance of a curve point to a plane.
   !####################################################################################################
   function eval_curve_plane_distance(curve, p_normal, p_ref, para) result(dist)
     implicit none
-    type(b_spline_curve),  intent(in) :: curve
-    real(rk),              intent(in) :: p_normal(3)
-    real(rk),              intent(in) :: p_ref(3)
-    real(rk),              intent(in) :: para
+    type(b_spline_curve),  intent(in) :: curve       !< Curve to evaluate
+    real(rk),              intent(in) :: p_normal(3) !< Plane normal vector
+    real(rk),              intent(in) :: p_ref(3)    !< Reference point on the plane
+    real(rk),              intent(in) :: para        !< Curve parameter value
     real(rk)                          :: dist
 
     dist = dot_product(p_normal, curve%evaluate(para) - p_ref)
@@ -435,9 +229,9 @@ contains
   !####################################################################################################
   function eval_curve_plane_distance_deriv(curve, p_normal, para) result(dist_deriv)
     implicit none
-    type(b_spline_curve),  intent(in) :: curve
-    real(rk),              intent(in) :: p_normal(3)
-    real(rk),              intent(in) :: para
+    type(b_spline_curve),  intent(in) :: curve       !< Curve to evaluate
+    real(rk),              intent(in) :: p_normal(3) !< Plane normal vector
+    real(rk),              intent(in) :: para        !< Curve parameter value
     real(rk)                          :: dist_deriv
 
     dist_deriv = dot_product(p_normal, curve%evaluate_deriv(para))
@@ -446,20 +240,38 @@ contains
 
   !####################################################################################################
   !>@brief Safeguarded Newton-bisection refinement for a bracketed curve-plane root.
+  !!
+  !! Refines a root of the signed distance function
+  !! \f[
+  !!   f(u) = \mathbf{n} \cdot (\mathbf{C}(u) - \mathbf{p}_0)
+  !! \f]
+  !! on a bracketed interval \f$[u_L,u_R]\f$. Each iteration first evaluates a
+  !! Newton step
+  !! \f[
+  !!   u_{k+1}^{(N)} = u_k - \frac{f(u_k)}{f'(u_k)}
+  !! \f]
+  !! with
+  !! \f[
+  !!   f'(u) = \mathbf{n} \cdot \mathbf{C}'(u),
+  !! \f]
+  !! and accepts it only if it stays inside the current bracket. Otherwise the
+  !! method falls back to the bisection midpoint. The bracket is then updated by
+  !! the sign of \f$f\f$, which preserves robustness while retaining fast local
+  !! convergence near simple roots.
   !####################################################################################################
   subroutine refine_curve_plane_root(curve, p_normal, p_ref, u_left_in, u_right_in, &
                                      tol, gtol, max_iter, u_root, converged)
     implicit none
-    type(b_spline_curve),  intent(in)  :: curve
-    real(rk),              intent(in)  :: p_normal(3)
-    real(rk),              intent(in)  :: p_ref(3)
-    real(rk),              intent(in)  :: u_left_in
-    real(rk),              intent(in)  :: u_right_in
-    real(rk),              intent(in)  :: tol
-    real(rk),              intent(in)  :: gtol
-    integer,               intent(in)  :: max_iter
-    real(rk),              intent(out) :: u_root
-    logical,               intent(out) :: converged
+    type(b_spline_curve),  intent(in)  :: curve       !< Curve whose plane root is refined
+    real(rk),              intent(in)  :: p_normal(3) !< Plane normal vector
+    real(rk),              intent(in)  :: p_ref(3)    !< Reference point on the plane
+    real(rk),              intent(in)  :: u_left_in   !< Left bracket parameter
+    real(rk),              intent(in)  :: u_right_in  !< Right bracket parameter
+    real(rk),              intent(in)  :: tol         !< Parameter-space convergence tolerance
+    real(rk),              intent(in)  :: gtol        !< Geometric on-plane tolerance
+    integer,               intent(in)  :: max_iter    !< Maximum refinement iterations
+    real(rk),              intent(out) :: u_root      !< Refined curve parameter at the root
+    logical,               intent(out) :: converged   !< True if the refinement converged
 
     integer  :: iter
     real(rk) :: u_left, u_right, u_curr, u_trial, f_left, f_right, f_curr, f_trial
@@ -527,18 +339,31 @@ contains
 
   !####################################################################################################
   !>@brief Refine a stationary point of the signed-distance function by bracketing f'(u)=0.
+  !!
+  !! Refines a stationary point of the curve-plane signed distance
+  !! \f[
+  !!   f(u) = \mathbf{n} \cdot (\mathbf{C}(u) - \mathbf{p}_0)
+  !! \f]
+  !! by solving for a zero of its derivative on a bracketed interval,
+  !! \f[
+  !!   f'(u) = \mathbf{n} \cdot \mathbf{C}'(u) = 0.
+  !! \f]
+  !! The method applies interval bisection to \f$f'(u)\f$: at each step the
+  !! midpoint is evaluated and the subinterval with the sign change of \f$f'\f$
+  !! is retained. This gives a robust refinement of tangential contact candidates,
+  !! even when no sign change of \f$f\f$ itself is present.
   !####################################################################################################
   subroutine refine_curve_plane_stationary(curve, p_normal, u_left_in, u_right_in, &
                                            tol, max_iter, u_stat, converged)
     implicit none
-    type(b_spline_curve),  intent(in)  :: curve
-    real(rk),              intent(in)  :: p_normal(3)
-    real(rk),              intent(in)  :: u_left_in
-    real(rk),              intent(in)  :: u_right_in
-    real(rk),              intent(in)  :: tol
-    integer,               intent(in)  :: max_iter
-    real(rk),              intent(out) :: u_stat
-    logical,               intent(out) :: converged
+    type(b_spline_curve),  intent(in)  :: curve       !< Curve whose stationary point is refined
+    real(rk),              intent(in)  :: p_normal(3) !< Plane normal vector
+    real(rk),              intent(in)  :: u_left_in   !< Left bracket parameter
+    real(rk),              intent(in)  :: u_right_in  !< Right bracket parameter
+    real(rk),              intent(in)  :: tol         !< Parameter-space convergence tolerance
+    integer,               intent(in)  :: max_iter    !< Maximum refinement iterations
+    real(rk),              intent(out) :: u_stat      !< Refined stationary parameter value
+    logical,               intent(out) :: converged   !< True if the refinement converged
 
     integer  :: iter
     real(rk) :: u_left, u_right, u_mid, fd_left, fd_right, fd_mid
@@ -588,18 +413,75 @@ contains
   end subroutine refine_curve_plane_stationary
 
   !####################################################################################################
+  !>@brief Check if a new curve-plane intersection is a duplicate of existing ones.
+  !!
+  !! A point is considered a duplicate if:
+  !! 1. The parameter distance is within 1000× numerical tolerance, OR
+  !! 2. The geometric distance between the points is within 10× geometric tolerance
+  !!
+  !! The relaxed tolerances are used for the same reasons as in curve-surface intersections.
+  !!
+  !!@author Johannes Rieke
+  !####################################################################################################
+  function check_duplicate_curve_plane(curve, t_new, t_existing, n_existing, &
+                                       param_tol, geom_tol) result(is_duplicate)
+    implicit none
+    ! parameters
+    type(b_spline_curve), intent(in) :: curve         !< The B-spline curve
+    real(rk),             intent(in) :: t_new         !< New curve parameter
+    real(rk),             intent(in) :: t_existing(:) !< Array of existing curve parameters
+    integer,              intent(in) :: n_existing    !< Number of existing intersections
+    real(rk),             intent(in) :: param_tol     !< Parameter tolerance
+    real(rk),             intent(in) :: geom_tol      !< Geometric tolerance (will be multiplied by 10)
+    logical                          :: is_duplicate  !< True if new point is a duplicate
+
+    ! local variables
+    integer  :: i
+    real(rk) :: p_new(3), p_existing(3), dist
+    real(rk) :: param_dist
+
+    is_duplicate = .false.
+
+    ! Get new point coordinates
+    p_new = curve%evaluate(t_new)
+
+    ! Check against all existing intersections
+    do i = 1, n_existing
+      ! Check parameter distance
+      param_dist = abs(t_new - t_existing(i))
+
+      ! If parameters are very close, it's likely a duplicate
+      if (param_dist < param_tol) then
+        is_duplicate = .true.
+        return
+      end if
+
+      ! Also check geometric distance
+      p_existing = curve%evaluate(t_existing(i))
+      dist = sqrt(sum((p_new - p_existing)**2))
+
+      ! If points are geometrically very close, it's a duplicate
+      if (dist < 10.0_rk * geom_tol) then
+        is_duplicate = .true.
+        return
+      end if
+    end do
+
+  end function check_duplicate_curve_plane
+
+  !####################################################################################################
   !>@brief Append a curve-plane intersection unless it duplicates an existing one.
   !####################################################################################################
   subroutine append_curve_plane_intersection(curve, u_new, u_intersections, max_hits, num_hits, &
                                              param_tol, geom_tol)
     implicit none
-    type(b_spline_curve),  intent(in)    :: curve
-    real(rk),              intent(in)    :: u_new
-    integer,               intent(in)    :: max_hits
-    integer,               intent(inout) :: num_hits
-    real(rk),              intent(inout) :: u_intersections(:)
-    real(rk),              intent(in)    :: param_tol
-    real(rk),              intent(in)    :: geom_tol
+    type(b_spline_curve),  intent(in)    :: curve              !< Curve on which the intersection lies
+    real(rk),              intent(in)    :: u_new              !< New curve parameter to append
+    integer,               intent(in)    :: max_hits           !< Maximum number of stored hits
+    integer,               intent(inout) :: num_hits           !< Current number of stored hits
+    real(rk),              intent(inout) :: u_intersections(:) !< Buffer of stored curve parameters
+    real(rk),              intent(in)    :: param_tol          !< Parameter tolerance for duplicate detection
+    real(rk),              intent(in)    :: geom_tol           !< Geometric tolerance for duplicate detection
 
     logical :: is_duplicate
 
@@ -628,24 +510,24 @@ contains
                                                    tol, gtol, max_iter, bbox_check, u_intersections, &
                                                    max_hits, num_hits)
     implicit none
-    type(b_spline_curve),    intent(in)    :: curve
-    type(b_spline_plane),    intent(in)    :: plane
-    real(rk),                intent(in)    :: p_normal(3)
-    real(rk),                intent(in)    :: p_ref(3)
-    real(rk),                intent(in)    :: u_left
-    real(rk),                intent(in)    :: u_right
-    real(rk),                intent(in)    :: f_left
-    real(rk),                intent(in)    :: f_right
-    integer,                 intent(in)    :: depth
-    integer,                 intent(in)    :: max_depth
-    real(rk),                intent(in)    :: u_tol_leaf
-    real(rk),                intent(in)    :: tol
-    real(rk),                intent(in)    :: gtol
-    integer,                 intent(in)    :: max_iter
-    logical,                 intent(in)    :: bbox_check
-    integer,                 intent(in)    :: max_hits
-    integer,                 intent(inout) :: num_hits
-    real(rk),                intent(inout) :: u_intersections(:)
+    type(b_spline_curve),    intent(in)    :: curve              !< Curve to inspect
+    type(b_spline_plane),    intent(in)    :: plane              !< Plane used for bbox rejection
+    real(rk),                intent(in)    :: p_normal(3)        !< Plane normal vector
+    real(rk),                intent(in)    :: p_ref(3)           !< Reference point on the plane
+    real(rk),                intent(in)    :: u_left             !< Left interval bound
+    real(rk),                intent(in)    :: u_right            !< Right interval bound
+    real(rk),                intent(in)    :: f_left             !< Signed distance at left bound
+    real(rk),                intent(in)    :: f_right            !< Signed distance at right bound
+    integer,                 intent(in)    :: depth              !< Current recursion depth
+    integer,                 intent(in)    :: max_depth          !< Maximum recursion depth
+    real(rk),                intent(in)    :: u_tol_leaf         !< Minimum interval size before leaf handling
+    real(rk),                intent(in)    :: tol                !< Parameter-space convergence tolerance
+    real(rk),                intent(in)    :: gtol               !< Geometric on-plane tolerance
+    integer,                 intent(in)    :: max_iter           !< Maximum refinement iterations
+    logical,                 intent(in)    :: bbox_check         !< Enable bounding-box rejection
+    integer,                 intent(in)    :: max_hits           !< Maximum number of stored intersections
+    integer,                 intent(inout) :: num_hits           !< Current number of stored intersections
+    real(rk),                intent(inout) :: u_intersections(:) !< Buffer of stored curve parameters
 
     logical  :: bbox_intersects, converged, found_candidate
     real(rk) :: u_mid, f_mid, fd_left, fd_mid, fd_right, u_root, u_stat, f_stat
@@ -956,6 +838,80 @@ contains
     deallocate(u_samples, f_samples, u_intersections)
 
   end subroutine intersect_curve_plane
+
+  ! ============================================================================
+  ! Curve-surface intersection
+  ! ============================================================================
+
+  !####################################################################################################
+  !>@brief Check if a new intersection is a duplicate of existing ones.
+  !!
+  !! A point is considered a duplicate if:
+  !! 1. The 3D parameter distance is within 1000× numerical tolerance, OR
+  !! 2. The geometric distance between the points is within 10× geometric tolerance
+  !!
+  !! The relaxed tolerances (1000× and 10×) are used because:
+  !! - Different initial guesses can converge to the same solution with small numerical variations
+  !! - Finite precision arithmetic can produce slightly different parameter values
+  !! - We want to filter duplicates more aggressively than we check convergence
+  !!
+  !! This prevents reporting nearly identical intersections multiple times.
+  !!
+  !!@author Johannes Rieke
+  !####################################################################################################
+  function check_duplicate_intersection(curve, t_new, u_new, v_new, &
+                                        t_existing, u_existing, v_existing, &
+                                        n_existing, param_tol, geom_tol) result(is_duplicate)
+    implicit none
+    ! parameters
+    class(b_spline_curve), intent(in) :: curve         !< The B-spline curve
+    real(rk),              intent(in) :: t_new         !< New curve parameter
+    real(rk),              intent(in) :: u_new         !< New surface u parameter
+    real(rk),              intent(in) :: v_new         !< New surface v parameter
+    real(rk),              intent(in) :: t_existing(:) !< Array of existing curve parameters
+    real(rk),              intent(in) :: u_existing(:) !< Array of existing u parameters
+    real(rk),              intent(in) :: v_existing(:) !< Array of existing v parameters
+    integer,               intent(in) :: n_existing    !< Number of existing intersections
+    real(rk),              intent(in) :: param_tol     !< Parameter tolerance (will be applied to 3D distance)
+    real(rk),              intent(in) :: geom_tol      !< Geometric tolerance (will be multiplied by 10)
+    logical                           :: is_duplicate  !< True if new point is a duplicate
+    ! local variables
+    integer  :: i
+    real(rk) :: p_new(3), p_existing(3), dist
+    real(rk) :: param_dist
+
+    is_duplicate = .false.
+
+    ! Get new point coordinates
+    p_new = curve%evaluate(t_new)
+
+    ! Check against all existing intersections
+    do i = 1, n_existing
+      ! Check parameter distance in 3D parameter space
+      param_dist = sqrt((t_new - t_existing(i))**2 + &
+                        (u_new - u_existing(i))**2 + &
+                        (v_new - v_existing(i))**2   )
+
+      ! If parameters are very close, it's likely a duplicate
+      ! Use relaxed tolerance to catch numerical variations
+      if (param_dist < param_tol) then
+        is_duplicate = .true.
+        return
+      end if
+
+      ! Also check geometric distance
+      p_existing = curve%evaluate(t_existing(i))
+      dist = sqrt(sum((p_new - p_existing)**2))
+
+      ! If points are geometrically very close, it's a duplicate
+      ! Use 10x geometric tolerance to be more forgiving
+      if (dist < 10.0_rk * geom_tol) then
+        is_duplicate = .true.
+        return
+      end if
+    end do
+
+  end function check_duplicate_intersection
 
   !####################################################################################################
   !>@brief Find intersection points between a B-spline curve and a B-spline surface.
@@ -1293,132 +1249,227 @@ contains
 
   end subroutine intersect_curve_surface
 
+
+  ! ===================================================================================================
+  ! ===================================================================================================
+  !
+  ! *********************************   Surface-plane intersection   **********************************
+  !
+  ! ===================================================================================================
+  ! ===================================================================================================
+
   !####################################################################################################
-  !>@brief Check if a new curve-plane intersection is a duplicate of existing ones.
+  !>@brief Estimate adaptive surface-plane sampling counts from span and curvature.
   !!
-  !! A point is considered a duplicate if:
-  !! 1. The parameter distance is within 1000× numerical tolerance, OR
-  !! 2. The geometric distance between the points is within 10× geometric tolerance
-  !!
-  !! The relaxed tolerances are used for the same reasons as in curve-surface intersections.
-  !!
-  !!@author Johannes Rieke
+  !! `num_sub_u` and `num_sub_v` are scaled with the physical span in each parameter
+  !! direction and then refined further if the sampled surface curvature indicates
+  !! that the default step would under-resolve bends. Boundary edge sampling for
+  !! `intersect_curve_plane` is derived from the same estimate.
   !####################################################################################################
-  function check_duplicate_curve_plane(curve, t_new, t_existing, n_existing, &
-                                       param_tol, geom_tol) result(is_duplicate)
+  subroutine estimate_surface_plane_subdivisions(surface, base_num_subdiv, geom_tol, &
+                                                 num_sub_u, num_sub_v, edge_sub_u, edge_sub_v)
+    use FLIES_aux_math, only: cross_norm
     implicit none
-    ! parameters
-    type(b_spline_curve), intent(in) :: curve         !< The B-spline curve
-    real(rk),             intent(in) :: t_new         !< New curve parameter
-    real(rk),             intent(in) :: t_existing(:) !< Array of existing curve parameters
-    integer,              intent(in) :: n_existing    !< Number of existing intersections
-    real(rk),             intent(in) :: param_tol     !< Parameter tolerance
-    real(rk),             intent(in) :: geom_tol      !< Geometric tolerance (will be multiplied by 10)
-    logical                          :: is_duplicate  !< True if new point is a duplicate
+    type(b_spline_surface), intent(in)  :: surface
+    integer,                intent(in)  :: base_num_subdiv
+    real(rk),               intent(in)  :: geom_tol
+    integer,                intent(out) :: num_sub_u
+    integer,                intent(out) :: num_sub_v
+    integer,                intent(out) :: edge_sub_u
+    integer,                intent(out) :: edge_sub_v
 
-    ! local variables
-    integer  :: i
-    real(rk) :: p_new(3), p_existing(3), dist
-    real(rk) :: param_dist
+    integer, parameter :: NUM_PROBE = 7
+    integer, parameter :: MIN_SUBDIV = 8
+    integer, parameter :: MAX_SURF_SUBDIV = 1024
+    integer, parameter :: MAX_EDGE_SUBDIV = 4096
 
-    is_duplicate = .false.
+    integer  :: i, j, n_curv_u, n_curv_v
+    real(rk) :: u, v, span_u, span_v, span_ref
+    real(rk) :: base_step, shape_tol, step_curv_u, step_curv_v
+    real(rk) :: max_kappa_u, max_kappa_v, line_length
+    real(rk) :: pt_grid(3, NUM_PROBE, NUM_PROBE)
+    real(rk) :: du_vec(3), dv_vec(3), duu_vec(3), duv_vec(3), dvv_vec(3)
+    real(rk) :: speed_u, speed_v
 
-    ! Get new point coordinates
-    p_new = curve%evaluate(t_new)
-
-    ! Check against all existing intersections
-    do i = 1, n_existing
-      ! Check parameter distance
-      param_dist = abs(t_new - t_existing(i))
-
-      ! If parameters are very close, it's likely a duplicate
-      if (param_dist < param_tol) then
-        is_duplicate = .true.
-        return
-      end if
-
-      ! Also check geometric distance
-      p_existing = curve%evaluate(t_existing(i))
-      dist = sqrt(sum((p_new - p_existing)**2))
-
-      ! If points are geometrically very close, it's a duplicate
-      if (dist < 10.0_rk * geom_tol) then
-        is_duplicate = .true.
-        return
-      end if
+    do j = 1, NUM_PROBE
+      v = real(j - 1, rk) / real(NUM_PROBE - 1, rk)
+      do i = 1, NUM_PROBE
+        u = real(i - 1, rk) / real(NUM_PROBE - 1, rk)
+        pt_grid(:, i, j) = surface%evaluate(u, v)
+      end do
     end do
 
-  end function check_duplicate_curve_plane
-
-  !####################################################################################################
-  !>@brief Check if a new intersection is a duplicate of existing ones.
-  !!
-  !! A point is considered a duplicate if:
-  !! 1. The 3D parameter distance is within 1000× numerical tolerance, OR
-  !! 2. The geometric distance between the points is within 10× geometric tolerance
-  !!
-  !! The relaxed tolerances (1000× and 10×) are used because:
-  !! - Different initial guesses can converge to the same solution with small numerical variations
-  !! - Finite precision arithmetic can produce slightly different parameter values
-  !! - We want to filter duplicates more aggressively than we check convergence
-  !!
-  !! This prevents reporting nearly identical intersections multiple times.
-  !!
-  !!@author Johannes Rieke
-  !####################################################################################################
-  function check_duplicate_intersection(curve, t_new, u_new, v_new, &
-                                        t_existing, u_existing, v_existing, &
-                                        n_existing, param_tol, geom_tol) result(is_duplicate)
-    implicit none
-    ! parameters
-    class(b_spline_curve), intent(in) :: curve         !< The B-spline curve
-    real(rk),              intent(in) :: t_new         !< New curve parameter
-    real(rk),              intent(in) :: u_new         !< New surface u parameter
-    real(rk),              intent(in) :: v_new         !< New surface v parameter
-    real(rk),              intent(in) :: t_existing(:) !< Array of existing curve parameters
-    real(rk),              intent(in) :: u_existing(:) !< Array of existing u parameters
-    real(rk),              intent(in) :: v_existing(:) !< Array of existing v parameters
-    integer,               intent(in) :: n_existing    !< Number of existing intersections
-    real(rk),              intent(in) :: param_tol     !< Parameter tolerance (will be applied to 3D distance)
-    real(rk),              intent(in) :: geom_tol      !< Geometric tolerance (will be multiplied by 10)
-    logical                           :: is_duplicate  !< True if new point is a duplicate
-    ! local variables
-    integer  :: i
-    real(rk) :: p_new(3), p_existing(3), dist
-    real(rk) :: param_dist
-
-    is_duplicate = .false.
-
-    ! Get new point coordinates
-    p_new = curve%evaluate(t_new)
-
-    ! Check against all existing intersections
-    do i = 1, n_existing
-      ! Check parameter distance in 3D parameter space
-      param_dist = sqrt((t_new - t_existing(i))**2 + &
-                        (u_new - u_existing(i))**2 + &
-                        (v_new - v_existing(i))**2   )
-
-      ! If parameters are very close, it's likely a duplicate
-      ! Use relaxed tolerance to catch numerical variations
-      if (param_dist < param_tol) then
-        is_duplicate = .true.
-        return
-      end if
-
-      ! Also check geometric distance
-      p_existing = curve%evaluate(t_existing(i))
-      dist = sqrt(sum((p_new - p_existing)**2))
-
-      ! If points are geometrically very close, it's a duplicate
-      ! Use 10x geometric tolerance to be more forgiving
-      if (dist < 10.0_rk * geom_tol) then
-        is_duplicate = .true.
-        return
-      end if
+    span_u = 0.0_rk
+    do j = 1, NUM_PROBE
+      line_length = 0.0_rk
+      do i = 1, NUM_PROBE - 1
+        line_length = line_length + sqrt(sum((pt_grid(:, i+1, j) - pt_grid(:, i, j))**2))
+      end do
+      span_u = max(span_u, line_length)
     end do
 
-  end function check_duplicate_intersection
+    span_v = 0.0_rk
+    do i = 1, NUM_PROBE
+      line_length = 0.0_rk
+      do j = 1, NUM_PROBE - 1
+        line_length = line_length + sqrt(sum((pt_grid(:, i, j+1) - pt_grid(:, i, j))**2))
+      end do
+      span_v = max(span_v, line_length)
+    end do
+
+    span_ref = max(0.5_rk * (span_u + span_v), 100.0_rk * geom_tol, eps)
+    num_sub_u = max(MIN_SUBDIV, ceiling(real(max(base_num_subdiv, MIN_SUBDIV), rk) * span_u / span_ref))
+    num_sub_v = max(MIN_SUBDIV, ceiling(real(max(base_num_subdiv, MIN_SUBDIV), rk) * span_v / span_ref))
+
+    max_kappa_u = 0.0_rk
+    max_kappa_v = 0.0_rk
+    do j = 1, NUM_PROBE
+      v = real(j - 1, rk) / real(NUM_PROBE - 1, rk)
+      do i = 1, NUM_PROBE
+        u = real(i - 1, rk) / real(NUM_PROBE - 1, rk)
+        call surface%evaluate_derivs(u, v, du_vec, dv_vec)
+        call surface%evaluate_second_derivs(u, v, duu_vec, duv_vec, dvv_vec)
+
+        speed_u = sqrt(sum(du_vec**2))
+        speed_v = sqrt(sum(dv_vec**2))
+        if (speed_u > eps) max_kappa_u = max(max_kappa_u, cross_norm(du_vec, duu_vec) / speed_u**3)
+        if (speed_v > eps) max_kappa_v = max(max_kappa_v, cross_norm(dv_vec, dvv_vec) / speed_v**3)
+      end do
+    end do
+
+    base_step = span_ref / real(max(base_num_subdiv, MIN_SUBDIV), rk)
+    shape_tol = max(0.25_rk * base_step, 50.0_rk * geom_tol)
+
+    if (max_kappa_u > eps .and. span_u > eps) then
+      step_curv_u = sqrt(8.0_rk * shape_tol / max_kappa_u)
+      if (step_curv_u > eps) then
+        n_curv_u = ceiling(span_u / step_curv_u)
+        num_sub_u = max(num_sub_u, n_curv_u)
+      end if
+    end if
+
+    if (max_kappa_v > eps .and. span_v > eps) then
+      step_curv_v = sqrt(8.0_rk * shape_tol / max_kappa_v)
+      if (step_curv_v > eps) then
+        n_curv_v = ceiling(span_v / step_curv_v)
+        num_sub_v = max(num_sub_v, n_curv_v)
+      end if
+    end if
+
+    num_sub_u = min(MAX_SURF_SUBDIV, num_sub_u)
+    num_sub_v = min(MAX_SURF_SUBDIV, num_sub_v)
+    edge_sub_u = min(MAX_EDGE_SUBDIV, max(100, 2 * num_sub_u))
+    edge_sub_v = min(MAX_EDGE_SUBDIV, max(100, 2 * num_sub_v))
+
+  end subroutine estimate_surface_plane_subdivisions
+
+  !####################################################################################################
+  !>@brief Build a nonuniform parameter grid adapted to local surface span and curvature.
+  !!
+  !! The grid density is increased where the physical parameter-line speed is large and where
+  !! the directional curvature is high. This is especially important for surface-plane tracing,
+  !! where a globally uniform v-grid can miss narrow bends concentrated near one boundary.
+  !####################################################################################################
+  subroutine build_surface_plane_parameter_grid(surface, direction, num_subdiv, param_grid)
+    use FLIES_aux_math, only: cross_norm
+    implicit none
+    type(b_spline_surface), intent(in)  :: surface
+    character(len=*),       intent(in)  :: direction
+    integer,                intent(in)  :: num_subdiv
+    real(rk), allocatable,  intent(out) :: param_grid(:)
+
+    integer, parameter :: NUM_PROFILE = 33
+    integer, parameter :: NUM_CROSS   = 9
+
+    character :: dir
+    integer   :: i, j, k
+    real(rk)  :: p, q, alpha, total_weight, target_weight, t
+    real(rk)  :: deriv_1(3), deriv_2(3), deriv_11(3), deriv_12(3), deriv_22(3)
+    real(rk)  :: speed_dir, curv_dir, span_est
+    real(rk)  :: speed_prof(NUM_PROFILE), curv_prof(NUM_PROFILE), weight_prof(NUM_PROFILE)
+    real(rk)  :: cum_weight(NUM_PROFILE), q_samples(NUM_CROSS)
+
+    dir = direction(1:1)
+    allocate(param_grid(0:num_subdiv))
+
+    do j = 1, NUM_CROSS
+      q_samples(j) = real(j - 1, rk) / real(NUM_CROSS - 1, rk)
+    end do
+
+    do i = 1, NUM_PROFILE
+      p = real(i - 1, rk) / real(NUM_PROFILE - 1, rk)
+      speed_prof(i) = 0.0_rk
+      curv_prof(i)  = 0.0_rk
+
+      do j = 1, NUM_CROSS
+        q = q_samples(j)
+        select case (dir)
+          case ('u', 'U')
+            call surface%evaluate_derivs(p, q, deriv_1, deriv_2)
+            call surface%evaluate_second_derivs(p, q, deriv_11, deriv_12, deriv_22)
+            speed_dir = sqrt(sum(deriv_1**2))
+            if (speed_dir > eps) then
+              curv_dir = cross_norm(deriv_1, deriv_11) / speed_dir**3
+            else
+              curv_dir = 0.0_rk
+            end if
+          case default
+            call surface%evaluate_derivs(q, p, deriv_1, deriv_2)
+            call surface%evaluate_second_derivs(q, p, deriv_11, deriv_12, deriv_22)
+            speed_dir = sqrt(sum(deriv_2**2))
+            if (speed_dir > eps) then
+              curv_dir = cross_norm(deriv_2, deriv_22) / speed_dir**3
+            else
+              curv_dir = 0.0_rk
+            end if
+        end select
+
+        speed_prof(i) = max(speed_prof(i), speed_dir)
+        curv_prof(i)  = max(curv_prof(i),  curv_dir)
+      end do
+    end do
+
+    span_est = 0.0_rk
+    do i = 1, NUM_PROFILE - 1
+      span_est = span_est + 0.5_rk * (speed_prof(i) + speed_prof(i+1)) / real(NUM_PROFILE - 1, rk)
+    end do
+    span_est = max(span_est, eps)
+
+    do i = 1, NUM_PROFILE
+      weight_prof(i) = max(speed_prof(i), eps) * (1.0_rk + sqrt(max(0.0_rk, curv_prof(i) * span_est)))
+    end do
+
+    cum_weight(1) = 0.0_rk
+    do i = 2, NUM_PROFILE
+      cum_weight(i) = cum_weight(i-1) + 0.5_rk * (weight_prof(i-1) + weight_prof(i)) / real(NUM_PROFILE - 1, rk)
+    end do
+    total_weight = cum_weight(NUM_PROFILE)
+
+    param_grid(0) = 0.0_rk
+    param_grid(num_subdiv) = 1.0_rk
+    if (total_weight <= eps) then
+      do k = 1, num_subdiv - 1
+        param_grid(k) = real(k, rk) / real(num_subdiv, rk)
+      end do
+      return
+    end if
+
+    do k = 1, num_subdiv - 1
+      target_weight = total_weight * real(k, rk) / real(num_subdiv, rk)
+      do i = 1, NUM_PROFILE - 1
+        if (cum_weight(i+1) >= target_weight) exit
+      end do
+
+      if (cum_weight(i+1) - cum_weight(i) > eps) then
+        alpha = (target_weight - cum_weight(i)) / (cum_weight(i+1) - cum_weight(i))
+      else
+        alpha = 0.0_rk
+      end if
+      t = (real(i - 1, rk) + alpha) / real(NUM_PROFILE - 1, rk)
+      param_grid(k) = max(param_grid(k-1) + eps, min(1.0_rk - eps, t))
+    end do
+
+  end subroutine build_surface_plane_parameter_grid
 
   !####################################################################################################
   !>@brief Refine a surface-plane seed by the minimum-norm Newton step.
@@ -1482,6 +1533,7 @@ contains
 
   end subroutine refine_surface_plane_seed
 
+
   !####################################################################################################
   !>@brief Insert or reuse a marching node for surface-plane intersection.
   !####################################################################################################
@@ -1543,6 +1595,27 @@ contains
 
   !####################################################################################################
   !>@brief Extract marching segments from one surface-plane cell.
+  !!
+  !! The routine applies a local marching-squares step on one parameter-space cell.
+  !! The signed plane-distance values at the four cell corners are inspected for
+  !! zeros or sign changes. For every active edge, a linear interpolation seed is
+  !! placed on that edge, refined onto the true surface-plane intersection, and
+  !! inserted into the global node list. The resulting nodes are then connected
+  !! into one segment (`n_edge = 2`) or, for the ambiguous saddle case
+  !! (`n_edge = 4`), into two segments using the sign at the cell centre as a
+  !! decider.
+  !!
+  !! Corner layout in the parameter cell:
+  !!
+  !! ```text
+  !!   (u_left, v_top)      (u_right, v_top)
+  !!        f01 ------------------- f11
+  !!         |                       |
+  !!         |         cell          |
+  !!         |                       |
+  !!        f00 ------------------- f10
+  !! (u_left, v_bottom)   (u_right, v_bottom)
+  !! ```
   !####################################################################################################
   subroutine process_surface_plane_cell(surface, p_normal, p_ref, u_left, u_right, v_bottom, v_top, &
                                         f00, f10, f01, f11, tol, gtol, max_iter, dup_tol_u, &
@@ -1583,6 +1656,9 @@ contains
 
     if (num_found >= max_results .or. num_segments >= max_segments) return
 
+    ! Inspect the four cell edges in marching-squares fashion.
+    ! For every edge whose endpoint values bracket zero (or already lie on the
+    ! plane within `gtol`), compute a linear interpolation seed on that edge.
     n_edge = 0
 
     if (abs(f00) < gtol .or. abs(f10) < gtol .or. f00 * f10 < 0.0_rk) then
@@ -1630,6 +1706,9 @@ contains
       edge_v(n_edge) = v_bottom + alpha * (v_top - v_bottom)
     end if
 
+    ! Different edge tests can generate the same corner seed more than once
+    ! when a corner itself lies on the plane. Collapse such duplicates before
+    ! refining them into marching nodes.
     num_local = n_edge
     n_edge = 0
     do k = 1, num_local
@@ -1647,8 +1726,13 @@ contains
       end if
     end do
 
+    ! Valid regular cells produce either two edge hits (one segment crossing the
+    ! cell) or four edge hits (ambiguous saddle case with two possible pairings).
+    ! Any other count is ignored here.
     if (n_edge /= 2 .and. n_edge /= 4) return
 
+    ! Refine all edge seeds onto the actual surface-plane intersection and map
+    ! them into the global node buffers. Existing nearby nodes are reused.
     edge_node = 0
     do k = 1, n_edge
       call append_surface_plane_node(surface, p_normal, p_ref, edge_u(k), edge_v(k), &
@@ -1657,6 +1741,7 @@ contains
     end do
 
     if (n_edge == 2) then
+      ! Unambiguous case: connect the two refined edge nodes.
       if (edge_node(1) > 0 .and. edge_node(2) > 0 .and. edge_node(1) /= edge_node(2)) then
         if (num_segments < max_segments) then
           num_segments = num_segments + 1
@@ -1665,11 +1750,15 @@ contains
         end if
       end if
     else
+      ! Ambiguous saddle case (four edge hits): use the sign at the cell centre
+      ! to choose which opposite edge pairs belong to the same branch, i.e. the
+      ! standard asymptotic-decider idea for marching squares.
       u_c = 0.5_rk * (u_left + u_right)
       v_c = 0.5_rk * (v_bottom + v_top)
       f_center = dot_product(p_normal, surface%evaluate(u_c, v_c) - p_ref)
 
       if (f_center * f00 >= 0.0_rk) then
+        ! Connect bottom-right and top-left edge pairs.
         if (edge_node(1) > 0 .and. edge_node(2) > 0 .and. edge_node(1) /= edge_node(2)) then
           if (num_segments < max_segments) then
             num_segments = num_segments + 1
@@ -1685,6 +1774,7 @@ contains
           end if
         end if
       else
+        ! Connect bottom-left and right-top edge pairs.
         if (edge_node(1) > 0 .and. edge_node(4) > 0 .and. edge_node(1) /= edge_node(4)) then
           if (num_segments < max_segments) then
             num_segments = num_segments + 1
@@ -1710,16 +1800,16 @@ contains
   subroutine connect_surface_plane_boundary_node(new_node, num_nodes, u_buf, v_buf, dup_tol_u, dup_tol_v, &
                                                  seg_start, seg_end, max_segments, num_segments)
     implicit none
-    integer,  intent(in)    :: new_node
-    integer,  intent(in)    :: num_nodes
-    integer,  intent(in)    :: max_segments
-    real(rk), intent(in)    :: u_buf(:)
-    real(rk), intent(in)    :: v_buf(:)
-    real(rk), intent(in)    :: dup_tol_u
-    real(rk), intent(in)    :: dup_tol_v
-    integer,  intent(inout) :: num_segments
-    integer,  intent(inout) :: seg_start(max_segments)
-    integer,  intent(inout) :: seg_end(max_segments)
+    integer,  intent(in)    :: new_node                  !< Index of the newly added boundary node
+    integer,  intent(in)    :: num_nodes                 !< Current number of available nodes
+    integer,  intent(in)    :: max_segments              !< Capacity of the segment buffers
+    real(rk), intent(in)    :: u_buf(:)                  !< Stored node u coordinates
+    real(rk), intent(in)    :: v_buf(:)                  !< Stored node v coordinates
+    real(rk), intent(in)    :: dup_tol_u                 !< Characteristic distance scale in u direction
+    real(rk), intent(in)    :: dup_tol_v                 !< Characteristic distance scale in v direction
+    integer,  intent(inout) :: num_segments              !< Current number of stored segments
+    integer,  intent(inout) :: seg_start(max_segments)   !< Start-node indices of the segment list
+    integer,  intent(inout) :: seg_end(max_segments)     !< End-node indices of the segment list
 
     integer  :: candidate, degree(num_nodes), i, pass
     real(rk) :: best_dist, scaled_dist
@@ -1879,15 +1969,15 @@ contains
   !!
   !! Follows the SISL s1850/s1770 two-phase strategy and the OCC IntPatch framework:
   !!
-   !!  Phase 1 – Coarse adaptive parameter-grid scan (SISL "marching init" step):
-   !!    Sample f(u,v) = n·(S(u,v)−p₀) on an anisotropic parameter grid.
-   !!    For every active cell whose four corners contain a sign change (or a zero),
-   !!    compute analytical edge offsets by linear interpolation of the signed plane
-   !!    distances on the cell edges.  Cost: O(N²) surface evaluations.
+  !!  Phase 1 – Coarse adaptive parameter-grid scan (SISL "marching init" step):
+  !!    Sample f(u,v) = n·(S(u,v)−p₀) on an anisotropic parameter grid.
+  !!    For every active cell whose four corners contain a sign change (or a zero),
+  !!    compute analytical edge offsets by linear interpolation of the signed plane
+  !!    distances on the cell edges.  Cost: O(N²) surface evaluations.
   !!
-   !!  Phase 2 – Marching-cells connectivity + Newton refinement (SISL/OCC style):
-   !!    Each cell contributes one or two segments between edge seeds.  The seeds are
-   !!    refined with the minimum-norm Newton step for the single residual f(u,v):
+  !!  Phase 2 – Marching-cells connectivity + Newton refinement (SISL/OCC style):
+  !!    Each cell contributes one or two segments between edge seeds.  The seeds are
+  !!    refined with the minimum-norm Newton step for the single residual f(u,v):
   !!      [Δu,Δv] = -f · [f_u, f_v] / (f_u² + f_v²)
   !!    This is the pseudo-inverse / Gauss-Newton step for an underdetermined
   !!    1×2 system and converges quadratically near regular roots.  A backtracking
@@ -1906,9 +1996,9 @@ contains
   !!    interior seed is replaced by the exact boundary point (not discarded), so
   !!    the fitted curve reaches the true surface limits.
   !!
-   !!  Post-processing:
-   !!    Connectivity-based ordering of the marching segments + cubic B-spline fit
-   !!    with chord-length parameterisation.
+  !!  Post-processing:
+  !!    Connectivity-based ordering of the marching segments + cubic B-spline fit
+  !!    with chord-length parameterisation.
   !!
   !! Return convention (consistent with intersect_curve_plane / intersect_curve_surface):
   !!  - points(1:3, 1:n_intersect)      Cartesian coordinates
@@ -2256,6 +2346,16 @@ contains
     deallocate(ordered_pts, ordered_u, ordered_v)
 
   end subroutine intersect_surface_plane
+
+
+  ! ===================================================================================================
+  ! ===================================================================================================
+  !
+  ! ********************************   Surface-surface intersection   *********************************
+  !
+  ! ===================================================================================================
+  ! ===================================================================================================
+
 
   !####################################################################################################
   !>@brief Find the intersection curve(s) between two B-spline surfaces.

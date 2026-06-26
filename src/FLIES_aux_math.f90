@@ -11,6 +11,7 @@ module FLIES_aux_math
   public :: gaussquad
   public :: cross_product
   public :: vector_norm
+  public :: cross_norm
   public :: invert_3x3_matrix
   public :: quicksort
   public :: transformation_matrix_4x4
@@ -132,6 +133,7 @@ module FLIES_aux_math
     return
   end function cross_product
 
+
   !####################################################################################################
   !>@brief Normalizes a 3D vector to length 1.
   !!@author J.Rieke
@@ -142,12 +144,30 @@ module FLIES_aux_math
     real(rk), intent(in) :: r1a(:)                 !< a vector with two or three components
     real(rk)             :: vector_norm(size(r1a)) !< the same vector with length 1.0
 
-    vector_norm = r1a/dsqrt(dot_product(r1a,r1a))
+    vector_norm = r1a/sqrt(dot_product(r1a,r1a))
     !vector_norm = r1a/norm2(r1a) ! F2008 version --> slower than above code
 
     return
-    !
   end function vector_norm
+
+
+  !####################################################################################################
+  !>@brief Euclidean norm of the cross product of two 3D vectors.
+  !####################################################################################################
+  function cross_norm(vec_a, vec_b) result(norm_cross)
+    use FLIES_precision, only : rk
+    implicit none
+    real(rk), intent(in) :: vec_a(3)      !< first input vector
+    real(rk), intent(in) :: vec_b(3)      !< second input vector
+    real(rk)             :: norm_cross    !< Euclidean norm of the cross product of vec_a and vec_b
+
+    real(rk)             :: cross_vec(3)
+
+    cross_vec = cross_product(vec_a, vec_b)
+    norm_cross = sqrt(sum(cross_vec**2))
+
+    return
+  end function cross_norm
 
 
   !####################################################################################################
