@@ -22,6 +22,25 @@ implicit-typing = false
 implicit-external = false
 source-form = "free"
 
+[extra.ford]
+project = "FLIES"
+version = "0.1.0"
+summary = "![FLIES](FLIES_icon.png)"
+project_github = "https://github.com/jkkr2/FLIES"
+author = "Johannes Rieke"
+graph = true
+source = true
+docmark = "<"
+predocmark = ">"
+src_dir = ["./src"]
+output_dir = "./docs/html"
+media_dir = "./docs/pics"
+page_dir = "./docs/guides"
+license = "BSD 3-Clause"
+display = ["public", "private", "protected"]
+favicon = "./docs/pics/FLIES_favicon.png"
+md_extensions = "markdown.extensions.toc"
+
 [preprocess]
 [preprocess.cpp]
 

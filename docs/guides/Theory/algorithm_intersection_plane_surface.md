@@ -1,4 +1,8 @@
-# `intersect_surface_plane` Algorithm Description
+title: Intersection Plane-Surface
+
+[TOC]
+
+# Algorithm Description: `intersect_surface_plane`
 
 ## Scope
 
