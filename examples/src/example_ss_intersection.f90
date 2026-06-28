@@ -30,7 +30,7 @@ program example_ss_intersection
   use FLIES_precision        , only: rk
   use example_data           , only: get_example_data
   use FLIES_core_curve       , only: b_spline_curve
-  use FLIES_core_surface     , only: b_spline_surface, datum_plane_surface
+  use FLIES_core_surface     , only: b_spline_surface, b_spline_plane
   use FLIES_core_intersection, only: intersect_surface_surface, intersect_surface_plane
   use FLIES_export           , only: export_to_iges_curve, export_to_iges_surface, &
                                      export_curve_points_to_vtk
@@ -43,7 +43,7 @@ program example_ss_intersection
   real(rk), allocatable     :: surface_points(:,:,:)
 
   ! Surface 2 � flat bilinear patch (same geometry as the plane in example_sp_intersection)
-  type(datum_plane_surface) :: my_plane
+  type(b_spline_plane)      :: my_plane
   ! b_spline_surface view of the flat patch, passed to intersect_surface_surface
   type(b_spline_surface)    :: surf2
 
@@ -108,7 +108,7 @@ program example_ss_intersection
   ! ==========================================================================
   write(*,'(A)') 'Step 2: Creating flat bilinear patch (surface 2)...'
 
-  call my_plane%create_datum_plane( &
+  call my_plane%create( &
     reference_point = [10.0_rk, 5.0_rk, 1.0_rk], &
     normal          = [0.0_rk, 0.3_rk, 1.0_rk],   &
     dimensions      = [25.0_rk, 25.0_rk]          )
@@ -117,8 +117,8 @@ program example_ss_intersection
 
   write(*,'(A,2I4)')   '  - Degree (u,v):       ', surf2%degree
   write(*,'(A,2I4)')   '  - Control points:     ', surf2%num_cpoints
-  write(*,'(A,3F8.4)') '  - Plane normal:       ', my_plane%normal
-  write(*,'(A,3F8.4)') '  - Reference point:    ', my_plane%reference_point
+  write(*,'(A,3F8.4)') '  - Plane normal:       ', my_plane%normal()
+  write(*,'(A,3F8.4)') '  - Reference point:    ', my_plane%reference_point()
   write(*,*)
 
   ! ==========================================================================
@@ -263,7 +263,7 @@ program example_ss_intersection
 
       ! Residual on surface 2: for the flat patch use the exact plane-distance
       ! formula � avoids the hard-coded (0.5,0.5) initial-guess problem entirely
-      dist2 = abs(dot_product(my_plane%normal, pt - my_plane%reference_point))
+      dist2 = abs(dot_product(my_plane%normal(), pt - my_plane%reference_point()))
       max_curve_s2 = max(max_curve_s2, dist2)
 
       ! Closest-point distance from this SSI sample to the SPI curve
@@ -319,7 +319,7 @@ program example_ss_intersection
       ! Residual on surface 1 (propagated initial guess)
       call surf1%closest_point(pt_sp, u1_near_sp, v1_near_sp, dist1)
       ! Residual on surface 2: exact plane distance
-      dist2 = abs(dot_product(my_plane%normal, pt_sp - my_plane%reference_point))
+      dist2 = abs(dot_product(my_plane%normal(), pt_sp - my_plane%reference_point()))
       max_curve_sp_s1 = max(max_curve_sp_s1, dist1)
       max_curve_sp_s2 = max(max_curve_sp_s2, dist2)
 
@@ -372,7 +372,7 @@ program example_ss_intersection
       t_para = real(i-1, rk) / real(num_curve_samples-1, rk)
       pt     = ss_curve%evaluate(t_para)
       call surf1%closest_point(pt, u1_near_ss, v1_near_ss, dist1)
-      dist2 = abs(dot_product(my_plane%normal, pt - my_plane%reference_point))
+      dist2 = abs(dot_product(my_plane%normal(), pt - my_plane%reference_point()))
       max_curve_s1 = max(max_curve_s1, dist1)
       max_curve_s2 = max(max_curve_s2, dist2)
     end do

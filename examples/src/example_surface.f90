@@ -6,7 +6,7 @@ program example_surface
   use FLIES_precision, only: rk
   use example_data          , only : get_example_data
   use FLIES_core_curve      , only : b_spline_curve
-  use FLIES_core_surface    , only : b_spline_surface, datum_plane_surface
+  use FLIES_core_surface    , only : b_spline_surface, b_spline_plane
   use FLIES_export          , only : export_to_iges_curve, export_to_iges_surface
 
   implicit none
@@ -18,9 +18,9 @@ program example_surface
   real(rk), allocatable     :: surface_points(:,:,:)
   real(rk), allocatable     :: eval_points(:,:,:)
 
-  type(b_spline_curve)      :: my_u_curve, curve_1, curve_2
+  type(b_spline_curve)                 :: my_u_curve, curve_1, curve_2
   class(b_spline_surface), allocatable :: my_surface, surface_left, surface_right
-  type(datum_plane_surface) :: my_datum_plane_temp
+  type(b_spline_plane)                 :: my_datum_plane_temp
   class(b_spline_surface), allocatable :: my_datum_plane
   class(b_spline_surface), allocatable :: surface_array(:)
 
@@ -62,7 +62,7 @@ program example_surface
 
   !
   !> Create a datum plane patch with given point, normal and dimensions.
-  call my_datum_plane_temp%create_datum_plane(reference_point=[10.0_rk, 8.0_rk, 0.0_rk], normal=[0.0_rk, 0.0_rk, 1.0_rk], dimensions=[20.0_rk, 20.0_rk])
+  call my_datum_plane_temp%create(reference_point=[10.0_rk, 8.0_rk, 0.0_rk], normal=[0.0_rk, 0.0_rk, 1.0_rk], dimensions=[20.0_rk, 20.0_rk])
   allocate(my_datum_plane, source=my_datum_plane_temp) ! here we convert the datum plane to a class(b_spline_surface) object
 
   !

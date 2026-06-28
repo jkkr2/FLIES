@@ -14,6 +14,7 @@
 program example_intersection
   use FLIES_precision         , only: rk
   use FLIES_core_fitting      , only: b_spline_interpolation
+  use FLIES_core_curve        , only: b_spline_curve
   use FLIES_core_surface      , only: b_spline_plane
   use FLIES_core_intersection , only: intersect_curve_plane
   use FLIES_export            , only: export_to_iges_curve, export_to_iges_surface, &
@@ -21,14 +22,14 @@ program example_intersection
 
   implicit none
 
-  type(b_spline_interpolation) :: curve
-  type(b_spline_plane)         :: plane
-  real(rk), allocatable        :: data_points(:,:)
-  real(rk), allocatable        :: points(:,:)       ! Intersection points (3, n_intersect)
-  real(rk), allocatable        :: par_curve(:)      ! Curve parameters (n_intersect)
-  real(rk), allocatable        :: par_surface(:,:)  ! Surface parameters (2, n_intersect)
-  integer                      :: n_intersect, status
-  integer                      :: i, num_points, degree
+  type(b_spline_curve)   :: curve
+  type(b_spline_plane)   :: plane
+  real(rk), allocatable  :: data_points(:,:)
+  real(rk), allocatable  :: points(:,:)       ! Intersection points (3, n_intersect)
+  real(rk), allocatable  :: par_curve(:)      ! Curve parameters (n_intersect)
+  real(rk), allocatable  :: par_surface(:,:)  ! Surface parameters (2, n_intersect)
+  integer                :: n_intersect, status
+  integer                :: i, num_points, degree
 
   write(*,'(A)') '========================================='
   write(*,'(A)') 'FLIES Curve-Plane Intersection Example'
@@ -52,7 +53,7 @@ program example_intersection
   end do
 
   ! Create cubic B-spline curve via interpolation
-  call curve%interpolate(curve_point_list=data_points, degree=degree)
+  call curve%create(curve_point_list=data_points, degree=degree)
 
   write(*,'(A,I0)') '  - Curve degree: ', curve%degree
   write(*,'(A,I0)') '  - Number of control points: ', curve%num_cpoints
