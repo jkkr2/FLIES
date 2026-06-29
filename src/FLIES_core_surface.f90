@@ -55,6 +55,7 @@ module FLIES_core_surface
     procedure, pass(this), public  :: normal_surface                                                  !< calculate the normal vector of the surface at given parameters u and v
 
     procedure, pass(this), public  :: create_offset_line       => create_surface_offset_line          !< creates a curve on the surface at fixed arc-length offset measured along the u-direction from a reference u-line
+    procedure, pass(this), public  :: create_offset_line_from_plane => create_surface_offset_line_from_plane !< creates a curve on the surface by offsetting an intersecting plane and refining the corresponding surface parameters onto the shifted plane
     procedure, pass(this), public  :: extract_curve            => extract_curve_from_surface          !< extracts an isoparametric curve at constant u or v from the surface
     procedure, pass(this), public  :: insert_knot              => insert_knot_b_spline_surface        !< insert a knot r times into the surface in u- or v-direction
     procedure, pass(this), public  :: remove_knot              => remove_knot_b_spline_surface        !< remove a knot r times from the surface in u- or v-direction
@@ -2208,6 +2209,193 @@ contains
 
 
   !####################################################################################################
+  !>@brief   Create an offset curve on the surface from an existing plane-surface intersection trace.
+  !!
+  !!         The input `par_surface` is expected to contain the surface parameters of a previously
+  !!         computed surface-plane intersection curve. A parallel offset plane is constructed by
+  !!         shifting the reference point of `plane` along its normal, with the sign chosen such
+  !!         that a positive `offset` moves the resulting curve predominantly in increasing
+  !!         surface-u direction. The supplied surface parameters are then refined onto that shifted
+  !!         plane and a B-spline curve is fitted through the resulting surface points.
+  !####################################################################################################
+  function create_surface_offset_line_from_plane(this, plane, par_surface, offset, &
+                                                 curve_degree, method, tolerance, geom_tol, &
+                                                 max_iterations) result(offset_curve)
+    implicit none
+    class(b_spline_surface), intent(in)           :: this             !< input surface
+    type(b_spline_plane)   , intent(in)           :: plane            !< reference plane whose original intersection generated `par_surface`
+    real(rk)               , intent(in)           :: par_surface(:,:) !< surface parameters of the reference intersection trace, shape (2,n)
+    real(rk)               , intent(in)           :: offset           !< signed offset distance, with positive sign mapped to increasing surface-u direction
+    integer                , intent(in), optional :: curve_degree     !< degree of returned B-spline curve
+    character(len=*)       , intent(in), optional :: method           !< parameterization method for curve fitting
+    real(rk)               , intent(in), optional :: tolerance        !< Newton convergence tolerance
+    real(rk)               , intent(in), optional :: geom_tol         !< geometric residual tolerance to the shifted plane
+    integer                , intent(in), optional :: max_iterations   !< maximum Newton iterations per point
+    type(b_spline_curve)                          :: offset_curve     !< created offset curve
+
+    integer, parameter         :: MAX_REFINE_PASSES = 4
+
+    logical                      :: converged
+    integer                      :: degree_out
+    integer                      :: i
+    integer                      :: iter_limit
+    integer                      :: sample_count
+    integer                      :: refine_pass
+    integer                      :: next_count
+    real(rk)                     :: gtol
+    real(rk)                     :: offset_sign
+    real(rk)                     :: p_normal(3)
+    real(rk)                     :: p_ref(3)
+    real(rk)                     :: tol
+    real(rk)                     :: u_mid
+    real(rk)                     :: v_mid
+    real(rk), allocatable        :: offset_points(:,:)
+    real(rk), allocatable        :: next_points(:,:)
+    real(rk), allocatable        :: next_u(:)
+    real(rk), allocatable        :: next_v(:)
+    real(rk), allocatable        :: u_samples(:)
+    real(rk), allocatable        :: v_samples(:)
+    character(len=32)            :: param_method
+
+    if (.not. allocated(this%knot_vector%u) .or. .not. allocated(this%knot_vector%v) .or. .not. allocated(this%c_points)) then
+      write(*,'("create_offset_line_from_plane: knot vectors and control points must be available! Abort!")')
+      read(*,*)
+      stop
+    end if
+
+    if (size(par_surface, dim=1) /= 2) then
+      write(*,'("create_offset_line_from_plane: par_surface must have shape (2,n)! Abort!")')
+      read(*,*)
+      stop
+    end if
+
+    sample_count = size(par_surface, dim=2)
+    if (sample_count < 2) then
+      write(*,'("create_offset_line_from_plane: at least 2 parameter points are required! Abort!")')
+      read(*,*)
+      stop
+    end if
+
+    tol = 1.0e-10_rk
+    if (present(tolerance)) tol = tolerance
+    if (tol <= 0.0_rk) then
+      write(*,'("create_offset_line_from_plane: tolerance must be positive! Abort!")')
+      read(*,*)
+      stop
+    end if
+
+    gtol = 1.0e-6_rk
+    if (present(geom_tol)) gtol = geom_tol
+    if (gtol <= 0.0_rk) then
+      write(*,'("create_offset_line_from_plane: geom_tol must be positive! Abort!")')
+      read(*,*)
+      stop
+    end if
+
+    iter_limit = 50
+    if (present(max_iterations)) iter_limit = max_iterations
+    if (iter_limit < 1) then
+      write(*,'("create_offset_line_from_plane: max_iterations must be at least 1! Abort!")')
+      read(*,*)
+      stop
+    end if
+
+    if (present(curve_degree)) then
+      degree_out = curve_degree
+    else
+      degree_out = min(3, sample_count-1)
+    end if
+    if (degree_out < 1) then
+      write(*,'("create_offset_line_from_plane: curve_degree must be at least 1! Abort!")')
+      read(*,*)
+      stop
+    end if
+    if (degree_out > sample_count-1) degree_out = sample_count-1
+
+    param_method = 'centripetal'
+    if (present(method)) param_method = method
+
+    p_normal = plane%normal()
+    call determine_surface_plane_offset_sign(this, plane, par_surface, tol, gtol, iter_limit, offset_sign)
+    p_ref = plane%reference_point() + offset_sign*offset*p_normal
+
+    allocate(u_samples(sample_count))
+    allocate(v_samples(sample_count))
+    allocate(offset_points(this%dimension, sample_count))
+
+!$omp parallel do default(none) private(i,converged) &
+!$omp shared(sample_count,par_surface,u_samples,v_samples,offset_points,this,p_normal,p_ref,tol,gtol,iter_limit)
+    do i = 1, sample_count
+      u_samples(i) = par_surface(1,i)
+      v_samples(i) = par_surface(2,i)
+      call refine_surface_plane_offset_seed(this, p_normal, p_ref, u_samples(i), v_samples(i), tol, gtol, iter_limit, converged)
+      if (.not. converged) then
+        write(*,'("create_offset_line_from_plane: failed to refine offset point at sample ",I0,"! Abort!")') i
+        read(*,*)
+        stop
+      end if
+      offset_points(:,i) = this%evaluate(u_samples(i), v_samples(i))
+    end do
+!$omp end parallel do
+
+    do refine_pass = 1, MAX_REFINE_PASSES
+      next_count = 1
+      do i = 1, sample_count-1
+        if (needs_surface_plane_offset_refinement(offset_points(:,i), offset_points(:,i+1), gtol, &
+                                                  u_samples(i), v_samples(i), u_samples(i+1), v_samples(i+1))) then
+          next_count = next_count + 1
+        end if
+        next_count = next_count + 1
+      end do
+
+      if (next_count == sample_count) exit
+
+      allocate(next_u(next_count))
+      allocate(next_v(next_count))
+      allocate(next_points(this%dimension, next_count))
+
+      next_u(1) = u_samples(1)
+      next_v(1) = v_samples(1)
+      next_points(:,1) = offset_points(:,1)
+      next_count = 1
+
+      do i = 1, sample_count-1
+        if (needs_surface_plane_offset_refinement(offset_points(:,i), offset_points(:,i+1), gtol, &
+                                                  u_samples(i), v_samples(i), u_samples(i+1), v_samples(i+1))) then
+          u_mid = 0.5_rk*(u_samples(i) + u_samples(i+1))
+          v_mid = 0.5_rk*(v_samples(i) + v_samples(i+1))
+          call refine_surface_plane_offset_seed(this, p_normal, p_ref, u_mid, v_mid, tol, gtol, iter_limit, converged)
+          if (converged) then
+            next_count = next_count + 1
+            next_u(next_count) = u_mid
+            next_v(next_count) = v_mid
+            next_points(:,next_count) = this%evaluate(u_mid, v_mid)
+          end if
+        end if
+
+        next_count = next_count + 1
+        next_u(next_count) = u_samples(i+1)
+        next_v(next_count) = v_samples(i+1)
+        next_points(:,next_count) = offset_points(:,i+1)
+      end do
+
+      call move_alloc(next_u, u_samples)
+      call move_alloc(next_v, v_samples)
+      call move_alloc(next_points, offset_points)
+      sample_count = size(u_samples)
+    end do
+
+    if (degree_out > sample_count-1) degree_out = sample_count-1
+    call offset_curve%create(degree_out, offset_points, rational=.false., method=trim(param_method))
+
+    deallocate(u_samples)
+    deallocate(v_samples)
+    deallocate(offset_points)
+
+  end function create_surface_offset_line_from_plane
+
+
+  !####################################################################################################
   !>@brief   PRIVATE HELPER: Build reusable u-direction quadrature data for offset-line integration.
   !####################################################################################################
   subroutine build_offset_line_u_cache(this, unique_u, rw_u)
@@ -2228,6 +2416,153 @@ contains
     unique_u = this%knot_vector%u(this%order(1):this%order(1)+num_unique_u-1)
 
   end subroutine build_offset_line_u_cache
+
+
+  !####################################################################################################
+  !>@brief   PRIVATE HELPER: Refine one surface parameter pair onto a parallel offset plane.
+  !####################################################################################################
+  subroutine refine_surface_plane_offset_seed(this, p_normal, p_ref, u_curr, v_curr, tol, gtol, max_iter, converged)
+    implicit none
+    class(b_spline_surface), intent(in)    :: this       !< input surface
+    real(rk)               , intent(in)    :: p_normal(3)!< plane normal of the offset plane
+    real(rk)               , intent(in)    :: p_ref(3)   !< reference point on the offset plane
+    real(rk)               , intent(inout) :: u_curr     !< input/output u seed on the surface
+    real(rk)               , intent(inout) :: v_curr     !< input/output v seed on the surface
+    real(rk)               , intent(in)    :: tol        !< parameter convergence tolerance
+    real(rk)               , intent(in)    :: gtol       !< geometric plane residual tolerance
+    integer                , intent(in)    :: max_iter   !< maximum number of Newton iterations
+    logical                , intent(out)   :: converged  !< true if refinement converged
+
+    integer, parameter :: MAX_BACKTRACK = 3
+
+    integer  :: bt, iter
+    real(rk) :: delta_u, delta_v, denom, f, f_du, f_dv, f_prev, step
+    real(rk) :: du_vec(3), dv_vec(3), pt(3)
+
+    converged = .false.
+    pt = this%evaluate(u_curr, v_curr)
+    f = dot_product(p_normal, pt - p_ref)
+
+    do iter = 1, max_iter
+      if (abs(f) < gtol) then
+        converged = .true.
+        return
+      end if
+
+      call this%evaluate_derivs(u_curr, v_curr, du_vec, dv_vec)
+      f_du = dot_product(p_normal, du_vec)
+      f_dv = dot_product(p_normal, dv_vec)
+      denom = f_du**2 + f_dv**2
+      if (denom < eps**2) return
+
+      delta_u = -f * f_du / denom
+      delta_v = -f * f_dv / denom
+
+      f_prev = abs(f)
+      step = 1.0_rk
+      do bt = 0, MAX_BACKTRACK
+        u_curr = max(0.0_rk, min(1.0_rk, u_curr + step*delta_u))
+        v_curr = max(0.0_rk, min(1.0_rk, v_curr + step*delta_v))
+        pt = this%evaluate(u_curr, v_curr)
+        f = dot_product(p_normal, pt - p_ref)
+        if (abs(f) <= f_prev .or. bt == MAX_BACKTRACK) exit
+        u_curr = u_curr - step*delta_u
+        v_curr = v_curr - step*delta_v
+        step = 0.5_rk*step
+      end do
+
+      if (delta_u*delta_u + delta_v*delta_v < tol*tol) then
+        converged = (abs(f) < gtol)
+        return
+      end if
+    end do
+
+  end subroutine refine_surface_plane_offset_seed
+
+
+  !####################################################################################################
+  !>@brief   PRIVATE HELPER: Determine the plane-shift sign so positive offsets follow increasing u.
+  !####################################################################################################
+  subroutine determine_surface_plane_offset_sign(this, plane, par_surface, tol, gtol, max_iter, offset_sign)
+    implicit none
+    class(b_spline_surface), intent(in)  :: this             !< input surface
+    type(b_spline_plane)   , intent(in)  :: plane            !< reference plane
+    real(rk)               , intent(in)  :: par_surface(:,:) !< surface parameters of the reference intersection trace
+    real(rk)               , intent(in)  :: tol              !< parameter convergence tolerance
+    real(rk)               , intent(in)  :: gtol             !< geometric plane residual tolerance
+    integer                , intent(in)  :: max_iter         !< maximum Newton iterations
+    real(rk)               , intent(out) :: offset_sign      !< sign multiplier for the plane normal
+
+    integer                :: idx
+    integer                :: num_used
+    integer                :: sample_count
+    integer                :: sample_idx(3)
+    logical                :: converged
+    real(rk)               :: bbox_max(3)
+    real(rk)               :: bbox_min(3)
+    real(rk)               :: probe_offset
+    real(rk)               :: p_normal(3)
+    real(rk)               :: p_ref(3)
+    real(rk)               :: sum_du
+    real(rk)               :: u_trial
+    real(rk)               :: v_trial
+
+    sample_count = size(par_surface, dim=2)
+    sample_idx = [1, max(1, (sample_count+1)/2), sample_count]
+
+    call this%compute_bbox(bbox_min, bbox_max)
+    probe_offset = max(1.0e-4_rk*norm2(bbox_max-bbox_min), 10.0_rk*gtol)
+    if (probe_offset <= eps) probe_offset = 1.0e-4_rk
+
+    p_normal = plane%normal()
+    p_ref = plane%reference_point() + probe_offset*p_normal
+
+    sum_du = 0.0_rk
+    num_used = 0
+    do idx = 1, size(sample_idx)
+      u_trial = par_surface(1, sample_idx(idx))
+      v_trial = par_surface(2, sample_idx(idx))
+      call refine_surface_plane_offset_seed(this, p_normal, p_ref, u_trial, v_trial, tol, gtol, max_iter, converged)
+      if (converged) then
+        sum_du = sum_du + (u_trial - par_surface(1, sample_idx(idx)))
+        num_used = num_used + 1
+      end if
+    end do
+
+    offset_sign = 1.0_rk
+    if (num_used > 0) then
+      if (sum_du < 0.0_rk) offset_sign = -1.0_rk
+    end if
+
+  end subroutine determine_surface_plane_offset_sign
+
+
+  !####################################################################################################
+  !>@brief   PRIVATE HELPER: Decide whether one offset-plane segment needs midpoint refinement.
+  !####################################################################################################
+  logical function needs_surface_plane_offset_refinement(p_left, p_right, gtol, u_left, v_left, u_right, v_right)
+    implicit none
+    real(rk), intent(in) :: p_left(3)  !< left point on the offset curve
+    real(rk), intent(in) :: p_right(3) !< right point on the offset curve
+    real(rk), intent(in) :: gtol       !< geometric tolerance used for deflection threshold
+    real(rk), intent(in) :: u_left     !< left u parameter
+    real(rk), intent(in) :: v_left     !< left v parameter
+    real(rk), intent(in) :: u_right    !< right u parameter
+    real(rk), intent(in) :: v_right    !< right v parameter
+
+    real(rk), parameter :: DEFLECTION_FACTOR = 0.02_rk
+    real(rk), parameter :: PARAM_SPAN_LIMIT  = 0.10_rk
+
+    real(rk) :: seg_len
+
+    seg_len = norm2(p_right - p_left)
+    needs_surface_plane_offset_refinement = seg_len > max(10.0_rk*gtol, DEFLECTION_FACTOR)
+    if (.not. needs_surface_plane_offset_refinement) then
+      needs_surface_plane_offset_refinement = abs(u_right-u_left) > PARAM_SPAN_LIMIT .or. &
+                                              abs(v_right-v_left) > PARAM_SPAN_LIMIT
+    end if
+
+  end function needs_surface_plane_offset_refinement
 
 
   !####################################################################################################
@@ -2393,7 +2728,7 @@ contains
 
 
   !####################################################################################################
-  !>@brief   PRIVATE HELPER: Compute the arc-length of a constant-v section between two u-parameters.
+  !>@brief  Compute the arc-length of a constant-v section between two u-parameters.
   !####################################################################################################
   impure function calc_u_section_arclength(this, v, u_start, u_end, unique_u, rw_u) result(length)
     use FLIES_aux_math, only : gaussquad
