@@ -30,7 +30,7 @@ program example_offset_on_surface_from_plane
   type(b_spline_curve)         :: blade_curves(num_sections)
   type(b_spline_curve)         :: blade_curves_nontransformed(num_sections)
   type(b_spline_plane)         :: reference_plane
-  type(b_spline_curve)         :: ref_curve, offset_curve
+  type(b_spline_curve)         :: ref_curve, offset_curve, temp_curve
   type(b_spline_surface)       :: blade_surface, blade_surface_SS, blade_surface_PS
   real(rk), allocatable        :: airfoil_coords(:,:)
   real(rk), allocatable        :: transformed_coords(:,:)
@@ -111,8 +111,10 @@ program example_offset_on_surface_from_plane
   ! ============================================================================================
   call reference_plane%create(reference_point = [0.3_rk, 0.0_rk, 2.5_rk], &
                               normal = [1.0_rk, 0.0_rk, 0.0_rk], &
-                              dimensions = [2.0_rk, 1.0_rk])
+                              dimensions = [1.0_rk, 2.0_rk])
   call export_to_iges(reference_plane, 'blade_surface_ref_plane')
+  temp_curve = reference_plane%extract_curve(1.0_rk, 'u')
+  call export_to_iges(temp_curve, 'blade_surface_ref_plane_u_one')
 
 
   ! ============================================================================================

@@ -1832,21 +1832,23 @@ contains
 
 
   !##################################################################################################
-  !>@brief Select a Cartesian reference axis least aligned with the plane normal.
+  !>@brief Select a Cartesian reference axis for in-plane tangent construction.
   !!
-  !!This helper is used to construct a stable in-plane tangent direction by cross product.
+  !! Returns the axis two steps ahead in the cyclic order (x→z, y→x, z→y) of the dominant
+  !! normal component, so that for axis-aligned normals the resulting u/v directions are natural:
+  !! normal≈+x: u=+y, v=+z;  normal≈+y: u=+z, v=+x;  normal≈+z: u=+x, v=+y.
   !##################################################################################################
   pure function get_reference_axis(normal) result(axis)
     implicit none
     real(rk), intent(in) :: normal(3) !< normalized plane normal
     real(rk)             :: axis(3)   !< selected Cartesian axis
 
-    if (abs(normal(1)) <= abs(normal(2)) .and. abs(normal(1)) <= abs(normal(3))) then
-      axis = [1.0_rk, 0.0_rk, 0.0_rk]
-    else if (abs(normal(2)) <= abs(normal(3))) then
-      axis = [0.0_rk, 1.0_rk, 0.0_rk]
+    if (abs(normal(1)) >= abs(normal(2)) .and. abs(normal(1)) >= abs(normal(3))) then
+      axis = [0.0_rk, 0.0_rk, 1.0_rk]  ! normal ~ x → use z
+    else if (abs(normal(2)) >= abs(normal(3))) then
+      axis = [1.0_rk, 0.0_rk, 0.0_rk]  ! normal ~ y → use x
     else
-      axis = [0.0_rk, 0.0_rk, 1.0_rk]
+      axis = [0.0_rk, 1.0_rk, 0.0_rk]  ! normal ~ z → use y
     end if
 
   end function get_reference_axis
