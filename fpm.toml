@@ -25,7 +25,8 @@ source-form = "free"
 [extra.ford]
 project = "FLIES"
 version = "0.1.0"
-summary = "![FLIES](../../FLIES_icon.png)"
+#summary = "![FLIES](../../FLIES_icon.png)"
+summary = '<p style="text-align: center"><img alt="ForCAD" src="../../FLIES_icon.png" style="max-width: 100%; height: auto;"></p>'
 project_github = "https://github.com/jkkr2/FLIES"
 author = "Johannes Rieke"
 graph = true

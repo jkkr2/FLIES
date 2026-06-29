@@ -1,0 +1,107 @@
+program example_offset_on_surface
+!< creates a blade like surface and offsets the TE line by a given distance
+
+  use FLIES_precision      , only: rk
+  use FLIES_core_curve     , only: b_spline_curve
+  use FLIES_core_surface   , only: b_spline_surface
+  use FLIES_loft_curves    , only: loft_curves_to_surface, create_trailing_edge_surface
+  use FLIES_export         , only: export_to_iges
+  use example_data         , only: generate_naca_airfoil, transform_airfoil
+  implicit none
+
+
+  ! Parameters for blade geometry
+  integer, parameter  :: num_sections = 5           !< Number of blade sections (airfoil curves)
+  integer, parameter  :: num_points_airfoil = 51    !< Number of points per airfoil
+  integer, parameter  :: curve_degree = 3           !< Degree for B-spline curves
+  real(rk), parameter :: chord_root = 1.0_rk        !< Chord length at blade root
+  real(rk), parameter :: chord_tip = 0.4_rk         !< Chord length at blade tip
+  real(rk), parameter :: span_length = 5.0_rk       !< Total span length of blade
+  real(rk), parameter :: twist_angle = 15.0_rk      !< Total twist from root to tip (degrees)
+
+  ! Surface approximation parameters
+  ! Set u_control_points = 0 to use full resolution from harmonized curves (recommended for best fit)
+  integer, parameter  :: u_control_points = 0       !< Control points in u-direction (0 = use full from curves)
+  integer, parameter  :: v_control_points = 5       !< Control points in v-direction (span-wise)
+  integer, parameter  :: v_degree = 3               !< Degree in v-direction (cubic for smooth)
+
+  ! Variables
+  type(b_spline_curve)         :: blade_curves(num_sections)
+  type(b_spline_curve)         :: blade_curves_nontransformed(num_sections)
+  type(b_spline_curve)         :: TE_line, TE_line_offset
+  type(b_spline_surface)       :: blade_surface
+  real(rk), allocatable        :: airfoil_coords(:,:)
+  real(rk), allocatable        :: transformed_coords(:,:)
+  real(rk), allocatable        :: te_upper(:,:), te_lower(:,:)
+  real(rk), allocatable        :: start_pt(:), end_pt(:)
+  real(rk)                     :: span_position
+  real(rk)                     :: chord_length
+  real(rk)                     :: twist
+  real(rk)                     :: linear_factor
+  real(rk)                     :: dist, para
+  real(rk)                     :: offset
+  integer                      :: i_section
+  character(len=4)             :: naca_designation
+  logical                      :: curve_is_open
+
+  ! ============================================================================================
+  ! Generate airfoil sections along the span
+  ! ============================================================================================
+
+  allocate(start_pt(3), end_pt(3))
+  do i_section = 1, num_sections
+
+    ! Compute span position (0 = root, 1 = tip)
+    linear_factor = real(i_section - 1, rk) / real(num_sections - 1, rk)
+    span_position = linear_factor * span_length
+
+    ! Linear taper: chord length decreases from root to tip
+    chord_length = chord_root + linear_factor * (chord_tip - chord_root)
+
+    ! Linear twist: twist angle increases from root to tip
+    twist = linear_factor * twist_angle
+
+    ! Select airfoil type based on position
+    if (i_section <= num_sections / 2) then
+      naca_designation = '2412'  ! NACA 2412
+    else
+      naca_designation = '0012'  ! NACA 0012
+    end if
+
+    ! Generate airfoil coordinates
+    call generate_naca_airfoil(naca_designation, num_points_airfoil, airfoil_coords)
+
+    ! test LE position
+    call blade_curves_nontransformed(i_section)%create(curve_degree, airfoil_coords, &
+                                         rational=.false., method='centripetal')
+    start_pt = blade_curves_nontransformed(i_section)%evaluate(0.0_rk)
+    end_pt = blade_curves_nontransformed(i_section)%evaluate(1.0_rk)
+    call blade_curves_nontransformed(i_section)%maximum_distance((start_pt+end_pt)/2.0_rk, dist, para)
+
+    ! Transform airfoil: scale, twist, and position in 3D space
+    call transform_airfoil(airfoil_coords, chord_length, twist, span_position, transformed_coords)
+
+    ! Create B-spline curve from transformed coordinates
+    call blade_curves(i_section)%create(curve_degree, transformed_coords, &
+                                         rational=.false., method='centripetal')
+
+    ! Clean up
+    deallocate(airfoil_coords)
+    deallocate(transformed_coords)
+
+  end do
+  deallocate(start_pt, end_pt)
+
+  ! Use lofting to create a surface from the blade curves
+  call loft_curves_to_surface( curves = blade_curves, surface = blade_surface )
+
+  ! extract one of the TE curves to offset it
+  TE_line = blade_surface%extract_curve(0.0_rk,'u')
+
+  ! create an offset line
+  offset = 0.5_rk
+  TE_line_offset = blade_surface%create_offset_line(offset, 0.0_rk)
+  call export_to_iges(TE_line_offset, 'blade_surface_offset_line')
+
+
+end program example_offset_on_surface

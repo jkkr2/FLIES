@@ -45,6 +45,7 @@ module FLIES_core_surface
     procedure, pass(this), public  :: area                     => calc_surface_area                   !< calculate the surface area by numerical integration
     procedure, pass(this), public  :: create_knots             => create_knots_from_grid_points       !< creates knot vectors from the grid points and parameters
     procedure, pass(this), public  :: calculate_control_points => calculate_control_points_surface    !< solves the interpolation problem and calculates the control points from the grid points
+    procedure, pass(this), public  :: calc_u_section_arclength                                        !< calculates the arc-length of a u-section
     procedure, pass(this), public  :: closest_point            => find_closest_point                  !< find the closest point on the surface to a given point in space by numerical optimization
     procedure, pass(this), public  :: compute_bbox             => compute_surface_bbox                !< compute the axis-aligned bounding box of the surface by evaluating the corners of the control net and the Greville points
     procedure, pass(this), private :: evaluate_surface_at_parameter                                   !< compute a point on the surface for given parameters u and v
@@ -53,6 +54,7 @@ module FLIES_core_surface
     procedure, pass(this), public  :: evaluate_second_derivs   => evaluate_surface_second_derivatives !< evaluate second partial derivatives of the surface at given parameters u and v, returns d2S/du2, d2S/dv2 and d2S/dudv
     procedure, pass(this), public  :: normal_surface                                                  !< calculate the normal vector of the surface at given parameters u and v
 
+    procedure, pass(this), public  :: create_offset_line       => create_surface_offset_line          !< creates a curve on the surface at fixed arc-length offset measured along the u-direction from a reference u-line
     procedure, pass(this), public  :: extract_curve            => extract_curve_from_surface          !< extracts an isoparametric curve at constant u or v from the surface
     procedure, pass(this), public  :: insert_knot              => insert_knot_b_spline_surface        !< insert a knot r times into the surface in u- or v-direction
     procedure, pass(this), public  :: remove_knot              => remove_knot_b_spline_surface        !< remove a knot r times from the surface in u- or v-direction
@@ -2030,5 +2032,467 @@ contains
     end if
 
   end function reverse_b_spline_surface
+
+
+  !####################################################################################################
+  !>@brief   Create a curve on the surface at fixed arc-length offset from a reference u-line.
+  !!
+  !!         The returned curve is defined by points
+  !!         \f$C(v)=S(u_\mathrm{off}(v),v)\f$ with \f$u_\mathrm{off}(v)\f$ chosen such that the
+  !!         arc-length measured along the constant-v section from reference_u to u_off equals the
+  !!         requested offset. Positive offset follows increasing u, negative offset decreasing u.
+  !!
+  !!         The resulting line is approximated by a B-spline curve through sampled points on the
+  !!         surface and therefore remains on the surface only at the sample locations and up to the
+  !!         interpolation accuracy between them.
+  !!
+  !!@author  GitHub Copilot
+  !####################################################################################################
+  function create_surface_offset_line(this, offset, &
+                                      reference_u, num_points, &
+                                      curve_degree, method, &
+                                      max_iter, tolerance) result(offset_curve)
+    implicit none
+    class(b_spline_surface), intent(in)           :: this          !< input surface
+    real(rk)               , intent(in)           :: offset        !< signed arc-length offset measured along u-section curves
+    real(rk)               , intent(in), optional :: reference_u   !< reference u-line, default 0.0
+    integer                , intent(in), optional :: num_points    !< number of sample points in v-direction
+    integer                , intent(in), optional :: curve_degree  !< degree of returned B-spline curve
+    character(len=*)       , intent(in), optional :: method        !< parameterization method for curve creation
+    integer                , intent(in), optional :: max_iter      !< maximum bisection iterations per sample point
+    real(rk)               , intent(in), optional :: tolerance     !< arc-length and parameter tolerance
+    type(b_spline_curve)                          :: offset_curve  !< created offset curve
+
+    logical               :: move_positive
+    integer               :: i
+    integer               :: degree_out
+    integer               :: iter_limit
+    integer               :: max_sample_count
+    integer               :: sample_count
+    real(rk)              :: bbox_max(3)
+    real(rk)              :: bbox_min(3)
+    real(rk)              :: fit_tol
+    real(rk)              :: scale
+    real(rk)              :: start_u
+    real(rk)              :: target_length
+    real(rk)              :: solve_tol
+    real(rk), allocatable :: u_samples(:)
+    real(rk), allocatable :: v_samples(:)
+    real(rk), allocatable :: offset_points(:,:)
+    character(len=32)     :: param_method
+
+    if (.not. allocated(this%knot_vector%u) .or. .not. allocated(this%knot_vector%v) .or. .not. allocated(this%c_points)) then
+      write(*,'("create_offset_line: knot vectors and control points must be available before creating an offset line! Abort!")')
+      read(*,*)
+      stop
+    end if
+
+    start_u = 0.0_rk
+    if (present(reference_u)) start_u = reference_u
+    if (start_u < 0.0_rk .or. start_u > 1.0_rk) then
+      write(*,'("create_offset_line: reference_u must be within [0,1]: ",ES16.8)') start_u
+      read(*,*)
+      stop
+    end if
+
+    call this%compute_bbox(bbox_min, bbox_max)
+    scale = max(norm2(bbox_max-bbox_min), 1.0_rk)
+
+    solve_tol = max(1.0e-8_rk*scale, 1.0e2_rk*eps)
+    fit_tol = 1.0e-4_rk*scale
+    if (present(tolerance)) then
+      solve_tol = tolerance
+      fit_tol = tolerance
+    end if
+    if (solve_tol <= 0.0_rk .or. fit_tol <= 0.0_rk) then
+      write(*,'("create_offset_line: tolerance must be positive! Abort!")')
+      read(*,*)
+      stop
+    end if
+
+    iter_limit = 50
+    if (present(max_iter)) iter_limit = max_iter
+    if (iter_limit < 1) then
+      write(*,'("create_offset_line: max_iter must be at least 1! Abort!")')
+      read(*,*)
+      stop
+    end if
+
+    if (present(num_points)) then
+      sample_count = num_points
+    else if (allocated(this%parameter_list%v)) then
+      sample_count = size(this%parameter_list%v)
+    else
+      sample_count = this%num_cpoints(2)
+    end if
+    if (sample_count < 2) then
+      write(*,'("create_offset_line: at least 2 sample points are required! Abort!")')
+      read(*,*)
+      stop
+    end if
+
+    if (present(curve_degree)) then
+      degree_out = curve_degree
+    else
+      degree_out = min(this%degree(2), sample_count-1)
+    end if
+    if (degree_out < 1) then
+      write(*,'("create_offset_line: curve_degree must be at least 1! Abort!")')
+      read(*,*)
+      stop
+    end if
+    if (degree_out > sample_count-1) then
+      degree_out = sample_count-1
+      write(*,'("Warning from create_offset_line: requested curve degree reduced to ",I0)') degree_out
+    end if
+
+    param_method = 'centripetal'
+    if (present(method)) param_method = method
+
+    if (abs(offset) <= solve_tol) then
+      offset_curve = this%extract_curve(start_u, 'u')
+      return
+    end if
+
+    target_length = abs(offset)
+    move_positive = (offset >= 0.0_rk)
+
+    allocate(v_samples(sample_count))
+    if (present(num_points)) then
+      do i = 1, sample_count
+        v_samples(i) = real(i-1, rk)/real(sample_count-1, rk)
+      end do
+    else if (allocated(this%parameter_list%v)) then
+      v_samples = this%parameter_list%v
+    else
+      v_samples = get_greville_from_knot_vector(this%degree(2), this%num_cpoints(2), this%knot_vector%v)
+    end if
+
+    allocate(u_samples(sample_count))
+!$omp parallel do default(none) private(i) &
+!$omp shared(sample_count,u_samples,v_samples,this,start_u,target_length,move_positive,iter_limit,solve_tol)
+    do i = 1, sample_count
+      u_samples(i) = solve_u_offset_parameter(this, v_samples(i), start_u, target_length, move_positive, iter_limit, solve_tol)
+    end do
+!$omp end parallel do
+
+    max_sample_count = max(33, 8*sample_count)
+    call refine_offset_line_samples(this, start_u, target_length, move_positive, iter_limit, solve_tol, fit_tol, &
+                                    max_sample_count, v_samples, u_samples)
+
+    sample_count = size(v_samples)
+    if (degree_out > sample_count-1) degree_out = sample_count-1
+
+    allocate(offset_points(this%dimension, sample_count))
+!$omp parallel do default(none) private(i) shared(sample_count,offset_points,u_samples,v_samples,this)
+    do i = 1, sample_count
+      offset_points(:,i) = this%evaluate(u_samples(i), v_samples(i))
+    end do
+!$omp end parallel do
+
+    call offset_curve%create(degree_out, offset_points, rational=.false., method=trim(param_method))
+
+    deallocate(v_samples)
+    deallocate(u_samples)
+    deallocate(offset_points)
+
+  end function create_surface_offset_line
+
+
+  !####################################################################################################
+  !>@brief   Adaptively refine the v-sampling of the offset line in regions of strong bending.
+  !####################################################################################################
+  subroutine refine_offset_line_samples(this, reference_u, target_length, move_positive, &
+                                        max_iterations, solve_tol, fit_tol, &
+                                        max_sample_count, v_samples, u_samples)
+    implicit none
+    class(b_spline_surface), intent(in)    :: this             !< input surface
+    real(rk)               , intent(in)    :: reference_u      !< reference u-line
+    real(rk)               , intent(in)    :: target_length    !< requested arc-length offset
+    logical                , intent(in)    :: move_positive    !< offset direction in u
+    integer                , intent(in)    :: max_iterations   !< maximum number of bisection iterations
+    real(rk)               , intent(in)    :: solve_tol        !< arc-length solver tolerance
+    real(rk)               , intent(in)    :: fit_tol          !< geometric refinement tolerance
+    integer                , intent(in)    :: max_sample_count !< hard limit for adaptive refinement
+    real(rk), allocatable  , intent(inout) :: v_samples(:)     !< v-samples, refined in place
+    real(rk), allocatable  , intent(inout) :: u_samples(:)     !< matching u-samples, refined in place
+
+    logical                :: refined
+    integer                :: allowed
+    integer                :: i
+    integer                :: n_old
+    integer                :: n_new
+    integer                :: num_insert
+    real(rk)               :: max_error
+    logical  , allocatable :: insert_mid(:)
+    real(rk) , allocatable :: midpoint_error(:)
+    real(rk) , allocatable :: midpoint_u(:)
+    real(rk) , allocatable :: new_u(:)
+    real(rk) , allocatable :: new_v(:)
+
+    do
+      n_old = size(v_samples)
+      if (n_old >= max_sample_count) exit
+
+      allocate(insert_mid(n_old-1))
+      allocate(midpoint_error(n_old-1))
+      allocate(midpoint_u(n_old-1))
+
+      insert_mid = .false.
+      midpoint_error = 0.0_rk
+      midpoint_u = 0.0_rk
+      refined = .false.
+
+!$omp parallel do default(none) private(i) &
+!$omp shared(n_old,v_samples,u_samples,this,reference_u,target_length,move_positive,max_iterations,solve_tol,midpoint_u,midpoint_error)
+      do i = 1, n_old-1
+        call evaluate_offset_interval_error(this, v_samples(i), u_samples(i), v_samples(i+1), u_samples(i+1), &
+                                            reference_u, target_length, move_positive, max_iterations, solve_tol, &
+                                            midpoint_u(i), midpoint_error(i))
+      end do
+!$omp end parallel do
+
+!$omp parallel do default(none) private(i) shared(n_old,midpoint_error,fit_tol,insert_mid)
+      do i = 1, n_old-1
+        if (midpoint_error(i) > fit_tol) insert_mid(i) = .true.
+      end do
+!$omp end parallel do
+      refined = any(insert_mid)
+
+      if (.not. refined) then
+        deallocate(insert_mid, midpoint_error, midpoint_u)
+        exit
+      end if
+
+      num_insert = count(insert_mid)
+      allowed = max_sample_count - n_old
+      if (num_insert > allowed) then
+        do while (count(insert_mid) > allowed)
+          max_error = huge(1.0_rk)
+          n_new = 0
+          do i = 1, n_old-1
+            if (.not. insert_mid(i)) cycle
+            if (midpoint_error(i) < max_error) then
+              max_error = midpoint_error(i)
+              n_new = i
+            end if
+          end do
+          if (n_new <= 0) exit
+          insert_mid(n_new) = .false.
+        end do
+        num_insert = count(insert_mid)
+      end if
+
+      if (num_insert <= 0) then
+        deallocate(insert_mid, midpoint_error, midpoint_u)
+        exit
+      end if
+
+      n_new = n_old + num_insert
+      allocate(new_v(n_new))
+      allocate(new_u(n_new))
+
+      new_v(1) = v_samples(1)
+      new_u(1) = u_samples(1)
+      n_new = 1
+      do i = 1, n_old-1
+        if (insert_mid(i)) then
+          n_new = n_new + 1
+          new_v(n_new) = 0.5_rk*(v_samples(i) + v_samples(i+1))
+          new_u(n_new) = midpoint_u(i)
+        end if
+        n_new = n_new + 1
+        new_v(n_new) = v_samples(i+1)
+        new_u(n_new) = u_samples(i+1)
+      end do
+
+      call move_alloc(new_v, v_samples)
+      call move_alloc(new_u, u_samples)
+      deallocate(insert_mid, midpoint_error, midpoint_u)
+    end do
+
+  end subroutine refine_offset_line_samples
+
+
+  !####################################################################################################
+  !>@brief   Evaluate the midpoint error of one offset-line interval.
+  !####################################################################################################
+  subroutine evaluate_offset_interval_error(this, v_left, u_left, v_right, u_right, reference_u, target_length, move_positive, &
+                                            max_iterations, solve_tol, u_mid, error)
+    implicit none
+    class(b_spline_surface), intent(in)  :: this           !< input surface
+    real(rk)               , intent(in)  :: v_left         !< left v-parameter
+    real(rk)               , intent(in)  :: u_left         !< left u-parameter on the offset line
+    real(rk)               , intent(in)  :: v_right        !< right v-parameter
+    real(rk)               , intent(in)  :: u_right        !< right u-parameter on the offset line
+    real(rk)               , intent(in)  :: reference_u    !< reference u-line
+    real(rk)               , intent(in)  :: target_length  !< requested arc-length offset
+    logical                , intent(in)  :: move_positive  !< offset direction in u
+    integer                , intent(in)  :: max_iterations !< maximum number of bisection iterations
+    real(rk)               , intent(in)  :: solve_tol      !< arc-length solver tolerance
+    real(rk)               , intent(out) :: u_mid          !< exact midpoint u-value on the offset line
+    real(rk)               , intent(out) :: error          !< geometric midpoint error
+
+    real(rk) :: p_exact(3)
+    real(rk) :: p_left(3)
+    real(rk) :: p_linear(3)
+    real(rk) :: p_parametric(3)
+    real(rk) :: p_right(3)
+    real(rk) :: v_mid
+
+    v_mid = 0.5_rk*(v_left + v_right)
+    u_mid = solve_u_offset_parameter(this, v_mid, reference_u, target_length, move_positive, max_iterations, solve_tol)
+
+    p_left = this%evaluate(u_left,  v_left)
+    p_right = this%evaluate(u_right, v_right)
+    p_exact = this%evaluate(u_mid,   v_mid)
+    p_linear = 0.5_rk*(p_left + p_right)
+    p_parametric = this%evaluate(0.5_rk*(u_left + u_right), v_mid)
+
+    error = max(norm2(p_exact-p_linear), norm2(p_exact-p_parametric))
+
+  end subroutine evaluate_offset_interval_error
+
+
+  !####################################################################################################
+  !>@brief   Compute the arc-length of a constant-v section between two u-parameters.
+  !####################################################################################################
+  impure function calc_u_section_arclength(this, v, u_start, u_end) result(length)
+    use FLIES_aux_math, only : gaussquad
+    implicit none
+    class(b_spline_surface), intent(in) :: this    !< surface object
+    real(rk)               , intent(in) :: v       !< v-parameter in [0,1] for the constant-v section
+    real(rk)               , intent(in) :: u_start !< u-parameter in [0,1] for the start of the section
+    real(rk)               , intent(in) :: u_end   !< u-parameter in [0,1] for the end of the section
+    real(rk)                            :: length  !< arc-length of the section
+
+    integer               :: i_span, ig
+    integer               :: num_unique_u
+    integer               :: num_integ_u
+    real(rk)              :: lo, hi
+    real(rk)              :: u_lo, u_hi
+    real(rk)              :: u_pt, w_u
+    real(rk)              :: deriv_u(3), deriv_v(3)
+    real(rk), allocatable :: unique_u(:)
+    real(rk), allocatable :: rw_u(:,:)
+
+    length = 0.0_rk
+    if (abs(u_end-u_start) <= eps) return
+
+    lo = min(u_start, u_end)
+    hi = max(u_start, u_end)
+    num_integ_u = this%order(1)
+    rw_u = gaussquad(num_integ_u)
+
+    num_unique_u = this%num_knots(1) - 2*(this%order(1)-1)
+    allocate(unique_u(num_unique_u))
+    unique_u = this%knot_vector%u(this%order(1):this%order(1)+num_unique_u-1)
+
+    do i_span = 1, num_unique_u-1
+      u_lo = max(lo, unique_u(i_span))
+      u_hi = min(hi, unique_u(i_span+1))
+      if (u_hi-u_lo <= eps) cycle
+
+      do ig = 1, num_integ_u
+        u_pt = (rw_u(1,ig)+1.0_rk)*0.5_rk*(u_hi-u_lo) + u_lo
+        w_u  =  rw_u(2,ig)       *0.5_rk*(u_hi-u_lo)
+
+        call this%evaluate_derivs(u_pt, v, deriv_u, deriv_v)
+        length = length + w_u*norm2(deriv_u)
+      end do
+    end do
+
+    deallocate(unique_u)
+    deallocate(rw_u)
+
+  end function calc_u_section_arclength
+
+
+  !####################################################################################################
+  !>@brief   Solve the u-parameter for a requested signed arc-length offset on a constant-v section.
+  !####################################################################################################
+  impure function solve_u_offset_parameter(this, v, reference_u, target_length, move_positive, max_iterations, tol) result(offset_u)
+    implicit none
+    class(b_spline_surface), intent(in) :: this            !< the surface object
+    real(rk)               , intent(in) :: v               !< v-parameter in [0,1] for the constant-v section
+    real(rk)               , intent(in) :: reference_u     !< reference u-parameter in [0,1]
+    real(rk)               , intent(in) :: target_length   !< target arc-length for the offset
+    logical                , intent(in) :: move_positive   !< direction of the offset (true = positive)
+    integer                , intent(in) :: max_iterations  !< maximum number of iterations for the solver
+    real(rk)               , intent(in) :: tol             !< tolerance for the solver
+    real(rk)                            :: offset_u        !< resulting u-parameter for the offset
+
+    integer  :: iter
+    real(rk) :: current_length
+    real(rk) :: left_u, right_u
+    real(rk) :: midpoint_u
+    real(rk) :: total_length
+
+    if (target_length <= tol) then
+      offset_u = reference_u
+      return
+    end if
+
+    if (move_positive) then
+      left_u = reference_u
+      right_u = 1.0_rk
+      total_length = calc_u_section_arclength(this, v, reference_u, right_u)
+
+      if (target_length > total_length + tol) then
+        write(*,'("create_offset_line: requested offset exceeds available u-section length at v = ",ES16.8)') v
+        read(*,*)
+        stop
+      end if
+      if (abs(target_length-total_length) <= tol) then
+        offset_u = right_u
+        return
+      end if
+
+      do iter = 1, max_iterations
+        midpoint_u = 0.5_rk*(left_u + right_u)
+        current_length = calc_u_section_arclength(this, v, reference_u, midpoint_u)
+
+        if (abs(current_length-target_length) <= tol .or. abs(right_u-left_u) <= tol) exit
+
+        if (current_length < target_length) then
+          left_u = midpoint_u
+        else
+          right_u = midpoint_u
+        end if
+      end do
+
+    else
+      left_u = 0.0_rk
+      right_u = reference_u
+      total_length = calc_u_section_arclength(this, v, left_u, reference_u)
+
+      if (target_length > total_length + tol) then
+        write(*,'("create_offset_line: requested offset exceeds available u-section length at v = ",ES16.8)') v
+        read(*,*)
+        stop
+      end if
+      if (abs(target_length-total_length) <= tol) then
+        offset_u = left_u
+        return
+      end if
+
+      do iter = 1, max_iterations
+        midpoint_u = 0.5_rk*(left_u + right_u)
+        current_length = calc_u_section_arclength(this, v, midpoint_u, reference_u)
+
+        if (abs(current_length-target_length) <= tol .or. abs(right_u-left_u) <= tol) exit
+
+        if (current_length > target_length) then
+          left_u = midpoint_u
+        else
+          right_u = midpoint_u
+        end if
+      end do
+
+    end if
+
+    offset_u = 0.5_rk*(left_u + right_u)
+
+  end function solve_u_offset_parameter
 
 end module FLIES_core_surface

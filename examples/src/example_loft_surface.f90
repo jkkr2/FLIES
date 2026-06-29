@@ -25,7 +25,7 @@ program example_loft_surface
   use FLIES_core_curve     , only: b_spline_curve
   use FLIES_core_surface   , only: b_spline_surface
   use FLIES_loft_curves    , only: loft_curves_to_surface, create_trailing_edge_surface
-  use FLIES_export         , only: export_to_iges_curve, export_to_iges_surface
+  use FLIES_export         , only: export_to_iges
   use example_data         , only: generate_naca_airfoil, transform_airfoil
   use ISO_FORTRAN_ENV      , only: OUTPUT_UNIT
   implicit none
@@ -167,7 +167,7 @@ program example_loft_surface
     call guide_curves_debug(1)%create(min(2, num_sections-1), te_upper, rational=.false., method='chord')
     call guide_curves_debug(2)%create(min(2, num_sections-1), te_lower, rational=.false., method='chord')
 
-    call export_to_iges_curve(guide_curves_debug, 'guide_curves_debug')
+    call export_to_iges(guide_curves_debug, 'guide_curves_debug')
     write(OUTPUT_UNIT, '(A)') '  Exported guide curves to: guide_curves_debug.igs'
 
     deallocate(te_upper, te_lower, guide_curves_debug)
@@ -262,11 +262,11 @@ program example_loft_surface
   ! ============================================================================================
   write(OUTPUT_UNIT, '(A)') 'Exporting geometry to IGES format...'
 
-  call export_to_iges_curve(blade_curves, 'blade_sections_skin')
-  call export_to_iges_surface([blade_surface], 'blade_surface_skin')
+  call export_to_iges(blade_curves, 'blade_sections_skin')
+  call export_to_iges(blade_surface, 'blade_surface_skin')
 
   if (curve_is_open) then
-    call export_to_iges_surface([trailing_edge_surface], 'blade_te_surface_skin')
+    call export_to_iges(trailing_edge_surface, 'blade_te_surface_skin')
     write(OUTPUT_UNIT, '(A)') ''
     write(OUTPUT_UNIT, '(A)') 'Export complete:'
     write(OUTPUT_UNIT, '(A)') '  - blade_sections_skin.igs     (section curves)'
