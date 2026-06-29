@@ -25,14 +25,14 @@ source-form = "free"
 [extra.ford]
 project = "FLIES"
 version = "0.1.0"
-summary = "![FLIES](FLIES_icon.png)"
+summary = "![FLIES](../../FLIES_icon.png)"
 project_github = "https://github.com/jkkr2/FLIES"
 author = "Johannes Rieke"
 graph = true
 source = true
 docmark = "<"
 predocmark = ">"
-src_dir = ["./src"]
+src_dir = ["./src","./examples/src"]
 output_dir = "./docs/html"
 media_dir = "./docs/pics"
 page_dir = "./docs/guides"
