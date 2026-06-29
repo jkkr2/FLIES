@@ -99,7 +99,7 @@ program example_offset_on_surface
   TE_line = blade_surface%extract_curve(0.0_rk,'u')
 
   ! create an offset line
-  offset = 0.5_rk
+  offset = 0.7_rk
   TE_line_offset = blade_surface%create_offset_line(offset, 0.0_rk)
   call export_to_iges(TE_line_offset, 'blade_surface_offset_line')
 
