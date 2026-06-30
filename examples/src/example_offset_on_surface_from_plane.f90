@@ -3,8 +3,7 @@ program example_offset_on_surface_from_plane
   use FLIES_precision            , only: rk
   use FLIES_core_curve           , only: b_spline_curve
   use FLIES_core_surface         , only: b_spline_surface, b_spline_plane
-  use FLIES_core_intersection    , only: intersect_surface_plane
-  use FLIES_core_intersection_alt, only: intersect_surface_plane_alt, polyline_component_t
+  use FLIES_core_inters_sp       , only: intersect_surface_plane_alt, polyline_component_t
   use FLIES_loft_curves          , only: loft_curves_to_surface, create_trailing_edge_surface
   use FLIES_export               , only: export_to_iges
   use example_data               , only: generate_naca_airfoil, transform_airfoil
@@ -139,6 +138,8 @@ program example_offset_on_surface_from_plane
   offset = 0.1_rk
   offset_curve = blade_surface_SS%create_offset_line_from_plane(reference_plane, inter_comp(1)%uv, offset)
   call export_to_iges(offset_curve, 'blade_surface_offset_curve_SS')
+  offset_curve = blade_surface_PS%create_offset_line_from_plane(reference_plane, inter_comp(2)%uv, offset)
+  call export_to_iges(offset_curve, 'blade_surface_offset_curve_PS')
 
  ! call export_to_iges(TE_line_offset, 'blade_surface_offset_line')
 

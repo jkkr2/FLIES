@@ -2217,8 +2217,9 @@ contains
   !!         computed surface-plane intersection curve. A parallel offset plane is constructed by
   !!         shifting the reference point of `plane` along its normal, with the sign chosen such
   !!         that a positive `offset` moves the resulting curve predominantly in increasing
-  !!         surface-u direction. The supplied surface parameters are then refined onto that shifted
-  !!         plane and a B-spline curve is fitted through the resulting surface points.
+  !!         surface-u direction. The supplied v-parameter distribution is preserved and only the
+  !!         corresponding u-parameters are refined onto that shifted plane, so the offset curve
+  !!         keeps the same v-extent as the input trace and does not create extra midpoint samples.
   !####################################################################################################
   function create_surface_offset_line_from_plane(this, plane, par_surface, offset, &
                                                  curve_degree, method, tolerance, geom_tol, &
@@ -2235,26 +2236,17 @@ contains
     integer                , intent(in), optional :: max_iterations   !< maximum Newton iterations per point
     type(b_spline_curve)                          :: offset_curve     !< created offset curve
 
-    integer, parameter         :: MAX_REFINE_PASSES = 4
-
     logical                      :: converged
     integer                      :: degree_out
     integer                      :: i
     integer                      :: iter_limit
     integer                      :: sample_count
-    integer                      :: refine_pass
-    integer                      :: next_count
     real(rk)                     :: gtol
     real(rk)                     :: offset_sign
     real(rk)                     :: p_normal(3)
     real(rk)                     :: p_ref(3)
     real(rk)                     :: tol
-    real(rk)                     :: u_mid
-    real(rk)                     :: v_mid
     real(rk), allocatable        :: offset_points(:,:)
-    real(rk), allocatable        :: next_points(:,:)
-    real(rk), allocatable        :: next_u(:)
-    real(rk), allocatable        :: next_v(:)
     real(rk), allocatable        :: u_samples(:)
     real(rk), allocatable        :: v_samples(:)
     character(len=32)            :: param_method
@@ -2328,66 +2320,13 @@ contains
 !$omp parallel do default(none) private(i,converged) &
 !$omp shared(sample_count,par_surface,u_samples,v_samples,offset_points,this,p_normal,p_ref,tol,gtol,iter_limit)
     do i = 1, sample_count
-      u_samples(i) = par_surface(1,i)
-      v_samples(i) = par_surface(2,i)
-      call refine_surface_plane_offset_seed(this, p_normal, p_ref, u_samples(i), v_samples(i), tol, gtol, iter_limit, converged)
-      if (.not. converged) then
-        write(*,'("create_offset_line_from_plane: failed to refine offset point at sample ",I0,"! Abort!")') i
-        read(*,*)
-        stop
-      end if
+      u_samples(i) = max(0.0_rk, min(1.0_rk, par_surface(1,i)))
+      v_samples(i) = max(0.0_rk, min(1.0_rk, par_surface(2,i)))
+      call refine_surface_plane_offset_u_only(this, p_normal, p_ref, v_samples(i), u_samples(i), tol, gtol, iter_limit, converged)
+      u_samples(i) = max(0.0_rk, min(1.0_rk, u_samples(i)))
       offset_points(:,i) = this%evaluate(u_samples(i), v_samples(i))
     end do
 !$omp end parallel do
-
-    do refine_pass = 1, MAX_REFINE_PASSES
-      next_count = 1
-      do i = 1, sample_count-1
-        if (needs_surface_plane_offset_refinement(offset_points(:,i), offset_points(:,i+1), gtol, &
-                                                  u_samples(i), v_samples(i), u_samples(i+1), v_samples(i+1))) then
-          next_count = next_count + 1
-        end if
-        next_count = next_count + 1
-      end do
-
-      if (next_count == sample_count) exit
-
-      allocate(next_u(next_count))
-      allocate(next_v(next_count))
-      allocate(next_points(this%dimension, next_count))
-
-      next_u(1) = u_samples(1)
-      next_v(1) = v_samples(1)
-      next_points(:,1) = offset_points(:,1)
-      next_count = 1
-
-      do i = 1, sample_count-1
-        if (needs_surface_plane_offset_refinement(offset_points(:,i), offset_points(:,i+1), gtol, &
-                                                  u_samples(i), v_samples(i), u_samples(i+1), v_samples(i+1))) then
-          u_mid = 0.5_rk*(u_samples(i) + u_samples(i+1))
-          v_mid = 0.5_rk*(v_samples(i) + v_samples(i+1))
-          call refine_surface_plane_offset_seed(this, p_normal, p_ref, u_mid, v_mid, tol, gtol, iter_limit, converged)
-          if (converged) then
-            next_count = next_count + 1
-            next_u(next_count) = u_mid
-            next_v(next_count) = v_mid
-            next_points(:,next_count) = this%evaluate(u_mid, v_mid)
-          end if
-        end if
-
-        next_count = next_count + 1
-        next_u(next_count) = u_samples(i+1)
-        next_v(next_count) = v_samples(i+1)
-        next_points(:,next_count) = offset_points(:,i+1)
-      end do
-
-      call move_alloc(next_u, u_samples)
-      call move_alloc(next_v, v_samples)
-      call move_alloc(next_points, offset_points)
-      sample_count = size(u_samples)
-    end do
-
-    if (degree_out > sample_count-1) degree_out = sample_count-1
     call offset_curve%create(degree_out, offset_points, rational=.false., method=trim(param_method))
 
     deallocate(u_samples)
@@ -2421,6 +2360,68 @@ contains
 
 
   !####################################################################################################
+  !>@brief   PRIVATE HELPER: Refine one surface u-parameter onto a parallel offset plane at fixed v.
+  !####################################################################################################
+  subroutine refine_surface_plane_offset_u_only(this, p_normal, p_ref, v_fixed, u_curr, tol, gtol, max_iter, converged)
+    implicit none
+    class(b_spline_surface), intent(in)    :: this        !< input surface
+    real(rk)               , intent(in)    :: p_normal(3) !< plane normal of the offset plane
+    real(rk)               , intent(in)    :: p_ref(3)    !< reference point on the offset plane
+    real(rk)               , intent(in)    :: v_fixed     !< fixed v-parameter on the surface
+    real(rk)               , intent(inout) :: u_curr      !< input/output u seed on the surface
+    real(rk)               , intent(in)    :: tol         !< parameter convergence tolerance
+    real(rk)               , intent(in)    :: gtol        !< geometric plane residual tolerance
+    integer                , intent(in)    :: max_iter    !< maximum number of Newton iterations
+    logical                , intent(out)   :: converged   !< true if refinement converged
+
+    integer, parameter :: MAX_BACKTRACK = 3
+
+    integer  :: bt, iter
+    real(rk) :: delta_u, f, f_du, f_prev, step, step_u, u_prev
+    real(rk) :: du_vec(3), pt(3)
+    real(rk) :: v_eval
+
+    converged = .false.
+    u_curr = max(0.0_rk, min(1.0_rk, u_curr))
+    v_eval = max(0.0_rk, min(1.0_rk, v_fixed))
+    pt = this%evaluate(u_curr, v_eval)
+    f = dot_product(p_normal, pt - p_ref)
+
+    do iter = 1, max_iter
+      if (abs(f) < gtol) then
+        converged = .true.
+        return
+      end if
+
+      call evaluate_surface_u_derivative_only(this, u_curr, v_eval, du_vec)
+      f_du = dot_product(p_normal, du_vec)
+      if (abs(f_du) < eps) return
+
+      delta_u = -f / f_du
+
+      f_prev = abs(f)
+      step = 1.0_rk
+      do bt = 0, MAX_BACKTRACK
+        u_prev = u_curr
+        step_u = step*delta_u
+        u_curr = max(0.0_rk, min(1.0_rk, u_prev + step_u))
+        pt = this%evaluate(u_curr, v_eval)
+        f = dot_product(p_normal, pt - p_ref)
+        if (abs(f) <= f_prev .or. bt == MAX_BACKTRACK) exit
+        u_curr = u_prev
+        step = 0.5_rk*step
+      end do
+
+      if (step_u*step_u < tol*tol) then
+        converged = (abs(f) < gtol)
+        return
+      end if
+    end do
+
+  end subroutine refine_surface_plane_offset_u_only
+
+
+  !####################################################################################################
   !>@brief   PRIVATE HELPER: Refine one surface parameter pair onto a parallel offset plane.
   !####################################################################################################
   subroutine refine_surface_plane_offset_seed(this, p_normal, p_ref, u_curr, v_curr, tol, gtol, max_iter, converged)
@@ -2442,6 +2443,8 @@ contains
     real(rk) :: du_vec(3), dv_vec(3), pt(3)
 
     converged = .false.
+    u_curr = max(0.0_rk, min(1.0_rk, u_curr))
+    v_curr = max(0.0_rk, min(1.0_rk, v_curr))
     pt = this%evaluate(u_curr, v_curr)
     f = dot_product(p_normal, pt - p_ref)
 
@@ -2522,9 +2525,9 @@ contains
     sum_du = 0.0_rk
     num_used = 0
     do idx = 1, size(sample_idx)
-      u_trial = par_surface(1, sample_idx(idx))
-      v_trial = par_surface(2, sample_idx(idx))
-      call refine_surface_plane_offset_seed(this, p_normal, p_ref, u_trial, v_trial, tol, gtol, max_iter, converged)
+      u_trial = max(0.0_rk, min(1.0_rk, par_surface(1, sample_idx(idx))))
+      v_trial = max(0.0_rk, min(1.0_rk, par_surface(2, sample_idx(idx))))
+      call refine_surface_plane_offset_u_only(this, p_normal, p_ref, v_trial, u_trial, tol, gtol, max_iter, converged)
       if (converged) then
         sum_du = sum_du + (u_trial - par_surface(1, sample_idx(idx)))
         num_used = num_used + 1
@@ -2877,9 +2880,8 @@ contains
       total_length = calc_u_section_arclength(this, v, reference_u, right_u, unique_u, rw_u)
 
       if (target_length > total_length + tol) then
-        write(*,'("create_offset_line: requested offset exceeds available u-section length at v = ",ES16.8)') v
-        read(*,*)
-        stop
+        offset_u = right_u
+        return
       end if
       if (abs(target_length-total_length) <= tol) then
         offset_u = right_u
@@ -2919,9 +2921,8 @@ contains
       total_length = calc_u_section_arclength(this, v, left_u, reference_u, unique_u, rw_u)
 
       if (target_length > total_length + tol) then
-        write(*,'("create_offset_line: requested offset exceeds available u-section length at v = ",ES16.8)') v
-        read(*,*)
-        stop
+        offset_u = left_u
+        return
       end if
       if (abs(target_length-total_length) <= tol) then
         offset_u = left_u
