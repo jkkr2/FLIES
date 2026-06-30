@@ -1,12 +1,13 @@
 
 program example_offset_on_surface_from_plane
-  use FLIES_precision        , only: rk
-  use FLIES_core_curve       , only: b_spline_curve
-  use FLIES_core_surface     , only: b_spline_surface, b_spline_plane
-  use FLIES_core_intersection, only: intersect_surface_plane
-  use FLIES_loft_curves      , only: loft_curves_to_surface, create_trailing_edge_surface
-  use FLIES_export           , only: export_to_iges
-  use example_data           , only: generate_naca_airfoil, transform_airfoil
+  use FLIES_precision            , only: rk
+  use FLIES_core_curve           , only: b_spline_curve
+  use FLIES_core_surface         , only: b_spline_surface, b_spline_plane
+  use FLIES_core_intersection    , only: intersect_surface_plane
+  use FLIES_core_intersection_alt, only: intersect_surface_plane_alt
+  use FLIES_loft_curves          , only: loft_curves_to_surface, create_trailing_edge_surface
+  use FLIES_export               , only: export_to_iges
+  use example_data               , only: generate_naca_airfoil, transform_airfoil
 
   implicit none
 
@@ -31,6 +32,7 @@ program example_offset_on_surface_from_plane
   type(b_spline_curve)         :: blade_curves_nontransformed(num_sections)
   type(b_spline_plane)         :: reference_plane
   type(b_spline_curve)         :: ref_curve, offset_curve, temp_curve
+  type(b_spline_curve), allocatable :: ref_curves(:)
   type(b_spline_surface)       :: blade_surface, blade_surface_SS, blade_surface_PS
   real(rk), allocatable        :: airfoil_coords(:,:)
   real(rk), allocatable        :: transformed_coords(:,:)
@@ -121,14 +123,22 @@ program example_offset_on_surface_from_plane
   ! Intersect plane with surface to get intersection curve
   ! ============================================================================================
   call intersect_surface_plane( &
-    surface         = blade_surface_SS,   &
+    surface         = blade_surface_PS,   &
     plane           = reference_plane,    &
     inter_curve     = ref_curve,          &
     n_intersect     = n_intersect,        &
     status          = status,             &
     points          = inter_points,       &
     par_surface     = inter_params        )
-  call export_to_iges(ref_curve, 'blade_surface_ref_curve_SS')
+  call export_to_iges(ref_curve, 'blade_surface_ref_curve_PSa')
+  call intersect_surface_plane_alt( &
+    surface         = blade_surface,      &
+    plane           = reference_plane,    &
+    inter_curves    = ref_curves,         &
+    n_curves        = n_intersect,        &
+    status          = status)
+  call export_to_iges(ref_curves(1), 'blade_surface_ref_curve_SSb')
+  call export_to_iges(ref_curves(2), 'blade_surface_ref_curve_PSb')
 
   ! ============================================================================================
   ! Calculate the offset line on the plane

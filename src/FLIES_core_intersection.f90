@@ -2514,6 +2514,101 @@ module FLIES_core_intersection
   end subroutine intersect_surface_plane
 
 
+  !####################################################################################################
+  !>@brief Find exact intersection points where plane boundary edges cross the surface-plane intersection.
+  !!
+  !! Each of the 4 plane boundary edges is a straight line in 3D space. We find where these lines
+  !! intersect the surface, then check if those surface points also lie on the plane. These are
+  !! the exact boundary points where the surface-plane intersection curve crosses the plane edges.
+  !!
+  !!@author Johannes Rieke
+  !####################################################################################################
+  subroutine find_plane_edge_surface_intersections(surface, plane, tol, gtol, max_iter, &
+                                                   boundary_pts, boundary_u, boundary_v, num_boundary)
+    implicit none
+    type(b_spline_surface), intent(in)  :: surface           !< The B-spline surface
+    type(b_spline_plane),   intent(in)  :: plane             !< The finite plane
+    real(rk),               intent(in)  :: tol               !< Numerical tolerance
+    real(rk),               intent(in)  :: gtol              !< Geometric tolerance
+    integer,                intent(in)  :: max_iter          !< Maximum iterations
+    real(rk),               intent(out) :: boundary_pts(3,4) !< Boundary intersection points (max 4)
+    real(rk),               intent(out) :: boundary_u(4)     !< Surface u parameters
+    real(rk),               intent(out) :: boundary_v(4)     !< Surface v parameters
+    integer,                intent(out) :: num_boundary      !< Number of boundary points found
+
+    type(b_spline_curve)  :: edge_curve
+    real(rk)              :: p_normal(3)       !< Plane normal vector
+    real(rk)              :: p_ref(3)          !< Plane reference point
+    real(rk), allocatable :: crv_pts(:,:), crv_par(:), crv_uv(:,:)
+    integer               :: edge, crv_n, crv_status
+    real(rk)              :: p00(3), p10(3), p01(3), p11(3)
+    real(rk)              :: edge_start(3), edge_end(3), edge_len
+    real(rk)              :: plane_dist
+    integer               :: ic
+
+    num_boundary = 0
+    p_normal = plane%normal()
+    p_ref    = plane%reference_point()
+
+    ! Get plane corner points
+    p00 = plane%c_points(1:3, 1, 1)
+    p10 = plane%c_points(1:3, 2, 1)
+    p01 = plane%c_points(1:3, 1, 2)
+    p11 = plane%c_points(1:3, 2, 2)
+
+    ! For each of the 4 plane boundary edges, create a curve and intersect with surface
+    do edge = 1, 4
+      ! Define edge as a straight line curve
+      select case (edge)
+        case (1)  ! bottom: from p00 to p10
+          edge_start = p00
+          edge_end   = p10
+        case (2)  ! right: from p10 to p11
+          edge_start = p10
+          edge_end   = p11
+        case (3)  ! top: from p11 to p01
+          edge_start = p11
+          edge_end   = p01
+        case (4)  ! left: from p01 to p00
+          edge_start = p01
+          edge_end   = p00
+      end select
+
+      edge_len = sqrt(sum((edge_end - edge_start)**2))
+      if (edge_len < eps) cycle
+
+      ! Create a straight line curve for this edge (degree 1, 2 control points)
+      call edge_curve%create(1, reshape([edge_start, edge_end], [3,2]))
+
+      ! Intersect edge curve with surface
+      call intersect_curve_surface(edge_curve, surface, crv_pts, crv_par, crv_uv, &
+                                   crv_n, crv_status, tolerance=tol, &
+                                   max_iterations=max_iter, geom_tol=gtol)
+
+      if (crv_status == 0 .and. crv_n > 0) then
+        ! Check each intersection point to see if it lies on the plane
+        do ic = 1, crv_n
+          plane_dist = abs(dot_product(p_normal, crv_pts(:,ic) - p_ref))
+          if (plane_dist < gtol) then
+            ! This point is on both the surface and the plane - it's a boundary point!
+            if (num_boundary < 4) then
+              num_boundary = num_boundary + 1
+              boundary_pts(:, num_boundary) = crv_pts(:, ic)
+              boundary_u(num_boundary)      = crv_uv(1, ic)
+              boundary_v(num_boundary)      = crv_uv(2, ic)
+            end if
+          end if
+        end do
+      end if
+
+      if (allocated(crv_pts)) deallocate(crv_pts)
+      if (allocated(crv_par)) deallocate(crv_par)
+      if (allocated(crv_uv))  deallocate(crv_uv)
+    end do
+
+  end subroutine find_plane_edge_surface_intersections
+
+
   ! ===================================================================================================
   ! ===================================================================================================
   !
