@@ -23,6 +23,7 @@ module FLIES_core_intersection_alt
   private
 
   public :: intersect_surface_plane_alt
+  public :: polyline_component_t
 
   type :: interval_list_t
     integer :: n = 0
@@ -47,19 +48,25 @@ contains
   !! - `1`: no curve components found
   !! - `2`: the complete surface is contained in the plane within tolerance
   !! - `3`: at least one local patch is contained in the plane; returned curves exclude overlap regions
+  !!
+  !! Optional outputs:
+  !! - `inter_comp(1:n_curves)` stores the final refined polyline components, including
+  !!   Cartesian points and surface `(u,v)` samples for each returned curve.
   !##################################################################################################
   subroutine intersect_surface_plane_alt(surface, plane, inter_curves, n_curves, status, &
-                                         tolerance, max_iterations, num_subdivisions, geom_tol)
+                                         tolerance, max_iterations, num_subdivisions, geom_tol, &
+                                         inter_comp)
     implicit none
-    type(b_spline_surface),            intent(in)  :: surface            !< Input B-spline surface.
-    type(b_spline_plane),              intent(in)  :: plane              !< Input cutting plane.
-    type(b_spline_curve), allocatable, intent(out) :: inter_curves(:)    !< Output array of intersection curve components.
-    integer,                           intent(out) :: n_curves           !< Number of returned curve components.
-    integer,                           intent(out) :: status             !< Status code of the intersection process.
-    real(rk), optional,                intent(in)  :: tolerance          !< Optional Newton / parameter convergence tolerance.
-    integer, optional,                 intent(in)  :: max_iterations     !< Optional maximum number of local Newton iterations.
-    integer, optional,                 intent(in)  :: num_subdivisions   !< Optional base sampling resolution per patch direction.
-    real(rk), optional,                intent(in)  :: geom_tol           !< Optional geometric on-plane tolerance.
+    type(b_spline_surface),                            intent(in)  :: surface            !< Input B-spline surface.
+    type(b_spline_plane),                              intent(in)  :: plane              !< Input cutting plane.
+    type(b_spline_curve), allocatable,                 intent(out) :: inter_curves(:)    !< Output array of intersection curve components.
+    integer,                                           intent(out) :: n_curves           !< Number of returned curve components.
+    integer,                                           intent(out) :: status             !< Status code of the intersection process.
+    real(rk), optional,                                intent(in)  :: tolerance          !< Optional Newton / parameter convergence tolerance.
+    integer, optional,                                 intent(in)  :: max_iterations     !< Optional maximum number of local Newton iterations.
+    integer, optional,                                 intent(in)  :: num_subdivisions   !< Optional base sampling resolution per patch direction.
+    real(rk), optional,                                intent(in)  :: geom_tol           !< Optional geometric on-plane tolerance.
+    type(polyline_component_t), allocatable, optional, intent(out) :: inter_comp(:)      !< Final refined polyline components for each returned curve on surface.
 
     integer, parameter :: CURVE_DEGREE = 3
 
@@ -102,33 +109,43 @@ contains
     u_intervals = compute_c2_intervals(surface%knot_vector%u, surface%order(1), surface%num_cpoints(1))
     v_intervals = compute_c2_intervals(surface%knot_vector%v, surface%order(2), surface%num_cpoints(2))
 
-    do iu = 1, u_intervals%n
-      u_lo = u_intervals%lo(iu)
-      u_hi = u_intervals%hi(iu)
-      do iv = 1, v_intervals%n
-        v_lo = v_intervals%lo(iv)
-        v_hi = v_intervals%hi(iv)
+    if (u_intervals%n == 1 .and. v_intervals%n == 1) then
+      ! only one patch, no need to subdivide
+      call intersect_surface_plane_patch_components(surface, plane, tol, gtol, max_iter, base_num_subdiv, &
+                                                    .true., .true., &
+                                                    .true., .true., &
+                                                    all_components, n_local)
 
-        call extract_surface_patch(surface, u_lo, u_hi, v_lo, v_hi, patch)
-        call plane_residual_control_maxabs(patch, plane, patch_maxabs)
-        if (patch_maxabs < gtol) then
-          any_patch_overlap = .true.
-          cycle
-        end if
+    else
+      ! multiple patches, loop over all and trace each one
+      do iu = 1, u_intervals%n
+        u_lo = u_intervals%lo(iu)
+        u_hi = u_intervals%hi(iu)
+        do iv = 1, v_intervals%n
+          v_lo = v_intervals%lo(iv)
+          v_hi = v_intervals%hi(iv)
 
-        call intersect_surface_plane_patch_components(patch, plane, tol, gtol, max_iter, base_num_subdiv, &
-                                                      abs(u_lo) <= eps, abs(u_hi - 1.0_rk) <= eps, &
-                                                      abs(v_lo) <= eps, abs(v_hi - 1.0_rk) <= eps, &
-                                                      local_components, n_local)
-        if (n_local <= 0) cycle
+          call extract_surface_patch(surface, u_lo, u_hi, v_lo, v_hi, patch)
+          call plane_residual_control_maxabs(patch, plane, patch_maxabs)
+          if (patch_maxabs < gtol) then
+            any_patch_overlap = .true.
+            cycle
+          end if
 
-        do i = 1, n_local
-          call map_component_to_global_params(local_components(i), u_lo, u_hi, v_lo, v_hi)
-          comp = local_components(i)
-          call append_component_list(all_components, comp)
+          call intersect_surface_plane_patch_components(patch, plane, tol, gtol, max_iter, base_num_subdiv, &
+                                                        abs(u_lo) <= eps, abs(u_hi - 1.0_rk) <= eps, &
+                                                        abs(v_lo) <= eps, abs(v_hi - 1.0_rk) <= eps, &
+                                                        local_components, n_local)
+          if (n_local <= 0) cycle
+
+          do i = 1, n_local
+            call map_component_to_global_params(local_components(i), u_lo, u_hi, v_lo, v_hi)
+            comp = local_components(i)
+            call append_component_list(all_components, comp)
+          end do
         end do
       end do
-    end do
+    end if
 
     call merge_component_list(all_components, max(10.0_rk * tol, 10.0_rk * gtol), 10.0_rk * gtol)
     n_active = count([(all_components(i)%active, i=1, size(all_components))])
@@ -156,6 +173,13 @@ contains
     else
       status = merge(3, 1, any_patch_overlap)
     end if
+
+    if(present(inter_comp)) then
+      allocate(inter_comp(n_curves))
+      do i = 1, n_curves
+        inter_comp(i) = all_components(i)
+      end do
+  end if
 
   end subroutine intersect_surface_plane_alt
 
