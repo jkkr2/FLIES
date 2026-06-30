@@ -27,13 +27,14 @@
 !!@version 0.1
 !####################################################################################################
 program example_ss_intersection
-  use FLIES_precision        , only: rk
-  use example_data           , only: get_example_data
-  use FLIES_core_curve       , only: b_spline_curve
-  use FLIES_core_surface     , only: b_spline_surface, b_spline_plane
-  use FLIES_core_intersection, only: intersect_surface_surface, intersect_surface_plane
-  use FLIES_export           , only: export_to_iges_curve, export_to_iges_surface, &
-                                     export_curve_points_to_vtk
+  use FLIES_precision         , only: rk
+  use example_data            , only: get_example_data
+  use FLIES_core_curve        , only: b_spline_curve
+  use FLIES_core_surface      , only: b_spline_surface, b_spline_plane
+  use FLIES_core_inters_ss    , only: intersect_surface_surface
+  use FLIES_core_inters_sp_old, only: intersect_surface_plane_old
+  use FLIES_export            , only: export_to_iges_curve, export_to_iges_surface, &
+                                      export_curve_points_to_vtk
 
   implicit none
 

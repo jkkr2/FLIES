@@ -21,13 +21,13 @@
 !!@version 0.1
 !####################################################################################################
 program example_sp_intersection
-  use FLIES_precision        , only: rk
-  use example_data           , only: get_example_data
-  use FLIES_core_curve       , only: b_spline_curve
-  use FLIES_core_surface     , only: b_spline_surface, b_spline_plane
-  use FLIES_core_intersection, only: intersect_surface_plane
-  use FLIES_export           , only: export_to_iges_curve, export_to_iges, &
-                                     export_curve_points_to_vtk
+  use FLIES_precision         , only: rk
+  use example_data            , only: get_example_data
+  use FLIES_core_curve        , only: b_spline_curve
+  use FLIES_core_surface      , only: b_spline_surface, b_spline_plane
+  use FLIES_core_inters_sp_old, only: intersect_surface_plane_old
+  use FLIES_export            , only: export_to_iges_curve, export_to_iges, &
+                                      export_curve_points_to_vtk
 
   implicit none
 
@@ -98,7 +98,7 @@ program example_sp_intersection
   write(*,'(A)') 'Step 3: Computing surface-plane intersection...'
   write(*,'(A)') '  (bounding-box subdivision + Newton-Raphson refinement)'
 
-  call intersect_surface_plane( &
+  call intersect_surface_plane_old( &
     surface         = my_surface,         &
     plane           = my_plane_tmp,       &
     inter_curve     = inter_curve,        &

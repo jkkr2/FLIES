@@ -12,7 +12,7 @@ program example_cs_intersection
   use FLIES_precision         , only: rk
   use FLIES_core_fitting      , only: b_spline_interpolation
   use FLIES_core_surface      , only: b_spline_surface
-  use FLIES_core_intersection , only: intersect_curve_surface
+  use FLIES_core_inters_cs    , only: intersect_curve_surface
   use FLIES_export            , only: export_to_iges_curve, export_to_iges_surface, &
                                       export_curve_points_to_vtk
 

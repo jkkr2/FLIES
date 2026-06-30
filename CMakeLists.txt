@@ -34,7 +34,11 @@ set(FLIES_SOURCES
   src/FLIES_core_surface.f90
   src/FLIES_core_Bezier.f90
   src/FLIES_core_fitting.f90
-  src/FLIES_core_intersection.f90
+  src/FLIES_core_inters_cp.f90
+  src/FLIES_core_inters_cs.f90
+  src/FLIES_core_inters_sp.f90
+  src/FLIES_core_inters_sp_old.f90
+  src/FLIES_core_inters_ss.f90
   src/FLIES_curve_refinement.f90
   src/FLIES_loft_curves.f90
   src/FLIES_export.f90

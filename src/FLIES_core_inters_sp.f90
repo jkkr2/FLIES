@@ -12,17 +12,17 @@
 !! The local patch tracing reuses FLIES surface / curve evaluation and the public
 !! `intersect_curve_plane` routine for exact patch-boundary recovery.
 !####################################################################################################
-module FLIES_core_intersection_alt
+module FLIES_core_inters_sp
   use FLIES_precision        , only: rk, eps
   use FLIES_aux_math         , only: cross_norm
   use FLIES_core_curve       , only: b_spline_curve
   use FLIES_core_surface     , only: b_spline_surface, b_spline_plane
-  use FLIES_core_intersection, only: intersect_curve_plane
+  use FLIES_core_inters_cp   , only: intersect_curve_plane
   implicit none
 
   private
 
-  public :: intersect_surface_plane_alt
+  public :: intersect_surface_plane
   public :: polyline_component_t
 
   type :: interval_list_t
@@ -53,9 +53,9 @@ contains
   !! - `inter_comp(1:n_curves)` stores the final refined polyline components, including
   !!   Cartesian points and surface `(u,v)` samples for each returned curve.
   !##################################################################################################
-  subroutine intersect_surface_plane_alt(surface, plane, inter_curves, n_curves, status, &
-                                         tolerance, max_iterations, num_subdivisions, geom_tol, &
-                                         inter_comp)
+  subroutine intersect_surface_plane(surface, plane, inter_curves, n_curves, status, &
+                                     tolerance, max_iterations, num_subdivisions, geom_tol, &
+                                     inter_comp)
     implicit none
     type(b_spline_surface),                            intent(in)  :: surface            !< Input B-spline surface.
     type(b_spline_plane),                              intent(in)  :: plane              !< Input cutting plane.
@@ -179,9 +179,9 @@ contains
       do i = 1, n_curves
         inter_comp(i) = all_components(i)
       end do
-  end if
+    end if
 
-  end subroutine intersect_surface_plane_alt
+  end subroutine intersect_surface_plane
 
   !##################################################################################################
   !>@brief Create a FLIES B-spline curve from one traced polyline component.
@@ -1664,4 +1664,4 @@ contains
     end if
   end subroutine extract_surface_plane_component_orders
 
-end module FLIES_core_intersection_alt
+end module FLIES_core_inters_sp

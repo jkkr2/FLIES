@@ -3,7 +3,7 @@ program example_offset_on_surface_from_plane
   use FLIES_precision            , only: rk
   use FLIES_core_curve           , only: b_spline_curve
   use FLIES_core_surface         , only: b_spline_surface, b_spline_plane
-  use FLIES_core_inters_sp       , only: intersect_surface_plane_alt, polyline_component_t
+  use FLIES_core_inters_sp       , only: intersect_surface_plane, polyline_component_t
   use FLIES_loft_curves          , only: loft_curves_to_surface, create_trailing_edge_surface
   use FLIES_export               , only: export_to_iges
   use example_data               , only: generate_naca_airfoil, transform_airfoil
@@ -122,7 +122,7 @@ program example_offset_on_surface_from_plane
   ! ============================================================================================
   ! Intersect plane with surface to get intersection curve
   ! ============================================================================================
-  call intersect_surface_plane_alt( &
+  call intersect_surface_plane( &
     surface         = blade_surface,      &
     plane           = reference_plane,    &
     inter_curves    = ref_curves,         &
