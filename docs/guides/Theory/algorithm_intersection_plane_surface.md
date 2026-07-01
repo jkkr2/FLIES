@@ -6,735 +6,463 @@ title: Intersection Plane-Surface
 
 ## Scope
 
-This note describes the current implementation of
-`intersect_surface_plane(surface, plane, inter_curve, ...)` in
-`src/FLIES_core_intersection.f90`.
+This note describes the implementation of
+`intersect_surface_plane(surface, plane, inter_curves, n_curves, status, ...)`
+in `src/FLIES_core_inters_sp.f90`.
 
-The routine computes the intersection between a B-spline surface `S(u,v)` and a datum plane,
-and returns:
+The routine computes the intersection between a B-spline surface $$S(u,v)$$ and a
+`b_spline_plane`, and returns:
 
-- an approximated intersection B-spline curve `inter_curve`
-- optional ordered intersection points `points(:, :)`
-- optional ordered surface parameters `par_surface(:, :)`
-- `status` and optional `n_intersect`
+- one or more approximated intersection B-spline curve components in `inter_curves(:)`
+- the number of returned components in `n_curves`
+- a status code in `status`
+- optionally, the final ordered polyline components in `inter_comp(:)`
 
-The implementation is a staged procedure:
+Compared with `intersect_surface_plane_old`, this implementation is organized as a
+patch-based workflow. The surface is first partitioned into local `C2` patches, each
+patch is traced independently in normalized local coordinates, and the local traces are
+then reassembled globally.
 
-1. adaptive subdivision count estimation
-2. adaptive parameter-grid construction
-3. signed-distance sampling on the grid
-4. marching-cell seed extraction
-5. Newton refinement and node merging
-6. exact boundary-edge intersection recovery
-7. graph ordering, polyline densification, and B-spline fitting
+The high-level stages are:
 
-The `plane` argument is itself also represented as a B-spline surface object. In this code base,
-`b_spline_plane` is a degree-`1` surface in both parameter directions, so its control points define
-the corners, edges, and finite extent of a planar patch rather than only an abstract infinite plane.
+1. coefficient-level plane test on the control net
+2. subdivision into local `C2` surface patches
+3. local surface-plane tracing on each patch in `[0,1] x [0,1]`
+4. global reassembly of patchwise components by endpoint matching
+5. optional clipping to the finite extent of the `b_spline_plane`
+6. final B-spline creation for each active component
 
 ---
 
-## 1. Geometry and scalar equation
+## 1. Geometry and meaning of the plane input
 
-Let the plane be represented by:
+The plane input is a `b_spline_plane`, i.e. a degree-$$1$$ B-spline surface patch.
+Its geometry has two related interpretations:
 
-- a degree-`1` B-spline surface patch in both parameter directions
-- normal vector `n = plane%normal()`
-- reference point `p0 = plane%reference_point()`
+- **supporting plane**: defined by
+  - `n = plane%normal()`
+  - `p0 = plane%reference_point()`
+- **finite plane patch**: defined by the four plane corner control points
 
-So geometrically the plane input is a finite planar B-spline patch. Its control net defines the
-visible patch limits and boundary edges.
+The signed-distance equation used during tracing is
 
-Let the surface be `S(u,v)` with `u, v in [0,1]`.
+$$f(u,v) = n · (S(u,v) - p0)$$
 
-The intersection is defined as the zero set of the scalar field
+so the zero search itself is performed against the infinite supporting plane.
 
-`f(u,v) = n · (S(u,v) - p0)`
+Optionally, the result can afterwards be clipped to the finite plane patch extent by
+setting
 
-The routine therefore searches for points in parameter space where
+- `consider_plane_bounds = .true.`
 
-`f(u,v) = 0`
+This separates the robust infinite-plane tracing from the final finite-plane trimming.
 
-and then approximates the resulting point set by an ordered B-spline curve.
-
-Because this scalar equation uses only `n` and `p0`, the numerical zero test is performed against
-the supporting geometric plane of the patch. In other words, the input object is a finite degree-`1`
-B-spline plane patch, but the signed-distance equation itself is the infinite-plane equation derived
-from that patch.
-
-Simple sketch of the finite planar B-spline patch:
+Simple sketch:
 
 ```text
-plane patch control net / patch extent
+finite plane patch
 
   P01 ------------------------- P11
    |                             |
-   |      finite plane patch     |
-   |      (degree 1 in u,v)      |
+   |      visible plane patch    |
    |                             |
   P00 ------------------------- P10
 
 supporting plane = infinite plane through the patch
-intersection test uses the supporting plane normal and reference point
+tracing uses the supporting plane
+optional post-processing clips to the finite patch
 ```
 
 ---
 
-## 2. High-level structure
+## 2. Routine outputs and status codes
 
-The routine has four main computational phases plus post-processing:
+The routine returns multiple components because a surface-plane intersection may consist
+of several disconnected curves.
 
-1. **Adaptive global resolution estimate**
-2. **Adaptive grid sampling and marching-cell extraction**
-3. **Exact boundary-edge intersections**
-4. **Connectivity ordering and curve fitting**
+Status codes used by the implementation are:
 
-Recent changes in the implementation are reflected directly in the routine:
+- `0`: success, at least one curve component returned
+- `1`: no curve components found
+- `2`: the complete surface is contained in the plane within tolerance
+- `3`: at least one local patch is contained in the plane; overlap regions are excluded
 
-- nonuniform parameter grids are now used in both `u` and `v`
-- same-sign cells can trigger local midpoint subdivision if they look suspicious
-- newly inserted boundary nodes are connected into the segment graph
-- the ordered polyline is densified before final curve fitting
+If `inter_comp(:)` is requested, each entry stores the final ordered polyline used to
+build the corresponding B-spline curve:
+
+- `pts(:, :)`: Cartesian points
+- `uv(:, :)`: surface parameters on the original surface
 
 ---
 
-## 3. Adaptive global subdivision estimate
+## 3. Phase 1: coefficient-level plane test
 
-Before building the sampling grid, the routine calls:
+Before any marching starts, the routine calls
 
-- `estimate_surface_plane_subdivisions(surface, base_num_subdiv, geom_tol, nu, nv, edge_sub_u, edge_sub_v)`
+- `plane_residual_control_maxabs(surface, plane, patch_maxabs)`
 
-This produces directional counts `nu` and `nv`, and higher-resolution boundary counts
-`edge_sub_u` and `edge_sub_v`.
+This computes the maximum absolute scalarized control coefficient of the surface control
+net with respect to the plane equation.
 
-### 3.1 Physical span estimate
+For a non-rational surface the coefficient is
 
-A `7 x 7` probe grid is evaluated on the surface.
-
-From those samples, the code estimates:
-
-- `span_u`: maximum physical length of sampled iso-`v` lines
-- `span_v`: maximum physical length of sampled iso-`u` lines
-
-So the algorithm measures physical size in each parameter direction instead of assuming
-that equal parameter steps imply equal Cartesian motion.
-
-### 3.2 Base anisotropic counts
-
-The reference span is
-
-`span_ref = max(0.5 * (span_u + span_v), 100 * geom_tol, eps)`
-
-and the initial directional counts are scaled as
-
-`nu ~ base_num_subdiv * span_u / span_ref`
-
-`nv ~ base_num_subdiv * span_v / span_ref`
-
-with a lower bound of `8` subdivisions per direction.
-
-This makes the coarse grid globally anisotropic when the surface is physically more extended
-in one direction.
-
-### 3.3 Curvature-based refinement
-
-The routine then samples first and second derivatives and estimates directional curvature by
-
-`kappa_u ≈ |S_u x S_uu| / |S_u|^3`
-
-`kappa_v ≈ |S_v x S_vv| / |S_v|^3`
-
-If curvature is large, the directional counts are increased further using a curvature-limited
-step estimate of the form
-
-`step_curv ~ sqrt(8 * shape_tol / kappa)`
+$$c_{ij} = n · P_{ij} - d$$
 
 with
 
-`shape_tol = max(0.25 * base_step, 50 * geom_tol)`
+$$d = n · p0$$
 
-and
+For a rational surface the homogeneous weight is included conservatively.
 
-`base_step = span_ref / max(base_num_subdiv, 8)`
+If the maximum coefficient magnitude is smaller than `geom_tol`, the full surface is
+considered to lie in the plane and the routine returns immediately with status `2`.
 
-### 3.4 Boundary-edge sampling counts
-
-The four surface boundary edges are later intersected separately. Their sampling counts are
-derived from the surface counts as
-
-`edge_sub_u = max(100, 2 * nu)`
-
-`edge_sub_v = max(100, 2 * nv)`
-
-with upper caps in the implementation.
+The same test is later reused on each extracted patch. If one local patch is fully
+contained in the plane, that patch is skipped and the global status is upgraded to `3`.
 
 ---
 
-## 4. Adaptive parameter-grid construction
+## 4. Phase 2: partition of the surface into local `C2` patches
 
-After the global counts are known, the routine builds nonuniform parameter grids by calling:
+The new algorithm does not trace the whole surface as one global marching grid unless it
+is already sufficiently smooth as a single patch.
 
-- `build_surface_plane_parameter_grid(surface, 'u', nu, u_grid)`
-- `build_surface_plane_parameter_grid(surface, 'v', nv, v_grid)`
+Instead, each knot direction is partitioned with
 
-This is one of the key recent changes.
+- `compute_c2_intervals(surface%knot_vector%u, surface%order(1), surface%num_cpoints(1))`
+- `compute_c2_intervals(surface%knot_vector%v, surface%order(2), surface%num_cpoints(2))`
 
-### 4.1 Directional profile sampling
+The routine inspects unique knot values and multiplicities. A new interval boundary is
+introduced whenever the next knot multiplicity would reduce continuity below `C2`, or
+when the parameter range ends.
 
-For one direction, the routine samples a one-dimensional profile with `33` points and, for each
-profile point, probes `9` cross-sections.
+This yields rectangular subdomains
 
-For the selected marching direction, it estimates:
+`[u_lo, u_hi] x [v_lo, v_hi]`
 
-- directional speed `|S_u|` or `|S_v|`
-- directional curvature `|S_u x S_uu| / |S_u|^3` or `|S_v x S_vv| / |S_v|^3`
+that are suitable for local tracing.
 
-At each profile location, the code stores the maximum directional speed and curvature over the
-cross-direction probes.
+### 4.1 Patch extraction
 
-### 4.2 Weight function
+For each interval pair, the routine calls
 
-From the sampled profile, a local weight is formed as
+- `extract_surface_patch(surface, u_lo, u_hi, v_lo, v_hi, patch)`
 
-`w(p) = max(speed(p), eps) * (1 + sqrt(max(0, curvature(p) * span_est)))`
+The extraction uses the existing surface `split` operation in `u` and `v`. The returned
+patch is reparameterized to a normalized local domain
 
-where `span_est` is an estimated physical span of that parameter direction.
+`(u_loc, v_loc) in [0,1] x [0,1]`
 
-Large speed increases point density where a parameter step produces large Cartesian motion.
-Large curvature increases point density where the zero set is more likely to bend sharply.
+This normalization is important because every local tracing call uses the same patch
+algorithm independent of the original global parameter spans.
 
-### 4.3 Inversion of cumulative weight
+### 4.2 One-patch special case
 
-The cumulative weight is integrated numerically along the profile. Interior grid points are then
-placed so that each interval carries approximately equal cumulative weight.
-
-Equivalently, if `W(p)` denotes the cumulative weight, the grid tries to satisfy
-
-`W(p_k) ≈ k / N * W(1)`
-
-for `k = 0, ..., N`.
-
-This produces nonuniform grids:
-
-- `u_grid(0:nu)`
-- `v_grid(0:nv)`
-
-with `u_grid(0)=0`, `u_grid(nu)=1`, `v_grid(0)=0`, `v_grid(nv)=1`.
-
-Simple sketch of the nonuniform parameter grid:
-
-```text
-v
-^   v_grid(nv)   o----o--o-----o
-|                |    |  |     |
-|                o----o--o-----o
-|                |    |  |     |
-|                o----o--o-----o
-|                |    |  |     |
-|   v_grid(0)    o----o--o-----o
-+----------------------------------> u
-                 ^    ^  ^     ^
-               u_grid(0) ... u_grid(nu)
-
-spacing is not required to be uniform in either direction
-```
+If both interval lists contain exactly one interval, the original surface is already
+handled as one normalized tracing domain and no patch extraction loop is needed.
 
 ---
 
-## 5. Phase 1: signed-distance sampling on the adaptive grid
+## 5. Phase 3: local tracing on one normalized patch
 
-The scalar field is sampled at every adaptive grid node:
+Each patch is processed by
 
-`f_ij = f(u_grid(i), v_grid(j)) = n · (S(u_grid(i), v_grid(j)) - p0)`
+- `intersect_surface_plane_patch_components(...)`
 
-and stored in
+This routine returns one or more ordered local polyline components in patch coordinates.
+It is the local engine of the new algorithm.
 
-- `f_grid(0:nu, 0:nv)`
+Its own stages are:
 
-The implementation evaluates the entire `(nu+1) x (nv+1)` grid before cell processing.
+1. adaptive patch subdivision estimate
+2. adaptive parameter-grid construction
+3. signed-distance sampling on the patch grid
+4. marching-cell seed extraction
+5. Newton refinement and duplicate collapse
+6. exact patch-boundary recovery
+7. graph extraction and component ordering
 
----
+### 5.1 Adaptive patch resolution
 
-## 6. Phase 2: marching-cell extraction
+The routine calls
 
-Each parameter cell
+- `estimate_surface_plane_subdivisions_alt(surface, base_num_subdiv, gtol, nu, nv, edge_sub_u, edge_sub_v)`
 
-`[u_i, u_{i+1}] x [v_j, v_{j+1}]`
+This estimates:
 
-is processed from the four corner values
+- `nu`, `nv`: grid counts for the patch interior
+- `edge_sub_u`, `edge_sub_v`: higher-resolution counts for patch-boundary curve-plane intersections
 
-- `f00 = f(u_i,     v_j)`
-- `f10 = f(u_{i+1}, v_j)`
-- `f01 = f(u_i,     v_{j+1})`
-- `f11 = f(u_{i+1}, v_{j+1})`
+The estimate uses physical span and directional curvature probes, similarly to the old
+routine, but now applied patchwise.
 
-### 6.1 Regular active cells
+### 5.2 Nonuniform parameter grid on the patch
 
-If the corner signs are not all strictly positive and not all strictly negative, the cell is sent to
+The local grid is built with
 
-- `process_surface_plane_cell(...)`
+- `build_surface_plane_parameter_grid_alt(surface, 'u', nu, u_grid)`
+- `build_surface_plane_parameter_grid_alt(surface, 'v', nv, v_grid)`
 
-for standard marching-squares style extraction.
+The grid is nonuniform. More grid density is placed where directional speed or curvature
+is larger.
 
-### 6.2 Suspicious same-sign cells
+This improves local tracing efficiency because each patch receives resolution adapted to
+its own geometric complexity.
 
-If all four corners have the same strict sign, the cell is normally inactive. However, the current
-implementation performs an additional check for potentially missed interior contact.
+### 5.3 Signed-distance sampling
 
-The cell center is sampled:
+For each patch grid node the scalar field
 
-`u_c = 0.5 * (u_left + u_right)`
+$$f_{ij} = n · (S_{patch}(u_i, v_j) - p0)$$
 
-`v_c = 0.5 * (v_bottom + v_top)`
+is sampled and stored in `f_grid`.
 
-`f_c = f(u_c, v_c)`
+### 5.4 Marching-cell extraction with boundary suppression on internal patch edges
 
-The directional derivatives of `f` at the center are
+Each cell is processed by
 
-`f_u = n · S_u(u_c, v_c)`
+- `process_surface_plane_cell_alt(...)`
 
-`f_v = n · S_v(u_c, v_c)`
+The routine detects edge sign changes or near-zero values and builds linear seeds on the
+cell edges. These seeds are then refined by
 
-and the code estimates a first-order variation scale over the cell by
+- `append_surface_plane_node_alt(...)`
+- `refine_surface_plane_seed_alt(...)`
 
-`grad_span = |f_u| * (u_right - u_left) + |f_v| * (v_top - v_bottom)`
+A key detail of the patch-based method is that patch edges that are **internal** to the
+full surface decomposition are not treated as global surface boundaries. The logical flags
 
-Let
+- `is_global_u_min`, `is_global_u_max`
+- `is_global_v_min`, `is_global_v_max`
 
-`max_corner_abs = max(|f00|, |f10|, |f01|, |f11|)`
+are passed into the local routine so that only true outer surface boundaries are handled
+as open limits. This avoids artificial termination of a curve on an internal patch seam.
 
-The cell is marked suspicious if the center value is small relative to the corner values, or if the
-estimated gradient span is small while the center value remains comparatively small.
+### 5.5 Suspicious same-sign cells
 
-If suspicious, the cell is subdivided once into four subcells using midpoint samples:
+If all four cell corners have the same sign, the cell is usually skipped.
 
-- `fm0 = f(u_mid,  v_bottom)`
-- `fm1 = f(u_mid,  v_top)`
-- `f0m = f(u_left, v_mid)`
-- `f1m = f(u_right,v_mid)`
-- `fc  = f(u_mid,  v_mid)`
+However, the implementation checks whether the cell still looks suspicious using:
 
-and each of the four subcells is processed with the same marching-cell routine.
+- midpoint residual magnitude
+- directional residual derivative span
+- corner residual magnitudes
 
-This increases the chance of detecting narrow or near-tangent features that do not appear in the
-original cell corners.
+If the cell is suspicious, it is subdivided into four subcells and each subcell is tested
+again. This helps recover narrow crossings that a coarse cell might otherwise miss.
 
-Simple sketch of one parameter-space cell:
+### 5.6 Exact patch-boundary recovery
 
-```text
-        (u_left, v_top)               (u_right, v_top)
-              f01 ------------------------- f11
-               |                           |
-               |           cell            |
-               |         (u,v) scan        |
-               |                           |
-              f00 ------------------------- f10
-     (u_left, v_bottom)            (u_right, v_bottom)
-```
+After cell marching, the four patch boundary curves are intersected exactly with the plane
+using the public routine
 
----
+- `intersect_curve_plane(...)`
 
-## 7. Cell-level intersection extraction
+These recovered boundary points are inserted into the local node set and connected into the
+local graph by
 
-The routine `process_surface_plane_cell(...)` performs the local marching step.
+- `connect_surface_plane_boundary_node_alt(...)`
 
-### 7.1 Edge activation and linear seed interpolation
+This step is important when an intersection curve starts or ends on a patch edge or when a
+marching grid alone would undersample the boundary behavior.
 
-For each of the four cell edges, the routine checks whether:
+### 5.7 Local graph ordering
 
-- one endpoint already lies on the plane: `|f| < gtol`, or
-- the edge brackets a sign change: `f_a * f_b < 0`
+The local node/segment graph is converted into ordered connected components by
 
-If so, a seed point is placed on the edge by linear interpolation:
+- `extract_surface_plane_component_orders(...)`
 
-`alpha = f_a / (f_a - f_b)`
+Each connected graph component is walked from a degree-$$1$$ node if available; otherwise an
+arbitrary node is used, which also permits closed loops.
 
-clamped to `[0,1]`.
-
-Examples:
-
-- on a bottom edge, `u = u_left + alpha * (u_right - u_left)`, `v = v_bottom`
-- on a left edge,   `u = u_left`, `v = v_bottom + alpha * (v_top - v_bottom)`
-
-### 7.2 Local duplicate collapse
-
-If several edge tests generate the same corner seed, the routine removes those duplicates before
-refinement.
-
-### 7.3 Accepted edge configurations
-
-After duplicate collapse, the routine keeps only cells with:
-
-- `n_edge = 2`, producing one segment, or
-- `n_edge = 4`, producing two segments
-
-Other local configurations are discarded.
+The result of one patch is therefore not a single curve, but a list of ordered local
+components.
 
 ---
 
-## 8. Newton refinement of surface-plane seeds
+## 6. Phase 4: mapping local patch traces back to the global surface
 
-Each seed `(u_seed, v_seed)` is refined by:
+Every local component returned by one patch still stores patch-local parameters in
+$$[0,1] x [0,1]$$.
 
-- `append_surface_plane_node(...)`
-- internally calling `refine_surface_plane_seed(...)`
+Before global accumulation, the routine calls
 
-At a current iterate `(u,v)`, the scalar residual is
+- `map_component_to_global_params(local_component, u_lo, u_hi, v_lo, v_hi)`
 
-`f = n · (S(u,v) - p0)`
+This applies the affine map
 
-and the derivatives are
+`u = u_lo + u_loc * (u_hi - u_lo)`
 
-`f_u = n · S_u(u,v)`
+`v = v_lo + v_loc * (v_hi - v_lo)`
 
-`f_v = n · S_v(u,v)`
+The 3D points remain unchanged because they already lie on the original geometric surface.
+Only the stored `uv` values are converted back to the original surface parameterization.
 
-The routine uses the minimum-norm Newton update for one equation in two unknowns:
-
-`[Δu, Δv] = -f * [f_u, f_v] / (f_u^2 + f_v^2)`
-
-This can be interpreted as the pseudo-inverse step for the `1 x 2` Jacobian `[f_u  f_v]`.
-
-The parameters are updated as
-
-`u <- clamp(u + step * Δu, 0, 1)`
-
-`v <- clamp(v + step * Δv, 0, 1)`
-
-with a short backtracking line search that halves `step` if `|f|` does not decrease.
-
-The refinement stops if:
-
-- `|f| < gtol`, or
-- `Δu^2 + Δv^2 < tol^2`
-
-If `f_u^2 + f_v^2` is too small, refinement is aborted for that seed.
+The mapped components are appended to `all_components(:)`.
 
 ---
 
-## 9. Global node merging and segment creation
+## 7. Phase 5: global reassembly across patch seams
 
-Refined seeds are inserted into global buffers:
+After all patches are processed, the accumulated components are merged globally by
 
-- `u_buf(:)`
-- `v_buf(:)`
-- `pt_buf(:, :)`
+- `merge_component_list(all_components, uv_tol, xyz_tol)`
 
-### 9.1 Duplicate merging
+Two components are merged if one pair of endpoints matches within parameter-space or
+Cartesian tolerance. The helper
 
-Two refined nodes are considered the same if their scaled parameter distance is small:
+- `try_merge_components(...)`
 
-`d_scaled = sqrt(((u1-u2)^2)/(dup_tol_u^2) + ((v1-v2)^2)/(dup_tol_v^2))`
+checks all four endpoint pairings:
 
-If `d_scaled < 0.5`, the existing node is reused.
+- tail-to-head
+- tail-to-tail
+- head-to-head
+- head-to-tail
 
-The tolerances are set from the coarse directional resolution:
+and reverses one or both components when needed so concatenation always becomes a tail to
+head append.
 
-`dup_tol_u = 2 / nu`
-
-`dup_tol_v = 2 / nv`
-
-### 9.2 Segment insertion
-
-If a cell yields two refined nodes, one segment is stored.
-
-If a cell yields four refined nodes, the ambiguity is resolved using the sign of the cell-center value
-`f_center = f(u_c, v_c)`.
-
-The routine then inserts the corresponding pair of segments into:
-
-- `seg_start(:)`
-- `seg_end(:)`
-
-This graph is later used to order the final point set.
+This is the reassembly step that converts independent patchwise traces into full global
+intersection components.
 
 ---
 
-## 10. Phase 3: exact boundary-edge intersections
+## 8. Optional finite-plane clipping
 
-After all interior cells are processed, the routine intersects the four surface boundary curves with
-the plane:
+If the optional argument
 
-- `v = 0`
-- `v = 1`
-- `u = 0`
-- `u = 1`
+- `consider_plane_bounds = .true.`
 
-Each edge is extracted by `surface%extract_curve(...)` and solved with
-`intersect_curve_plane(...)`.
+is supplied, the globally merged components are clipped to the finite rectangular domain of
+`b_spline_plane`.
 
-### 10.1 Mapping boundary-curve parameters back to surface parameters
+This is handled after global reassembly, not during the local zero search.
 
-The returned curve parameter is mapped back to the corresponding surface parameter and then
-normalized to `[0,1]` using the relevant surface knot range.
+### 8.1 Plane bounds frame
 
-For example, on a `v = const` edge:
+The routine builds an affine frame from the plane corner control points using
 
-`u_seed = (t - U_start) / (U_end - U_start)`
+- `build_plane_bounds_frame(plane, frame)`
 
-and on a `u = const` edge:
+with
 
-`v_seed = (t - V_start) / (V_end - V_start)`
+- `origin = P00`
+- `edge_u = P10 - P00`
+- `edge_v = P01 - P00`
 
-### 10.2 Replacement of nearby interior seeds
+From this, dual vectors are formed so any point on the supporting plane can be projected
+into finite plane-patch coordinates:
 
-If a recovered boundary point is near an existing interior seed in scaled parameter distance, the
-interior seed is replaced by the exact boundary result.
+- `plane_u`
+- `plane_v`
 
-### 10.3 Connection of new boundary nodes to the graph
+A point is inside the finite patch if
 
-If the boundary point is new, it is inserted as a new node and then passed to
+$$plane_u in [0,1]$$ and $$plane_v in [0,1]$$
 
-- `connect_surface_plane_boundary_node(...)`
+up to a tolerance derived from `tol` and `geom_tol`.
 
-This routine attempts to connect the new node to a nearby graph endpoint, preferring existing
-degree-1 nodes and then isolated degree-0 nodes. This is another recent change and helps keep
-exact boundary hits inside the segment topology used for ordering.
+### 8.2 Polyline clipping against the unit square
 
----
+Each polyline segment is projected into plane-patch coordinates and clipped against the
+unit square by
 
-## 11. Connectivity-based ordering
+- `clip_plane_bounds_segment(...)`
 
-The node/segment graph is ordered by
+This is done on the polyline parameter interval, so the algorithm can detect where a global
+intersection component enters or exits the finite plane patch.
 
-- `order_surface_plane_nodes_by_segments(...)`
+### 8.3 Boundary-constrained endpoint refinement
 
-The routine constructs degree counts and a small adjacency list per node from the stored segment
-graph, identifies connected components, and returns the traversal order of the longest connected
-component.
+Whenever clipping creates a new endpoint, the surface parameters are not kept at the simple
+segment interpolation value. Instead the code refines them with
 
-If a component has open ends, traversal starts from a degree-1 node. Otherwise it starts from any
-node in the component and walks through its adjacency.
+- `refine_surface_plane_boundary_seed_alt(...)`
 
-The outputs of this stage are:
+This constrained Newton step enforces two conditions simultaneously:
 
-- `ordered_pts(:, :)`
-- `ordered_u(:)`
-- `ordered_v(:)`
+1. the point remains on the supporting plane
+2. the point lies on the selected plane boundary
+   - `plane_u = 0`
+   - `plane_u = 1`
+   - `plane_v = 0`
+   - `plane_v = 1`
 
----
+This is the key step that makes the final clipped endpoints geometrically consistent with
+both the surface-plane intersection and the finite plane border.
 
-## 12. Polyline densification before fitting
+### 8.4 Splitting and preserving order
 
-Before fitting the final B-spline curve, the ordered polyline is densified by
+Clipping may split one global component into several bounded components. The helper
 
-- `densify_surface_plane_fit_points(...)`
+- `clip_component_to_plane_bounds(...)`
 
-This is a recent post-processing improvement.
-
-### 12.1 Midpoint test on each segment
-
-For each consecutive pair of ordered points, the routine forms a midpoint seed in parameter space:
-
-`u_mid = 0.5 * (u_left + u_right)`
-
-`v_mid = 0.5 * (v_left + v_right)`
-
-This midpoint is refined back onto the true intersection using the same Newton routine.
-
-### 12.2 Deflection criterion
-
-Let
-
-- `p_left`, `p_right` be the segment endpoints
-- `p_mid` be the refined midpoint
-- `p_chord = 0.5 * (p_left + p_right)`
-
-Then the chord deflection is
-
-`sagitta = |p_mid - p_chord|`
-
-and the segment length is
-
-`seg_len = |p_right - p_left|`
-
-The segment is marked for refinement if
-
-`sagitta > max(10 * gtol, 0.02 * seg_len)`
-
-### 12.3 Parameter-jump criterion
-
-Even if the geometric deflection is small, the segment is also refined if its parameter jump is large:
-
-- `|u_right - u_left| > max(4 * tol, 0.75 * dup_tol_u)`, or
-- `|v_right - v_left| > max(4 * tol, 0.75 * dup_tol_v)`
-
-Up to four refinement passes are performed.
-
-The result is a denser ordered polyline:
-
-- `fit_pts(:, :)`
-- `fit_u(:)`
-- `fit_v(:)`
-
-which is better suited for final cubic interpolation.
+preserves the traversal order of the original polyline and emits one or more clipped
+components. Afterwards the routine calls `merge_component_list(...)` again so any boundary
+coincidences introduced by clipping are cleaned up.
 
 ---
 
-## 13. Final B-spline fitting
+## 9. Final curve creation
 
-The final curve is created by
+For every active final component, the routine creates one B-spline curve by calling
 
-`inter_curve%create(min(3, num_fit - 1), fit_pts, method='chord_length')`
+- `create_curve_from_component(component, CURVE_DEGREE, curve)`
 
-So the degree is clamped to:
+The current maximum degree is
 
-- at most `3`, and
-- at most `num_fit - 1`
+- `CURVE_DEGREE = 3`
 
-The fitted curve is therefore a chord-length-parameterized interpolating B-spline through the
-densified ordered points.
+The behavior is:
 
-If optional outputs are requested, the routine also returns:
+- `n = 0`: create a degenerate fallback curve
+- `n = 1`: create a degree-$$1$$ two-point degenerate curve with identical endpoints
+- `n >= 2`: create a chord-length interpolated B-spline curve of degree $$min(3, n-1)$$
 
-- `points = fit_pts`
-- `par_surface(1,:) = fit_u`
-- `par_surface(2,:) = fit_v`
-
----
-
-## 14. Output and status behavior
-
-The routine uses the following practical output behavior:
-
-- if fewer than two nodes are found, `status = 1`
-- if ordering yields fewer than two ordered nodes, `status = 1`
-- otherwise the fitted intersection curve is returned with `status = 0`
-
-When requested, `n_intersect` reports the number of ordered points after the current processing stage,
-and finally the number of fit points after densification.
+The final array `inter_curves(:)` therefore contains one B-spline curve per active final
+polyline component.
 
 ---
 
-## 15. Summary of the implemented method
+## 10. Differences to `intersect_surface_plane_old`
 
-The current `intersect_surface_plane(...)` routine is a descriptive sequence of:
+The most important conceptual differences are:
 
-1. adaptive global span- and curvature-based subdivision estimation
-2. locally adaptive nonuniform parameter-grid generation
-3. signed-distance evaluation of `f(u,v) = n · (S(u,v) - p0)`
-4. marching-cell extraction with linear edge interpolation
-5. minimum-norm Newton refinement of seeds
-6. parameter-space duplicate merging and segment-graph construction
-7. exact boundary-edge intersection recovery and graph connection
-8. connectivity-based ordering of the longest component
-9. midpoint-based densification of the ordered trace
-10. chord-length cubic B-spline fitting
+1. **patch-based decomposition**
+   - old routine traced the full surface globally
+   - new routine first partitions the surface into local `C2` patches
 
-In short, the implementation is a surface-plane zero-set extractor built around adaptive sampling,
-local Newton correction, graph ordering, and curve fitting, with recent improvements aimed at local
-anisotropy, suspicious-cell recovery, boundary-topology integration, and more reliable final fitting.
+2. **multi-component output by design**
+   - old routine returned one curve
+   - new routine returns `inter_curves(:)` and `n_curves`
+
+3. **global seam reassembly**
+   - local patch traces are merged afterwards by endpoint matching
+
+4. **patch overlap handling**
+   - local patches completely contained in the plane are detected and skipped
+   - status `3` reports this partial-overlap situation
+
+5. **optional finite-plane clipping**
+   - new routine can explicitly limit the result to the finite `b_spline_plane` extent
+   - clipped endpoints are refined on the exact plane border
 
 ---
 
-## 16. References and related sources
+## 11. Summary of the new workflow
 
-This document describes the current implementation in `src/FLIES_core_intersection.f90`. The
-sources below are relevant as background for subdivision, marching, Newton refinement, spline
-approximation, and CAD-style intersection algorithms.
+The new `intersect_surface_plane` can be summarized as:
 
-### 16.1 Patrikalakis and Maekawa
+1. test the full surface against the plane control-net residual
+2. partition the parameter domain into locally smooth `C2` rectangles
+3. extract each rectangle as a normalized patch
+4. trace surface-plane components locally on each patch
+5. map local parameters back to global surface parameters
+6. merge patch components across internal seams
+7. optionally clip the merged result to the finite plane patch
+8. convert each final polyline component into a B-spline curve
 
-Patrikalakis, N. M., and Maekawa, T.
-`Shape Interrogation for Computer Aided Design and Manufacturing`.
-Springer, 2002.
-
-Relevant material in this reference includes:
-
-- differential geometry of parametric curves and surfaces
-- curve/surface and surface/surface intersection formulation
-- subdivision strategies for geometric interrogation
-- Newton-type iterative correction methods
-- topological and numerical issues in surface intersection
-
-Particularly relevant are the chapters and sections covering:
-
-- parametric surface differential properties
-- intersection of curves and surfaces
-- intersection of two parametric surfaces
-- numerical root-finding and subdivision methods for interrogation
-
-Online edition:
-
-- `https://web.mit.edu/hyperbook/Patrikalakis-Maekawa-Cho/`
-
-### 16.2 SISL and SINTEF related sources
-
-The implementation uses ideas commonly associated with SISL-style spline interrogation, especially
-coarse sampling, local correction, tolerance-based duplicate removal, and boundary treatment.
-
-Relevant SISL-related references include:
-
-- Dokken, T.
-  `Aspects of Intersection Algorithms and Approximation`.
-  Doctoral thesis, University of Oslo / SINTEF, 1997.
-
-- SISL technical documentation and source-code routine families such as:
-  - `s1850`
-  - `s1859`
-  - `s1770`
-  - `s1771`
-  - `s1772`
-
-These routine families are commonly associated with:
-
-- surface-plane and surface-surface intersection initialization
-- marching / trace refinement
-- point and curve correction iterations
-- closest-point and local Newton-style improvement
-
-Public SISL project page:
-
-- `https://github.com/SINTEF-Geometry/SISL`
-
-### 16.3 OCC / Open CASCADE related sources
-
-Open CASCADE Technology is another important practical reference for parametric intersection
-algorithms. Relevant OCC modules and classes include:
-
-- `IntPatch_Intersection`
-- `IntPatch_PrmPrmIntersection`
-- `GeomInt_IntSS`
-- `ApproxInt_*`
-- `Extrema_ExtCS`
-
-These are relevant for:
-
-- initialization before tracing
-- local parametric correction
-- boundary-aware intersection handling
-- approximation of intersection polylines or lines by spline curves
-
-Public OCC resources:
-
-- `https://dev.opencascade.org/`
-- `https://github.com/Open-Cascade-SAS/OCCT`
-
-### 16.4 Additional spline reference
-
-Piegl, L., and Tiller, W.
-`The NURBS Book`, 2nd ed.
-Springer, 1997.
-
-Relevant topics include:
-
-- evaluation of B-spline and NURBS curves and surfaces
-- first and second derivatives of spline surfaces
-- knot-vector interpretation and parameter normalization
-- spline approximation and interpolation basics
-
-### 16.5 Relation to the current implementation
-
-The current `intersect_surface_plane(...)` routine is not a literal implementation of a single SISL
-or OCC algorithm. It is better viewed as a practical hybrid that uses standard CAD interrogation
-ideas:
-
-- adaptive subdivision from physical span and curvature
-- nonuniform parameter sampling
-- marching-cell style seed extraction
-- minimum-norm Newton refinement for `f(u,v)=0`
-- exact boundary-edge recovery
-- ordered-point densification and B-spline fitting
-
-So these references are best read as algorithmic background and design lineage for the current
-implementation.
+This organization makes the algorithm better aligned with a patchwise D2PSXT-style workflow
+while still reusing the existing FLIES evaluation, splitting, and curve-plane intersection
+infrastructure.
