@@ -39,7 +39,7 @@ program example_ss_intersection
   implicit none
 
   ! Surface 1 � wavy B-spline surface
-  class(b_spline_surface), allocatable :: surf1
+  type(b_spline_surface)    :: surf1
   integer                   :: degree_s(2)
   real(rk), allocatable     :: surface_points(:,:,:)
 
@@ -92,7 +92,6 @@ program example_ss_intersection
   write(*,'(A)') 'Step 1: Creating wavy B-spline surface (surface 1)...'
 
   call get_example_data(example_surface=1, surface_points=surface_points, degree_s=degree_s)
-  allocate(b_spline_surface :: surf1)
   call surf1%create(degree=degree_s, grid_points=surface_points)
 
   write(*,'(A,2I4)')   '  - Degree (u,v):       ', surf1%degree
@@ -155,7 +154,7 @@ program example_ss_intersection
   ! ==========================================================================
   write(*,'(A)') 'Step 4: Computing reference result via surface-plane intersection...'
 
-  call intersect_surface_plane( &
+  call intersect_surface_plane_old( &
     surface          = surf1,          &
     plane            = my_plane,       &
     inter_curve      = sp_curve,       &
