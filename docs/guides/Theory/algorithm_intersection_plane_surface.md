@@ -283,7 +283,7 @@ components.
 ## 6. Phase 4: mapping local patch traces back to the global surface
 
 Every local component returned by one patch still stores patch-local parameters in
-$$[0,1] x [0,1]$$.
+`[0,1] x [0,1]`.
 
 Before global accumulation, the routine calls
 
@@ -359,7 +359,7 @@ into finite plane-patch coordinates:
 
 A point is inside the finite patch if
 
-$$plane_u in [0,1]$$ and $$plane_v in [0,1]$$
+`plane_u in [0,1]` and `plane_v in [0,1]`
 
 up to a tolerance derived from `tol` and `geom_tol`.
 
