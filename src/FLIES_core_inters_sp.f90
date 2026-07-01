@@ -38,6 +38,15 @@ module FLIES_core_inters_sp
     real(rk), allocatable :: uv(:,:)
   end type polyline_component_t
 
+  type :: plane_bounds_frame_t
+    logical  :: valid = .false.
+    real(rk) :: origin(3) = 0.0_rk
+    real(rk) :: edge_u(3) = 0.0_rk
+    real(rk) :: edge_v(3) = 0.0_rk
+    real(rk) :: grad_u(3) = 0.0_rk
+    real(rk) :: grad_v(3) = 0.0_rk
+  end type plane_bounds_frame_t
+
 contains
 
   !##################################################################################################
@@ -55,6 +64,7 @@ contains
   !##################################################################################################
   subroutine intersect_surface_plane(surface, plane, inter_curves, n_curves, status, &
                                      tolerance, max_iterations, num_subdivisions, geom_tol, &
+                                     consider_plane_bounds, &
                                      inter_comp)
     implicit none
     type(b_spline_surface),                            intent(in)  :: surface            !< Input B-spline surface.
@@ -66,6 +76,7 @@ contains
     integer, optional,                                 intent(in)  :: max_iterations     !< Optional maximum number of local Newton iterations.
     integer, optional,                                 intent(in)  :: num_subdivisions   !< Optional base sampling resolution per patch direction.
     real(rk), optional,                                intent(in)  :: geom_tol           !< Optional geometric on-plane tolerance.
+    logical, optional,                                 intent(in)  :: consider_plane_bounds !< Optional flag to clip the result to the finite `plane` patch.
     type(polyline_component_t), allocatable, optional, intent(out) :: inter_comp(:)      !< Final refined polyline components for each returned curve on surface.
 
     integer, parameter :: CURVE_DEGREE = 3
@@ -78,6 +89,7 @@ contains
     integer                             :: max_iter, base_num_subdiv
     integer                             :: iu, iv, n_local, i, n_active
     logical                             :: any_patch_overlap
+    logical                             :: limit_to_plane_bounds
     logical                             :: appended
     real(rk)                            :: u_lo, u_hi, v_lo, v_hi
     type(polyline_component_t), allocatable :: local_components(:)
@@ -91,6 +103,8 @@ contains
     if (present(geom_tol))         gtol = geom_tol
     if (present(max_iterations))   max_iter = max_iterations
     if (present(num_subdivisions)) base_num_subdiv = num_subdivisions
+    limit_to_plane_bounds = .false.
+    if (present(consider_plane_bounds)) limit_to_plane_bounds = consider_plane_bounds
 
     n_curves = 0
     status = 1
@@ -148,6 +162,10 @@ contains
     end if
 
     call merge_component_list(all_components, max(10.0_rk * tol, 10.0_rk * gtol), 10.0_rk * gtol)
+    if (limit_to_plane_bounds) then
+      call clip_component_list_to_plane_bounds(surface, plane, tol, gtol, max_iter, all_components)
+      call merge_component_list(all_components, max(10.0_rk * tol, 10.0_rk * gtol), 10.0_rk * gtol)
+    end if
     n_active = count([(all_components(i)%active, i=1, size(all_components))])
 
     if (n_active == 0) then
@@ -176,8 +194,13 @@ contains
 
     if(present(inter_comp)) then
       allocate(inter_comp(n_curves))
+      n_active = 0
       do i = 1, n_curves
-        inter_comp(i) = all_components(i)
+        do while (.not. all_components(n_active + 1)%active)
+          n_active = n_active + 1
+        end do
+        n_active = n_active + 1
+        inter_comp(i) = all_components(n_active)
       end do
     end if
 
@@ -560,6 +583,480 @@ contains
     comp%uv(1,:) = u_lo + comp%uv(1,:) * (u_hi - u_lo)
     comp%uv(2,:) = v_lo + comp%uv(2,:) * (v_hi - v_lo)
   end subroutine map_component_to_global_params
+
+  !##################################################################################################
+  !>@brief Build the affine `(u,v)` frame of a finite plane patch from its corner control points.
+  !##################################################################################################
+  subroutine build_plane_bounds_frame(plane, frame)
+    implicit none
+    type(b_spline_plane),      intent(in)  :: plane   !< Finite plane patch.
+    type(plane_bounds_frame_t), intent(out) :: frame  !< Affine frame used for clipping and refinement.
+
+    real(rk) :: gram_uu, gram_uv, gram_vv, det_gram
+
+    frame%valid  = .false.
+    frame%origin = plane%c_points(1:3, 1, 1)
+    frame%edge_u = plane%c_points(1:3, 2, 1) - frame%origin
+    frame%edge_v = plane%c_points(1:3, 1, 2) - frame%origin
+
+    gram_uu = dot_product(frame%edge_u, frame%edge_u)
+    gram_uv = dot_product(frame%edge_u, frame%edge_v)
+    gram_vv = dot_product(frame%edge_v, frame%edge_v)
+    det_gram = gram_uu * gram_vv - gram_uv * gram_uv
+    if (det_gram <= eps**2) return
+
+    frame%grad_u = ( gram_vv * frame%edge_u - gram_uv * frame%edge_v) / det_gram
+    frame%grad_v = (-gram_uv * frame%edge_u + gram_uu * frame%edge_v) / det_gram
+    frame%valid = .true.
+  end subroutine build_plane_bounds_frame
+
+  !##################################################################################################
+  !>@brief Project a Cartesian point on the supporting plane into finite plane-patch coordinates.
+  !##################################################################################################
+  subroutine project_point_to_plane_bounds_frame(frame, point, plane_u, plane_v)
+    implicit none
+    type(plane_bounds_frame_t), intent(in)  :: frame    !< Affine plane frame.
+    real(rk),                   intent(in)  :: point(3) !< Cartesian point on the plane.
+    real(rk),                   intent(out) :: plane_u  !< Local plane-patch `u` coordinate.
+    real(rk),                   intent(out) :: plane_v  !< Local plane-patch `v` coordinate.
+
+    real(rk) :: delta(3)
+
+    delta = point - frame%origin
+    plane_u = dot_product(frame%grad_u, delta)
+    plane_v = dot_product(frame%grad_v, delta)
+  end subroutine project_point_to_plane_bounds_frame
+
+  !##################################################################################################
+  !>@brief Convert geometric tolerance to a normalized plane-patch coordinate tolerance.
+  !##################################################################################################
+  pure function plane_bounds_param_tol(frame, tol, gtol) result(bounds_tol)
+    implicit none
+    type(plane_bounds_frame_t), intent(in) :: frame      !< Affine plane frame.
+    real(rk),                   intent(in) :: tol        !< Surface-parameter tolerance.
+    real(rk),                   intent(in) :: gtol       !< Geometric tolerance.
+    real(rk)                               :: bounds_tol !< Equivalent tolerance in plane-patch coordinates.
+
+    real(rk) :: len_u, len_v, len_ref
+
+    len_u = norm2(frame%edge_u)
+    len_v = norm2(frame%edge_v)
+    len_ref = max(min(len_u, len_v), eps)
+    bounds_tol = max(10.0_rk * tol, 10.0_rk * gtol / len_ref)
+  end function plane_bounds_param_tol
+
+  !##################################################################################################
+  !>@brief Test if local plane-patch coordinates are inside the finite patch bounds.
+  !##################################################################################################
+  pure logical function plane_bounds_contains(plane_u, plane_v, bounds_tol)
+    implicit none
+    real(rk), intent(in) :: plane_u      !< Local plane-patch `u` coordinate.
+    real(rk), intent(in) :: plane_v      !< Local plane-patch `v` coordinate.
+    real(rk), intent(in) :: bounds_tol   !< Allowed tolerance around `[0,1]`.
+
+    plane_bounds_contains = plane_u >= -bounds_tol .and. plane_u <= 1.0_rk + bounds_tol .and. &
+                            plane_v >= -bounds_tol .and. plane_v <= 1.0_rk + bounds_tol
+  end function plane_bounds_contains
+
+  !##################################################################################################
+  !>@brief Clip one plane-patch segment in local `(u,v)` coordinates against the unit square.
+  !##################################################################################################
+  subroutine clip_plane_bounds_segment(uv_start, uv_end, t_enter, t_exit, boundary_enter, boundary_exit, &
+                                       intersects)
+    implicit none
+    real(rk), intent(in)  :: uv_start(2)      !< Segment start point in plane-patch coordinates.
+    real(rk), intent(in)  :: uv_end(2)        !< Segment end point in plane-patch coordinates.
+    real(rk), intent(out) :: t_enter          !< Entering clip parameter in `[0,1]`.
+    real(rk), intent(out) :: t_exit           !< Exiting clip parameter in `[0,1]`.
+    integer,  intent(out) :: boundary_enter   !< Active boundary at `t_enter` (`1:u=0`, `2:u=1`, `3:v=0`, `4:v=1`).
+    integer,  intent(out) :: boundary_exit    !< Active boundary at `t_exit` (`1:u=0`, `2:u=1`, `3:v=0`, `4:v=1`).
+    logical,  intent(out) :: intersects       !< True if the segment intersects the finite patch.
+
+    integer :: i, boundary_id
+    real(rk) :: p, q, r, duv(2)
+
+    t_enter = 0.0_rk
+    t_exit = 1.0_rk
+    boundary_enter = 0
+    boundary_exit = 0
+    intersects = .true.
+    duv = uv_end - uv_start
+
+    do i = 1, 4
+      select case (i)
+        case (1)
+          p = -duv(1)
+          q = uv_start(1)
+          boundary_id = 1
+        case (2)
+          p = duv(1)
+          q = 1.0_rk - uv_start(1)
+          boundary_id = 2
+        case (3)
+          p = -duv(2)
+          q = uv_start(2)
+          boundary_id = 3
+        case default
+          p = duv(2)
+          q = 1.0_rk - uv_start(2)
+          boundary_id = 4
+      end select
+
+      if (abs(p) <= eps) then
+        if (q < 0.0_rk) then
+          intersects = .false.
+          return
+        end if
+        cycle
+      end if
+
+      r = q / p
+      if (p < 0.0_rk) then
+        if (r > t_exit) then
+          intersects = .false.
+          return
+        end if
+        if (r > t_enter) then
+          t_enter = r
+          boundary_enter = boundary_id
+        end if
+      else
+        if (r < t_enter) then
+          intersects = .false.
+          return
+        end if
+        if (r < t_exit) then
+          t_exit = r
+          boundary_exit = boundary_id
+        end if
+      end if
+    end do
+
+    t_enter = max(0.0_rk, min(1.0_rk, t_enter))
+    t_exit  = max(0.0_rk, min(1.0_rk, t_exit ))
+    if (t_exit + eps < t_enter) intersects = .false.
+  end subroutine clip_plane_bounds_segment
+
+  !##################################################################################################
+  !>@brief Refine one finite-plane boundary endpoint on the original surface.
+  !##################################################################################################
+  subroutine refine_surface_plane_boundary_seed_alt(surface, plane, frame, boundary_id, u_curr, v_curr, &
+                                                    tol, bounds_tol, gtol, max_iter, converged)
+    implicit none
+    type(b_spline_surface),     intent(in)    :: surface      !< Original surface in global parameters.
+    type(b_spline_plane),       intent(in)    :: plane        !< Finite plane patch.
+    type(plane_bounds_frame_t), intent(in)    :: frame        !< Affine plane frame.
+    integer,                    intent(in)    :: boundary_id  !< Boundary selector (`1:u=0`, `2:u=1`, `3:v=0`, `4:v=1`).
+    real(rk),                   intent(inout) :: u_curr       !< Current surface `u` parameter.
+    real(rk),                   intent(inout) :: v_curr       !< Current surface `v` parameter.
+    real(rk),                   intent(in)    :: tol          !< Surface-parameter convergence tolerance.
+    real(rk),                   intent(in)    :: bounds_tol   !< Finite-plane coordinate tolerance.
+    real(rk),                   intent(in)    :: gtol         !< Geometric on-plane tolerance.
+    integer,                    intent(in)    :: max_iter     !< Maximum Newton iterations.
+    logical,                    intent(out)   :: converged    !< True if the constrained refinement converged.
+
+    integer, parameter :: MAX_BACKTRACK = 4
+
+    logical :: use_u_boundary
+    integer :: bt, iter
+    real(rk) :: boundary_target, det_jac, step, res_plane, res_bound, trial_norm, prev_norm
+    real(rk) :: j11, j12, j21, j22, du_step, dv_step, u_trial, v_trial, plane_u, plane_v
+    real(rk) :: p_normal(3), p_ref(3), grad_bound(3), pt(3), du_vec(3), dv_vec(3)
+
+    converged = .false.
+    if (.not. frame%valid) return
+
+    p_normal = plane%normal()
+    p_ref    = plane%reference_point()
+    use_u_boundary = boundary_id <= 2
+    boundary_target = merge(0.0_rk, 1.0_rk, mod(boundary_id, 2) == 1)
+    grad_bound = merge(frame%grad_u, frame%grad_v, use_u_boundary)
+
+    do iter = 1, max_iter
+      pt = surface%evaluate(u_curr, v_curr)
+      call project_point_to_plane_bounds_frame(frame, pt, plane_u, plane_v)
+      res_plane = dot_product(p_normal, pt - p_ref)
+      if (use_u_boundary) then
+        res_bound = plane_u - boundary_target
+      else
+        res_bound = plane_v - boundary_target
+      end if
+
+      if (abs(res_plane) <= gtol .and. abs(res_bound) <= bounds_tol) then
+        converged = .true.
+        return
+      end if
+
+      call surface%evaluate_derivs(u_curr, v_curr, du_vec, dv_vec)
+      j11 = dot_product(p_normal, du_vec)
+      j12 = dot_product(p_normal, dv_vec)
+      j21 = dot_product(grad_bound, du_vec)
+      j22 = dot_product(grad_bound, dv_vec)
+      det_jac = j11 * j22 - j12 * j21
+      if (abs(det_jac) <= eps**2) return
+
+      du_step = (-res_plane * j22 + j12 * res_bound) / det_jac
+      dv_step = ( j21 * res_plane - j11 * res_bound) / det_jac
+      prev_norm = max(abs(res_plane) / max(gtol, eps), abs(res_bound) / max(bounds_tol, eps))
+      step = 1.0_rk
+
+      do bt = 0, MAX_BACKTRACK
+        u_trial = max(0.0_rk, min(1.0_rk, u_curr + step * du_step))
+        v_trial = max(0.0_rk, min(1.0_rk, v_curr + step * dv_step))
+        pt = surface%evaluate(u_trial, v_trial)
+        call project_point_to_plane_bounds_frame(frame, pt, plane_u, plane_v)
+        res_plane = dot_product(p_normal, pt - p_ref)
+        if (use_u_boundary) then
+          res_bound = plane_u - boundary_target
+        else
+          res_bound = plane_v - boundary_target
+        end if
+        trial_norm = max(abs(res_plane) / max(gtol, eps), abs(res_bound) / max(bounds_tol, eps))
+        if (trial_norm <= prev_norm .or. bt == MAX_BACKTRACK) then
+          u_curr = u_trial
+          v_curr = v_trial
+          exit
+        end if
+        step = 0.5_rk * step
+      end do
+
+      if (du_step * du_step + dv_step * dv_step <= tol * tol) then
+        converged = abs(res_plane) <= gtol .and. abs(res_bound) <= bounds_tol
+        return
+      end if
+    end do
+  end subroutine refine_surface_plane_boundary_seed_alt
+
+  !##################################################################################################
+  !>@brief Append one point to a polyline component if it is not a duplicate of the current tail.
+  !##################################################################################################
+  subroutine append_unique_component_point(comp, pt, uv, tol, gtol)
+    implicit none
+    type(polyline_component_t), intent(inout) :: comp   !< Component under construction.
+    real(rk),                   intent(in)    :: pt(3)  !< Point to append.
+    real(rk),                   intent(in)    :: uv(2)  !< Surface parameters to append.
+    real(rk),                   intent(in)    :: tol    !< Surface-parameter tolerance.
+    real(rk),                   intent(in)    :: gtol   !< Geometric tolerance.
+
+    real(rk), allocatable :: pts_new(:,:), uv_new(:,:)
+
+    if (comp%n > 0) then
+      if (sqrt(sum((comp%uv(:, comp%n) - uv)**2)) <= 10.0_rk * tol .or. &
+          sqrt(sum((comp%pts(:, comp%n) - pt)**2)) <= 10.0_rk * gtol) then
+        comp%pts(:, comp%n) = pt
+        comp%uv(:,  comp%n) = uv
+        return
+      end if
+    end if
+
+    if (comp%n <= 0) then
+      comp%n = 1
+      comp%active = .true.
+      allocate(comp%pts(3, 1))
+      allocate(comp%uv(2, 1))
+      comp%pts(:, 1) = pt
+      comp%uv(:,  1) = uv
+      return
+    end if
+
+    allocate(pts_new(3, comp%n + 1))
+    allocate(uv_new(2, comp%n + 1))
+    pts_new(:, 1:comp%n) = comp%pts
+    uv_new(:,  1:comp%n) = comp%uv
+    pts_new(:, comp%n + 1) = pt
+    uv_new(:,  comp%n + 1) = uv
+    comp%pts = pts_new
+    comp%uv  = uv_new
+    comp%n   = comp%n + 1
+  end subroutine append_unique_component_point
+
+  !##################################################################################################
+  !>@brief Build one exact finite-plane clipping endpoint from a polyline segment.
+  !##################################################################################################
+  subroutine build_clipped_component_point(surface, plane, frame, uv_plane_a, uv_plane_b, comp, idx_a, idx_b, &
+                                           t_clip, boundary_id, tol, bounds_tol, gtol, max_iter, pt_out, uv_out)
+    implicit none
+    type(b_spline_surface),     intent(in)  :: surface      !< Original surface in global parameters.
+    type(b_spline_plane),       intent(in)  :: plane        !< Finite plane patch.
+    type(plane_bounds_frame_t), intent(in)  :: frame        !< Affine plane frame.
+    real(rk),                   intent(in)  :: uv_plane_a(2) !< Plane-patch coordinates of the first point.
+    real(rk),                   intent(in)  :: uv_plane_b(2) !< Plane-patch coordinates of the second point.
+    type(polyline_component_t), intent(in)  :: comp         !< Source component.
+    integer,                    intent(in)  :: idx_a        !< First source point index.
+    integer,                    intent(in)  :: idx_b        !< Second source point index.
+    real(rk),                   intent(in)  :: t_clip       !< Segment interpolation parameter.
+    integer,                    intent(in)  :: boundary_id  !< Boundary selector, zero means use linear interpolation only.
+    real(rk),                   intent(in)  :: tol          !< Surface-parameter tolerance.
+    real(rk),                   intent(in)  :: bounds_tol   !< Finite-plane coordinate tolerance.
+    real(rk),                   intent(in)  :: gtol         !< Geometric tolerance.
+    integer,                    intent(in)  :: max_iter     !< Maximum Newton iterations.
+    real(rk),                   intent(out) :: pt_out(3)    !< Returned clipped point.
+    real(rk),                   intent(out) :: uv_out(2)    !< Returned global surface parameters.
+
+    logical  :: converged
+
+    if (t_clip <= 10.0_rk * tol) then
+      pt_out = comp%pts(:, idx_a)
+      uv_out = comp%uv(:, idx_a)
+      return
+    end if
+    if (1.0_rk - t_clip <= 10.0_rk * tol) then
+      pt_out = comp%pts(:, idx_b)
+      uv_out = comp%uv(:, idx_b)
+      return
+    end if
+
+    uv_out = (1.0_rk - t_clip) * comp%uv(:, idx_a) + t_clip * comp%uv(:, idx_b)
+    call refine_surface_plane_boundary_seed_alt(surface, plane, frame, boundary_id, uv_out(1), uv_out(2), &
+                                                tol, bounds_tol, gtol, max_iter, converged)
+    pt_out = surface%evaluate(uv_out(1), uv_out(2))
+  end subroutine build_clipped_component_point
+
+  !##################################################################################################
+  !>@brief Finalize one clipped component and append it to a component list.
+  !##################################################################################################
+  subroutine append_clipped_component(list, comp)
+    implicit none
+    type(polyline_component_t), allocatable, intent(inout) :: list(:)   !< Accumulated clipped components.
+    type(polyline_component_t),              intent(inout) :: comp      !< Current component to append and reset.
+
+    if (comp%n <= 0) return
+    comp%active = .true.
+    call append_component_list(list, comp)
+    comp%n = 0
+    comp%active = .false.
+    if (allocated(comp%pts)) deallocate(comp%pts)
+    if (allocated(comp%uv )) deallocate(comp%uv )
+  end subroutine append_clipped_component
+
+  !##################################################################################################
+  !>@brief Clip one traced component to the finite bounds of the plane patch.
+  !##################################################################################################
+  subroutine clip_component_to_plane_bounds(surface, plane, frame, comp_in, tol, gtol, max_iter, &
+                                            clipped_components, n_clipped)
+    implicit none
+    type(b_spline_surface),                   intent(in)  :: surface              !< Original surface in global parameters.
+    type(b_spline_plane),                     intent(in)  :: plane                !< Finite plane patch.
+    type(plane_bounds_frame_t),               intent(in)  :: frame                !< Affine plane frame.
+    type(polyline_component_t),               intent(in)  :: comp_in              !< Input component on the infinite plane.
+    real(rk),                                 intent(in)  :: tol                  !< Surface-parameter tolerance.
+    real(rk),                                 intent(in)  :: gtol                 !< Geometric tolerance.
+    integer,                                  intent(in)  :: max_iter             !< Maximum Newton iterations.
+    type(polyline_component_t), allocatable,  intent(out) :: clipped_components(:)!< Output clipped components.
+    integer,                                  intent(out) :: n_clipped            !< Number of clipped components.
+
+    integer :: i, boundary_enter, boundary_exit
+    real(rk) :: bounds_tol, t_enter, t_exit
+    real(rk) :: plane_uv(2, max(1, comp_in%n))
+    real(rk) :: pt_clip(3), uv_clip(2)
+    logical  :: inside_start, inside_end, intersects
+    type(polyline_component_t), allocatable :: work_list(:)
+    type(polyline_component_t) :: curr
+
+    n_clipped = 0
+    if (comp_in%n <= 0) then
+      allocate(clipped_components(0))
+      return
+    end if
+    if (.not. frame%valid) then
+      allocate(clipped_components(1))
+      clipped_components(1) = comp_in
+      n_clipped = 1
+      return
+    end if
+
+    bounds_tol = plane_bounds_param_tol(frame, tol, gtol)
+    allocate(work_list(0))
+    curr%n = 0
+    curr%active = .false.
+
+    do i = 1, comp_in%n
+      call project_point_to_plane_bounds_frame(frame, comp_in%pts(:, i), plane_uv(1, i), plane_uv(2, i))
+    end do
+
+    if (comp_in%n == 1) then
+      if (plane_bounds_contains(plane_uv(1, 1), plane_uv(2, 1), bounds_tol)) then
+        allocate(clipped_components(1))
+        clipped_components(1) = comp_in
+        n_clipped = 1
+      else
+        allocate(clipped_components(0))
+      end if
+      return
+    end if
+
+    allocate(clipped_components(0))
+
+    do i = 1, comp_in%n - 1
+      inside_start = plane_bounds_contains(plane_uv(1, i),   plane_uv(2, i),   bounds_tol)
+      inside_end   = plane_bounds_contains(plane_uv(1, i+1), plane_uv(2, i+1), bounds_tol)
+      call clip_plane_bounds_segment(plane_uv(:, i), plane_uv(:, i+1), t_enter, t_exit, &
+                                     boundary_enter, boundary_exit, intersects)
+
+      if (.not. intersects) then
+        call append_clipped_component(work_list, curr)
+        cycle
+      end if
+
+      if (t_enter > 1.0_rk + eps .or. t_exit < -eps) then
+        call append_clipped_component(work_list, curr)
+        cycle
+      end if
+
+      call build_clipped_component_point(surface, plane, frame, plane_uv(:, i), plane_uv(:, i+1), comp_in, i, i+1, &
+                                         t_enter, boundary_enter, tol, bounds_tol, gtol, max_iter, pt_clip, uv_clip)
+      call append_unique_component_point(curr, pt_clip, uv_clip, tol, gtol)
+
+      if (t_exit > t_enter + 10.0_rk * tol) then
+        call build_clipped_component_point(surface, plane, frame, plane_uv(:, i), plane_uv(:, i+1), comp_in, i, i+1, &
+                                           t_exit, boundary_exit, tol, bounds_tol, gtol, max_iter, pt_clip, uv_clip)
+        call append_unique_component_point(curr, pt_clip, uv_clip, tol, gtol)
+      end if
+
+      if (.not. inside_end .or. t_exit < 1.0_rk - 10.0_rk * tol) then
+        call append_clipped_component(work_list, curr)
+      end if
+    end do
+
+    call append_clipped_component(work_list, curr)
+    n_clipped = size(work_list)
+    if (n_clipped > 0) then
+      if (allocated(clipped_components)) deallocate(clipped_components)
+      allocate(clipped_components(n_clipped))
+      clipped_components = work_list
+    end if
+  end subroutine clip_component_to_plane_bounds
+
+  !##################################################################################################
+  !>@brief Clip all active components to the finite bounds of the plane patch.
+  !##################################################################################################
+  subroutine clip_component_list_to_plane_bounds(surface, plane, tol, gtol, max_iter, components)
+    implicit none
+    type(b_spline_surface),                   intent(in)    :: surface        !< Original surface in global parameters.
+    type(b_spline_plane),                     intent(in)    :: plane          !< Finite plane patch.
+    real(rk),                                 intent(in)    :: tol            !< Surface-parameter tolerance.
+    real(rk),                                 intent(in)    :: gtol           !< Geometric tolerance.
+    integer,                                  intent(in)    :: max_iter       !< Maximum Newton iterations.
+    type(polyline_component_t), allocatable,  intent(inout) :: components(:)  !< Component list to clip in place.
+
+    integer :: i, j, n_clipped
+    type(plane_bounds_frame_t) :: frame
+    type(polyline_component_t), allocatable :: clipped(:), tmp(:)
+
+    call build_plane_bounds_frame(plane, frame)
+    if (.not. frame%valid) return
+
+    allocate(tmp(0))
+    do i = 1, size(components)
+      if (.not. components(i)%active) cycle
+      call clip_component_to_plane_bounds(surface, plane, frame, components(i), tol, gtol, max_iter, clipped, n_clipped)
+      do j = 1, n_clipped
+        call append_component_list(tmp, clipped(j))
+      end do
+    end do
+
+    call move_alloc(tmp, components)
+  end subroutine clip_component_list_to_plane_bounds
 
   !##################################################################################################
   !>@brief Append one polyline component to a dynamically growing component list.

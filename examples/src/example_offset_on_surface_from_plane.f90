@@ -123,12 +123,13 @@ program example_offset_on_surface_from_plane
   ! Intersect plane with surface to get intersection curve
   ! ============================================================================================
   call intersect_surface_plane( &
-    surface         = blade_surface,      &
-    plane           = reference_plane,    &
-    inter_curves    = ref_curves,         &
-    n_curves        = n_intersect,        &
-    status          = status,             &
-    inter_comp      = inter_comp)
+    surface               = blade_surface,   &
+    plane                 = reference_plane, &
+    inter_curves          = ref_curves,      &
+    n_curves              = n_intersect,     &
+    status                = status,          &
+    consider_plane_bounds = .true.,          &
+    inter_comp            = inter_comp)
   call export_to_iges(ref_curves(1), 'blade_surface_ref_curve_SSb')
   call export_to_iges(ref_curves(2), 'blade_surface_ref_curve_PSb')
 
