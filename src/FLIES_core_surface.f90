@@ -55,7 +55,7 @@ module FLIES_core_surface
     procedure, pass(this), public  :: normal_surface                                                  !< calculate the normal vector of the surface at given parameters u and v
 
     procedure, pass(this), public  :: create_offset_line       => create_surface_offset_line          !< creates a curve on the surface at fixed arc-length offset measured along the u-direction from a reference u-line
-    procedure, pass(this), public  :: create_offset_line_from_plane => create_surface_offset_line_from_plane !< creates a curve on the surface by offsetting an intersecting plane and refining the corresponding surface parameters onto the shifted plane
+    procedure, pass(this), public  :: create_offset_line_from_uv => create_surface_offset_line_from_uv !< creates a curve on the surface from a supplied reference uv-trace using constant arc-length offsets along the u-direction
     procedure, pass(this), public  :: extract_curve            => extract_curve_from_surface          !< extracts an isoparametric curve at constant u or v from the surface
     procedure, pass(this), public  :: insert_knot              => insert_knot_b_spline_surface        !< insert a knot r times into the surface in u- or v-direction
     procedure, pass(this), public  :: remove_knot              => remove_knot_b_spline_surface        !< remove a knot r times from the surface in u- or v-direction
@@ -2211,22 +2211,22 @@ contains
 
 
   !####################################################################################################
-  !>@brief   Create an offset curve on the surface from an existing plane-surface intersection trace.
+  !>@brief   Create a constant-arc-length offset curve on the surface from an existing
+  !!         reference uv-trace on the surface.
   !!
-  !!         The input `par_surface` is expected to contain the surface parameters of a previously
-  !!         computed surface-plane intersection curve. A parallel offset plane is constructed by
-  !!         shifting the reference point of `plane` along its normal, with the sign chosen such
-  !!         that a positive `offset` moves the resulting curve predominantly in increasing
-  !!         surface-u direction. The supplied v-parameter distribution is preserved and only the
-  !!         corresponding u-parameters are refined onto that shifted plane, so the offset curve
-  !!         keeps the same v-extent as the input trace and does not create extra midpoint samples.
+  !!         The input `par_surface` contains reference surface parameters with shape `(2,n)`.
+  !!         In contrast to `create_offset_line`, the reference line is not a constant-u isocurve,
+  !!         but the per-sample surface parameters supplied in `par_surface`. For every handed-over
+  !!         reference parameter pair `(u_ref,v_ref)` the returned curve point is constructed on
+  !!         the same constant-v surface section by moving the requested signed physical arc length
+  !!         in u-direction. Positive `offset` follows increasing surface-u, negative `offset`
+  !!         decreasing surface-u.
   !####################################################################################################
-  function create_surface_offset_line_from_plane(this, plane, par_surface, offset, &
-                                                 curve_degree, method, tolerance, geom_tol, &
-                                                 max_iterations) result(offset_curve)
+  function create_surface_offset_line_from_uv(this, par_surface, offset, &
+                                              curve_degree, method, tolerance, geom_tol, &
+                                              max_iterations) result(offset_curve)
     implicit none
     class(b_spline_surface), intent(in)           :: this             !< input surface
-    type(b_spline_plane)   , intent(in)           :: plane            !< reference plane whose original intersection generated `par_surface`
     real(rk)               , intent(in)           :: par_surface(:,:) !< surface parameters of the reference intersection trace, shape (2,n)
     real(rk)               , intent(in)           :: offset           !< signed offset distance, with positive sign mapped to increasing surface-u direction
     integer                , intent(in), optional :: curve_degree     !< degree of returned B-spline curve
@@ -2236,52 +2236,51 @@ contains
     integer                , intent(in), optional :: max_iterations   !< maximum Newton iterations per point
     type(b_spline_curve)                          :: offset_curve     !< created offset curve
 
-    logical                      :: converged
+    logical                      :: move_positive
     integer                      :: degree_out
     integer                      :: i
     integer                      :: iter_limit
     integer                      :: sample_count
-    real(rk)                     :: gtol
-    real(rk)                     :: offset_sign
-    real(rk)                     :: p_normal(3)
-    real(rk)                     :: p_ref(3)
-    real(rk)                     :: tol
+    real(rk)                     :: bbox_max(3)
+    real(rk)                     :: bbox_min(3)
+    real(rk)                     :: scale
+    real(rk)                     :: solve_tol
+    real(rk)                     :: target_length
     real(rk), allocatable        :: offset_points(:,:)
+    real(rk), allocatable        :: reference_u_samples(:)
+    real(rk), allocatable        :: unique_u(:)
     real(rk), allocatable        :: u_samples(:)
     real(rk), allocatable        :: v_samples(:)
+    real(rk), allocatable        :: rw_u(:,:)
     character(len=32)            :: param_method
 
     if (.not. allocated(this%knot_vector%u) .or. .not. allocated(this%knot_vector%v) .or. .not. allocated(this%c_points)) then
-      write(*,'("create_offset_line_from_plane: knot vectors and control points must be available! Abort!")')
+      write(*,'("create_offset_line_from_uv: knot vectors and control points must be available! Abort!")')
       read(*,*)
       stop
     end if
 
     if (size(par_surface, dim=1) /= 2) then
-      write(*,'("create_offset_line_from_plane: par_surface must have shape (2,n)! Abort!")')
+      write(*,'("create_offset_line_from_uv: par_surface must have shape (2,n)! Abort!")')
       read(*,*)
       stop
     end if
 
     sample_count = size(par_surface, dim=2)
     if (sample_count < 2) then
-      write(*,'("create_offset_line_from_plane: at least 2 parameter points are required! Abort!")')
+      write(*,'("create_offset_line_from_uv: at least 2 parameter points are required! Abort!")')
       read(*,*)
       stop
     end if
 
-    tol = 1.0e-10_rk
-    if (present(tolerance)) tol = tolerance
-    if (tol <= 0.0_rk) then
-      write(*,'("create_offset_line_from_plane: tolerance must be positive! Abort!")')
-      read(*,*)
-      stop
-    end if
+    call this%compute_bbox(bbox_min, bbox_max)
+    scale = max(norm2(bbox_max-bbox_min), 1.0_rk)
 
-    gtol = 1.0e-6_rk
-    if (present(geom_tol)) gtol = geom_tol
-    if (gtol <= 0.0_rk) then
-      write(*,'("create_offset_line_from_plane: geom_tol must be positive! Abort!")')
+    solve_tol = max(1.0e-8_rk*scale, 1.0e2_rk*eps)
+    if (present(tolerance)) solve_tol = tolerance
+    if (present(geom_tol)) solve_tol = geom_tol
+    if (solve_tol <= 0.0_rk) then
+      write(*,'("create_offset_line_from_uv: tolerance must be positive! Abort!")')
       read(*,*)
       stop
     end if
@@ -2289,7 +2288,7 @@ contains
     iter_limit = 50
     if (present(max_iterations)) iter_limit = max_iterations
     if (iter_limit < 1) then
-      write(*,'("create_offset_line_from_plane: max_iterations must be at least 1! Abort!")')
+      write(*,'("create_offset_line_from_uv: max_iterations must be at least 1! Abort!")')
       read(*,*)
       stop
     end if
@@ -2300,7 +2299,7 @@ contains
       degree_out = min(3, sample_count-1)
     end if
     if (degree_out < 1) then
-      write(*,'("create_offset_line_from_plane: curve_degree must be at least 1! Abort!")')
+      write(*,'("create_offset_line_from_uv: curve_degree must be at least 1! Abort!")')
       read(*,*)
       stop
     end if
@@ -2309,31 +2308,57 @@ contains
     param_method = 'centripetal'
     if (present(method)) param_method = method
 
-    p_normal = plane%normal()
-    call determine_surface_plane_offset_sign(this, plane, par_surface, tol, gtol, iter_limit, offset_sign)
-    p_ref = plane%reference_point() + offset_sign*offset*p_normal
+    allocate(reference_u_samples(sample_count))
+    allocate(v_samples(sample_count))
+    reference_u_samples = max(0.0_rk, min(1.0_rk, par_surface(1,:)))
+    v_samples = max(0.0_rk, min(1.0_rk, par_surface(2,:)))
+
+    if (abs(offset) <= solve_tol) then
+      allocate(offset_points(this%dimension, sample_count))
+!$omp parallel do default(none) private(i) shared(sample_count,offset_points,reference_u_samples,v_samples,this)
+      do i = 1, sample_count
+        offset_points(:,i) = this%evaluate(reference_u_samples(i), v_samples(i))
+      end do
+!$omp end parallel do
+      call offset_curve%create(degree_out, offset_points, rational=.false., method=trim(param_method))
+
+      deallocate(reference_u_samples)
+      deallocate(v_samples)
+      deallocate(offset_points)
+      return
+    end if
+
+    target_length = abs(offset)
+    move_positive = (offset >= 0.0_rk)
+
+    call build_offset_line_u_cache(this, unique_u, rw_u)
 
     allocate(u_samples(sample_count))
-    allocate(v_samples(sample_count))
-    allocate(offset_points(this%dimension, sample_count))
 
-!$omp parallel do default(none) private(i,converged) &
-!$omp shared(sample_count,par_surface,u_samples,v_samples,offset_points,this,p_normal,p_ref,tol,gtol,iter_limit)
+!$omp parallel do default(none) private(i) &
+!$omp shared(sample_count,reference_u_samples,u_samples,v_samples,this,target_length,move_positive,iter_limit,solve_tol,unique_u,rw_u)
     do i = 1, sample_count
-      u_samples(i) = max(0.0_rk, min(1.0_rk, par_surface(1,i)))
-      v_samples(i) = max(0.0_rk, min(1.0_rk, par_surface(2,i)))
-      call refine_surface_plane_offset_u_only(this, p_normal, p_ref, v_samples(i), u_samples(i), tol, gtol, iter_limit, converged)
-      u_samples(i) = max(0.0_rk, min(1.0_rk, u_samples(i)))
+      u_samples(i) = solve_u_offset_parameter(this, v_samples(i), reference_u_samples(i), target_length, &
+                                              move_positive, iter_limit, solve_tol, unique_u, rw_u)
+    end do
+!$omp end parallel do
+
+    allocate(offset_points(this%dimension, sample_count))
+!$omp parallel do default(none) private(i) shared(sample_count,offset_points,u_samples,v_samples,this)
+    do i = 1, sample_count
       offset_points(:,i) = this%evaluate(u_samples(i), v_samples(i))
     end do
 !$omp end parallel do
     call offset_curve%create(degree_out, offset_points, rational=.false., method=trim(param_method))
 
+    deallocate(reference_u_samples)
     deallocate(u_samples)
     deallocate(v_samples)
     deallocate(offset_points)
+    deallocate(unique_u)
+    deallocate(rw_u)
 
-  end function create_surface_offset_line_from_plane
+  end function create_surface_offset_line_from_uv
 
 
   !####################################################################################################
@@ -2689,6 +2714,136 @@ contains
 
 
   !####################################################################################################
+  !>@brief   PRIVATE HELPER: Adaptively refine the offset-line sampling when the reference line is
+  !!         given by surface parameter pairs rather than by a constant reference u-line.
+  !####################################################################################################
+  subroutine refine_offset_line_samples_from_trace(this, target_length, move_positive, &
+                                                   max_iterations, solve_tol, fit_tol, &
+                                                   max_sample_count, unique_u, rw_u, &
+                                                   reference_u_samples, v_samples, u_samples)
+    implicit none
+    class(b_spline_surface), intent(in)    :: this                !< input surface
+    real(rk)               , intent(in)    :: target_length       !< requested arc-length offset
+    logical                , intent(in)    :: move_positive       !< offset direction in u
+    integer                , intent(in)    :: max_iterations      !< maximum number of bisection iterations
+    real(rk)               , intent(in)    :: solve_tol           !< arc-length solver tolerance
+    real(rk)               , intent(in)    :: fit_tol             !< geometric refinement tolerance
+    integer                , intent(in)    :: max_sample_count    !< hard limit for adaptive refinement
+    real(rk)               , intent(in)    :: unique_u(:)         !< cached unique u knot values
+    real(rk)               , intent(in)    :: rw_u(:,:)           !< cached Gauss roots and weights for u integration
+    real(rk), allocatable  , intent(inout) :: reference_u_samples(:) !< reference u-samples, refined in place
+    real(rk), allocatable  , intent(inout) :: v_samples(:)        !< v-samples, refined in place
+    real(rk), allocatable  , intent(inout) :: u_samples(:)        !< offset u-samples, refined in place
+
+    logical                :: refined
+    integer                :: allowed
+    integer                :: i
+    integer                :: n_old
+    integer                :: n_new
+    integer                :: num_insert
+    real(rk)               :: max_error
+    logical  , allocatable :: insert_mid(:)
+    real(rk) , allocatable :: midpoint_error(:)
+    real(rk) , allocatable :: midpoint_reference_u(:)
+    real(rk) , allocatable :: midpoint_u(:)
+    real(rk) , allocatable :: new_reference_u(:)
+    real(rk) , allocatable :: new_u(:)
+    real(rk) , allocatable :: new_v(:)
+
+    do
+      n_old = size(v_samples)
+      if (n_old >= max_sample_count) exit
+
+      allocate(insert_mid(n_old-1))
+      allocate(midpoint_error(n_old-1))
+      allocate(midpoint_reference_u(n_old-1))
+      allocate(midpoint_u(n_old-1))
+
+      insert_mid = .false.
+      midpoint_error = 0.0_rk
+      midpoint_reference_u = 0.0_rk
+      midpoint_u = 0.0_rk
+      refined = .false.
+
+!$omp parallel do default(none) private(i) &
+!$omp shared(n_old,v_samples,reference_u_samples,u_samples,this,target_length,move_positive,max_iterations,solve_tol,unique_u,rw_u,midpoint_reference_u,midpoint_u,midpoint_error)
+      do i = 1, n_old-1
+        call evaluate_offset_interval_error_from_trace(this, v_samples(i), reference_u_samples(i), u_samples(i), &
+                                                       v_samples(i+1), reference_u_samples(i+1), u_samples(i+1), &
+                                                       target_length, move_positive, max_iterations, solve_tol, &
+                                                       unique_u, rw_u, midpoint_reference_u(i), midpoint_u(i), &
+                                                       midpoint_error(i))
+      end do
+!$omp end parallel do
+
+!$omp parallel do default(none) private(i) shared(n_old,midpoint_error,fit_tol,insert_mid)
+      do i = 1, n_old-1
+        if (midpoint_error(i) > fit_tol) insert_mid(i) = .true.
+      end do
+!$omp end parallel do
+      refined = any(insert_mid)
+
+      if (.not. refined) then
+        deallocate(insert_mid, midpoint_error, midpoint_reference_u, midpoint_u)
+        exit
+      end if
+
+      num_insert = count(insert_mid)
+      allowed = max_sample_count - n_old
+      if (num_insert > allowed) then
+        do while (count(insert_mid) > allowed)
+          max_error = huge(1.0_rk)
+          n_new = 0
+          do i = 1, n_old-1
+            if (.not. insert_mid(i)) cycle
+            if (midpoint_error(i) < max_error) then
+              max_error = midpoint_error(i)
+              n_new = i
+            end if
+          end do
+          if (n_new <= 0) exit
+          insert_mid(n_new) = .false.
+        end do
+        num_insert = count(insert_mid)
+      end if
+
+      if (num_insert <= 0) then
+        deallocate(insert_mid, midpoint_error, midpoint_reference_u, midpoint_u)
+        exit
+      end if
+
+      n_new = n_old + num_insert
+      allocate(new_reference_u(n_new))
+      allocate(new_v(n_new))
+      allocate(new_u(n_new))
+
+      new_reference_u(1) = reference_u_samples(1)
+      new_v(1) = v_samples(1)
+      new_u(1) = u_samples(1)
+      n_new = 1
+      do i = 1, n_old-1
+        if (insert_mid(i)) then
+          n_new = n_new + 1
+          new_reference_u(n_new) = midpoint_reference_u(i)
+          new_v(n_new) = 0.5_rk*(v_samples(i) + v_samples(i+1))
+          new_u(n_new) = midpoint_u(i)
+        end if
+        n_new = n_new + 1
+        new_reference_u(n_new) = reference_u_samples(i+1)
+        new_v(n_new) = v_samples(i+1)
+        new_u(n_new) = u_samples(i+1)
+      end do
+
+      call move_alloc(new_reference_u, reference_u_samples)
+      call move_alloc(new_v, v_samples)
+      call move_alloc(new_u, u_samples)
+      deallocate(insert_mid, midpoint_error, midpoint_reference_u, midpoint_u)
+    end do
+
+  end subroutine refine_offset_line_samples_from_trace
+
+
+  !####################################################################################################
   !>@brief   PRIVATE HELPER: Evaluate the midpoint error of one offset-line interval.
   !####################################################################################################
   subroutine evaluate_offset_interval_error(this, v_left, u_left, v_right, u_right, reference_u, &
@@ -2730,6 +2885,56 @@ contains
     error = max(norm2(p_exact-p_linear), norm2(p_exact-p_parametric))
 
   end subroutine evaluate_offset_interval_error
+
+
+  !####################################################################################################
+  !>@brief   PRIVATE HELPER: Evaluate the midpoint error of one offset-line interval when the
+  !!         reference line is given by parameter pairs on the surface.
+  !####################################################################################################
+  subroutine evaluate_offset_interval_error_from_trace(this, v_left, reference_u_left, u_left, &
+                                                       v_right, reference_u_right, u_right, &
+                                                       target_length, move_positive, max_iterations, &
+                                                       solve_tol, unique_u, rw_u, reference_u_mid, &
+                                                       u_mid, error)
+    implicit none
+    class(b_spline_surface), intent(in)  :: this              !< input surface
+    real(rk)               , intent(in)  :: v_left            !< left v-parameter
+    real(rk)               , intent(in)  :: reference_u_left  !< left reference u-parameter
+    real(rk)               , intent(in)  :: u_left            !< left offset u-parameter
+    real(rk)               , intent(in)  :: v_right           !< right v-parameter
+    real(rk)               , intent(in)  :: reference_u_right !< right reference u-parameter
+    real(rk)               , intent(in)  :: u_right           !< right offset u-parameter
+    real(rk)               , intent(in)  :: target_length     !< requested arc-length offset
+    logical                , intent(in)  :: move_positive     !< offset direction in u
+    integer                , intent(in)  :: max_iterations    !< maximum number of bisection iterations
+    real(rk)               , intent(in)  :: solve_tol         !< arc-length solver tolerance
+    real(rk)               , intent(in)  :: unique_u(:)       !< cached unique u knot values
+    real(rk)               , intent(in)  :: rw_u(:,:)         !< cached Gauss roots and weights for u integration
+    real(rk)               , intent(out) :: reference_u_mid   !< midpoint reference u-value
+    real(rk)               , intent(out) :: u_mid             !< exact midpoint u-value on the offset line
+    real(rk)               , intent(out) :: error             !< geometric midpoint error
+
+    real(rk) :: p_exact(3)
+    real(rk) :: p_left(3)
+    real(rk) :: p_linear(3)
+    real(rk) :: p_parametric(3)
+    real(rk) :: p_right(3)
+    real(rk) :: v_mid
+
+    v_mid = 0.5_rk*(v_left + v_right)
+    reference_u_mid = 0.5_rk*(reference_u_left + reference_u_right)
+    u_mid = solve_u_offset_parameter(this, v_mid, reference_u_mid, target_length, move_positive, &
+                                     max_iterations, solve_tol, unique_u, rw_u)
+
+    p_left = this%evaluate(u_left, v_left)
+    p_right = this%evaluate(u_right, v_right)
+    p_exact = this%evaluate(u_mid, v_mid)
+    p_linear = 0.5_rk*(p_left + p_right)
+    p_parametric = this%evaluate(0.5_rk*(u_left + u_right), v_mid)
+
+    error = max(norm2(p_exact-p_linear), norm2(p_exact-p_parametric))
+
+  end subroutine evaluate_offset_interval_error_from_trace
 
 
   !####################################################################################################
