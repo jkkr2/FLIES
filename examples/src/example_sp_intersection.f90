@@ -25,7 +25,7 @@ program example_sp_intersection
   use example_data            , only: get_example_data
   use FLIES_core_curve        , only: b_spline_curve
   use FLIES_core_surface      , only: b_spline_surface, b_spline_plane
-  use FLIES_core_inters_sp_old, only: intersect_surface_plane_old
+  use FLIES_core_inters_sp    , only: intersect_surface_plane, polyline_component_t
   use FLIES_export            , only: export_to_iges_curve, export_to_iges, &
                                       export_curve_points_to_vtk
 
@@ -41,9 +41,11 @@ program example_sp_intersection
 
   ! Intersection results
   type(b_spline_curve)      :: inter_curve
+  type(b_spline_curve), allocatable :: inter_curves(:)
+  type(polyline_component_t), allocatable :: inter_comp(:)
   real(rk), allocatable     :: inter_points(:,:)   ! (3, n_intersect) - sorted
   real(rk), allocatable     :: inter_params(:,:)   ! (2, n_intersect) - (u,v) sorted
-  integer                   :: n_intersect, status
+  integer                   :: n_intersect, n_curves, status
 
   ! Verification
   real(rk) :: pt(3), f_plane, f_surf
@@ -98,18 +100,33 @@ program example_sp_intersection
   write(*,'(A)') 'Step 3: Computing surface-plane intersection...'
   write(*,'(A)') '  (bounding-box subdivision + Newton-Raphson refinement)'
 
-  call intersect_surface_plane_old( &
-    surface         = my_surface,         &
-    plane           = my_plane_tmp,       &
-    inter_curve     = inter_curve,        &
-    n_intersect     = n_intersect,        &
-    status          = status,             &
-    points          = inter_points,       &
-    par_surface     = inter_params,       &
-    tolerance       = 1.0e-10_rk,         &
-    max_iterations  = 50,                 &
+  call intersect_surface_plane( &
+    surface          = my_surface,        &
+    plane            = my_plane_tmp,      &
+    inter_curves     = inter_curves,      &
+    n_curves         = n_curves,          &
+    status           = status,            &
+    tolerance        = 1.0e-10_rk,        &
+    max_iterations   = 50,                &
     num_subdivisions = 40,                &
-    geom_tol        = 1.0e-6_rk          )
+    geom_tol         = 1.0e-6_rk,         &
+    inter_comp       = inter_comp         )
+
+  n_intersect = 0
+  if (allocated(inter_points)) deallocate(inter_points)
+  if (allocated(inter_params)) deallocate(inter_params)
+
+  if (status == 0 .and. n_curves >= 1 .and. allocated(inter_comp)) then
+    inter_curve = inter_curves(1)
+    n_intersect = inter_comp(1)%n
+    allocate(inter_points(3, n_intersect))
+    allocate(inter_params(2, n_intersect))
+    inter_points = inter_comp(1)%pts
+    inter_params = inter_comp(1)%uv
+  else
+    allocate(inter_points(3, 0))
+    allocate(inter_params(2, 0))
+  end if
 
   write(*,'(A,I0)') '  - Status:                 ', status
   write(*,'(A,I0)') '  - Seed points found:      ', n_intersect
@@ -232,6 +249,8 @@ program example_sp_intersection
   ! Cleanup
   if (allocated(inter_points)) deallocate(inter_points)
   if (allocated(inter_params)) deallocate(inter_params)
+  if (allocated(inter_curves)) deallocate(inter_curves)
+  if (allocated(inter_comp)) deallocate(inter_comp)
   if (allocated(surface_points)) deallocate(surface_points)
   if (allocated(srf_array)) deallocate(srf_array)
 
