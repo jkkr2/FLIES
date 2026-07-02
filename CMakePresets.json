@@ -42,6 +42,40 @@
         "CMAKE_BUILD_TYPE": "Release",
         "CMAKE_Fortran_COMPILER": "ifx"
       }
+    },
+    {
+      "name": "gfortran-ninja-debug",
+      "displayName": "GNU gfortran - Debug (Ninja)",
+      "description": "Configure a Debug build using gfortran with the Ninja generator on Windows.",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/gfortran-ninja-debug",
+      "environment": {
+        "OPENBLAS_ROOT": "$penv{OPENBLAS_ROOT}",
+        "PATH": "$env{OPENBLAS_ROOT}/bin;$penv{PATH}"
+      },
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_Fortran_COMPILER": "gfortran",
+        "BLA_VENDOR": "OpenBLAS",
+        "CMAKE_PREFIX_PATH": "$env{OPENBLAS_ROOT}"
+      }
+    },
+    {
+      "name": "gfortran-ninja-release",
+      "displayName": "GNU gfortran - Release (Ninja)",
+      "description": "Configure a Release build using gfortran with the Ninja generator on Windows.",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/gfortran-ninja-release",
+      "environment": {
+        "OPENBLAS_ROOT": "$penv{OPENBLAS_ROOT}",
+        "PATH": "$env{OPENBLAS_ROOT}/bin;$penv{PATH}"
+      },
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_Fortran_COMPILER": "gfortran",
+        "BLA_VENDOR": "OpenBLAS",
+        "CMAKE_PREFIX_PATH": "$env{OPENBLAS_ROOT}"
+      }
     }
   ],
   "buildPresets": [
@@ -94,6 +128,36 @@
       "name": "examples-ifx-release",
       "displayName": "Build example executables (Intel ifx release)",
       "configurePreset": "ifx-release",
+      "targets": [
+        "example_Bezier",
+        "example_BSpline",
+        "example_surface",
+        "example_intersection",
+        "example_cs_intersection",
+        "example_loft_surface",
+        "example_sp_intersection",
+        "example_ss_intersection"
+      ]
+    },
+    {
+      "name": "examples-gfortran-ninja-debug",
+      "displayName": "Build example executables (gfortran Ninja debug)",
+      "configurePreset": "gfortran-ninja-debug",
+      "targets": [
+        "example_Bezier",
+        "example_BSpline",
+        "example_surface",
+        "example_intersection",
+        "example_cs_intersection",
+        "example_loft_surface",
+        "example_sp_intersection",
+        "example_ss_intersection"
+      ]
+    },
+    {
+      "name": "examples-gfortran-ninja-release",
+      "displayName": "Build example executables (gfortran Ninja release)",
+      "configurePreset": "gfortran-ninja-release",
       "targets": [
         "example_Bezier",
         "example_BSpline",
