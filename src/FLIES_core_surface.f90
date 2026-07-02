@@ -775,13 +775,12 @@ contains
 
     do iv = 1, this%order(2)
       do iu = 1, this%order(1)
-        associate(cp => this%c_points(1:this%dimension, &
-                                      kidx_u-this%order(1)+iu, &
-                                      kidx_v-this%order(2)+iv))
-          deriv_uu = deriv_uu + Der2BasU(iu) * BasV(iv)   * cp
-          deriv_uv = deriv_uv + DerBasU(iu)  * DerBasV(iv) * cp
-          deriv_vv = deriv_vv + BasU(iu)     * Der2BasV(iv) * cp
-        end associate
+        deriv_uu(:) = deriv_uu(:) + Der2BasU(iu) * BasV(iv) * &
+                      this%c_points(:, kidx_u-this%order(1)+iu, kidx_v-this%order(2)+iv)
+        deriv_uv(:) = deriv_uv(:) + DerBasU(iu) * DerBasV(iv) * &
+                      this%c_points(:, kidx_u-this%order(1)+iu, kidx_v-this%order(2)+iv)
+        deriv_vv(:) = deriv_vv(:) + BasU(iu) * Der2BasV(iv) * &
+                      this%c_points(:, kidx_u-this%order(1)+iu, kidx_v-this%order(2)+iv)
       end do
     end do
 
