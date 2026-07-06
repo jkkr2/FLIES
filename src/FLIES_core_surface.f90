@@ -2312,7 +2312,7 @@ contains
 
     if (abs(offset) <= solve_tol) then
       allocate(offset_points(this%dimension, sample_count))
-      !$omp parallel do default(none) private(i) shared(sample_count,offset_points,reference_u_samples,v_samples,this)
+      !$omp parallel do default(none) private(i) shared(this,sample_count,offset_points,offset_par_surface)
       do i = 1, sample_count
         offset_points(:,i) = this%evaluate(offset_par_surface(1,i) , offset_par_surface(2,i))
       end do
@@ -2328,7 +2328,7 @@ contains
     call build_offset_line_u_cache(this, unique_u, rw_u)
 
     !$omp parallel do default(none) private(i) &
-    !$omp shared(sample_count,reference_u_samples,u_samples,v_samples,this,target_length,move_positive,iter_limit,solve_tol,unique_u,rw_u)
+    !$omp shared(this,sample_count,offset_par_surface,target_length,move_positive,iter_limit,solve_tol,unique_u,rw_u)
     do i = 1, sample_count
       offset_par_surface(1,i) = solve_u_offset_parameter(this, &
                                                          offset_par_surface(2,i), &
@@ -2343,7 +2343,7 @@ contains
     !$omp end parallel do
 
     allocate(offset_points(this%dimension, sample_count))
-    !$omp parallel do default(none) private(i) shared(sample_count,offset_points,u_samples,v_samples,this)
+    !$omp parallel do default(none) private(i) shared(this,sample_count,offset_points,offset_par_surface)
     do i = 1, sample_count
       offset_points(:,i) = this%evaluate(offset_par_surface(1,i), offset_par_surface(2,i))
     end do
