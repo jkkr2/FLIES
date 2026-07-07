@@ -2244,11 +2244,14 @@ contains
     integer                      :: sample_count
     real(rk)                     :: bbox_max(3)
     real(rk)                     :: bbox_min(3)
+    real(rk)                     :: fit_tol
     real(rk)                     :: scale
     real(rk)                     :: solve_tol
     real(rk)                     :: target_length
+    real(rk), allocatable        :: fixed_v_samples(:)
     real(rk), allocatable        :: unique_u(:)
     real(rk), allocatable        :: offset_points(:,:)
+    real(rk), allocatable        :: reference_u_samples(:)
     real(rk), allocatable        :: rw_u(:,:)
     character(len=32)            :: param_method
 
@@ -2275,9 +2278,10 @@ contains
     scale = max(norm2(bbox_max-bbox_min), 1.0_rk)
 
     solve_tol = max(1.0e-8_rk*scale, 1.0e2_rk*eps)
+    fit_tol = 1.0e-4_rk*scale
     if (present(tolerance)) solve_tol = tolerance
-    if (present(geom_tol)) solve_tol = geom_tol
-    if (solve_tol <= 0.0_rk) then
+    if (present(geom_tol)) fit_tol = geom_tol
+    if (solve_tol <= 0.0_rk .or. fit_tol <= 0.0_rk) then
       write(*,'("create_offset_line_from_uv: tolerance must be positive! Abort!")')
       read(*,*)
       stop
@@ -2306,19 +2310,26 @@ contains
     param_method = 'centripetal'
     if (present(method)) param_method = method
 
+    allocate(reference_u_samples(sample_count))
+    allocate(fixed_v_samples(sample_count))
+    reference_u_samples = max(0.0_rk, min(1.0_rk, par_surface(1,:)))
+    fixed_v_samples     = max(0.0_rk, min(1.0_rk, par_surface(2,:)))
+
     allocate(offset_par_surface(2, sample_count))
-    offset_par_surface(1,:) = max(0.0_rk, min(1.0_rk, par_surface(1,:)))
-    offset_par_surface(2,:) = max(0.0_rk, min(1.0_rk, par_surface(2,:)))
+    offset_par_surface(1,:) = reference_u_samples
+    offset_par_surface(2,:) = fixed_v_samples
 
     if (abs(offset) <= solve_tol) then
       allocate(offset_points(this%dimension, sample_count))
-      !$omp parallel do default(none) private(i) shared(this,sample_count,offset_points,offset_par_surface)
+      !$omp parallel do default(none) private(i) shared(this,sample_count,offset_points,reference_u_samples,fixed_v_samples)
       do i = 1, sample_count
-        offset_points(:,i) = this%evaluate(offset_par_surface(1,i) , offset_par_surface(2,i))
+        offset_points(:,i) = this%evaluate(reference_u_samples(i), fixed_v_samples(i))
       end do
       !$omp end parallel do
       call offset_curve%create(degree_out, offset_points, rational=.false., method=trim(param_method))
       deallocate(offset_points)
+      deallocate(reference_u_samples)
+      deallocate(fixed_v_samples)
       return
     end if
 
@@ -2328,11 +2339,11 @@ contains
     call build_offset_line_u_cache(this, unique_u, rw_u)
 
     !$omp parallel do default(none) private(i) &
-    !$omp shared(this,sample_count,offset_par_surface,target_length,move_positive,iter_limit,solve_tol,unique_u,rw_u)
+    !$omp shared(this,sample_count,offset_par_surface,reference_u_samples,fixed_v_samples,target_length,move_positive,iter_limit,solve_tol,unique_u,rw_u)
     do i = 1, sample_count
       offset_par_surface(1,i) = solve_u_offset_parameter(this, &
-                                                         offset_par_surface(2,i), &
-                                                         offset_par_surface(1,i), &
+                                                         fixed_v_samples(i), &
+                                                         reference_u_samples(i), &
                                                          target_length, &
                                                          move_positive, &
                                                          iter_limit, &
@@ -2341,6 +2352,7 @@ contains
                                                          rw_u)
     end do
     !$omp end parallel do
+    offset_par_surface(2,:) = fixed_v_samples
 
     allocate(offset_points(this%dimension, sample_count))
     !$omp parallel do default(none) private(i) shared(this,sample_count,offset_points,offset_par_surface)
@@ -2351,6 +2363,8 @@ contains
     call offset_curve%create(degree_out, offset_points, rational=.false., method=trim(param_method))
 
     deallocate(offset_points)
+    deallocate(reference_u_samples)
+    deallocate(fixed_v_samples)
     deallocate(unique_u)
     deallocate(rw_u)
 
