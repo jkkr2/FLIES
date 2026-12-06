@@ -13,6 +13,7 @@ homepage = "https://github.com/jkkr2/FLIES"
 auto-executables = false
 auto-tests = false
 auto-examples = false
+link = ["lapack", "blas"]
 
 [install]
 library = true
@@ -46,7 +47,6 @@ md_extensions = "markdown.extensions.toc"
 [preprocess.cpp]
 
 [dependencies]
-openmp = "*"
 
 [dev-dependencies]
 # pyplot-fortran for visualization in examples
@@ -55,8 +55,6 @@ pyplot-fortran = { git = "https://github.com/jacobwilliams/pyplot-fortran.git" }
 # Library configuration
 [library]
 source-dir = "src"
-include-dir = "include"
-build-script = ""
 
 # Example executables
 [[example]]
@@ -80,9 +78,9 @@ source-dir = "examples/src"
 main = "example_intersection.f90"
 
 [[example]]
-name = "example_blend_curve"
+name = "example_loft_surface"
 source-dir = "examples/src"
-main = "example_blend_curve.f90"
+main = "example_loft_surface.f90"
 
 [[example]]
 name = "example_cs_intersection"
