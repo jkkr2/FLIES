@@ -40,94 +40,60 @@ cd FLIES
 To build the FLIES library you need a Fortran 2008 or newer compliant compiler. Currently, GNU Fortran 15 is tested and used mainly on GNU/Linux OS. Older versions (of GCC Fortran 10) might work, too. 
 Recent Intel Fortran ifx compiler (e.g. OneAPI 2025 and 2026) are working fine on Windows OS.
 
-Further, CMake is needed to build the library.
-
+Further, the [Fortran Package Manager (fpm)](https://fpm.fortran-lang.org/) is the primary build system. CMake is provided as a fallback for setups where fpm is not an option.
+The banded solvers require LAPACK (OpenBLAS with `gfortran`, MKL with `ifx`).
 
   * [GNU Fortran (`gfortran`)](https://gcc.gnu.org/fortran/)
   * [Intel Fortran Compiler (`ifx`)](https://www.intel.com/content/www/us/en/developer/tools/oneapi/hpc-toolkit.html)
-  * [CMake](https://cmake.org/) >= version 3.20 or [Fortran Package Manager (fpm)](https://fpm.fortran-lang.org/) >= version 0.8.0
+  * [Fortran Package Manager (fpm)](https://fpm.fortran-lang.org/) >= version 0.8.0 (primary) or [CMake](https://cmake.org/) >= version 3.20 (fallback)
+  * LAPACK: [OpenBLAS](https://www.openblas.net/) or Intel MKL
   * Optionally, for visualisation Jacob Williams' [pyplot-fortran](https://github.com/jacobwilliams/pyplot-fortran) can be used.
 
-### Build with CMake
+### Build with Fortran Package Manager (fpm)
 
-A modern CMake-based build system is now available. This is the recommended approach for building on GNU/Linux and other platforms:
+fpm is the primary build system. The library and the examples are defined in [fpm.toml](fpm.toml).
+
+With `gfortran` and OpenBLAS the plain fpm commands work:
+```sh
+fpm build
+fpm run --example example_Bezier
+```
+
+The wrapper scripts [build_fpm.sh](build_fpm.sh) (GNU/Linux, macOS) and [build_fpm.bat](build_fpm.bat) (Windows) are the single place where compiler-specific flags and LAPACK/MKL linking are defined. They pass all further arguments on to fpm:
+```sh
+./build_fpm.sh gfortran release
+./build_fpm.sh gfortran debug run --example example_BSpline
+./build_fpm.sh ifx release run --example example_surface
+```
+```bat
+build_fpm.bat gfortran release
+build_fpm.bat ifx debug run --example example_Bezier
+```
+
+Both scripts take `[compiler] [profile] [fpm command and arguments]` with the defaults `gfortran`, `release` and `build`. Supported compilers are `gfortran` and `ifx`, supported profiles are `debug` and `release`. On Windows, `ifx` requires an initialized oneAPI environment (`setvars.bat`).
+
+Available examples (`fpm run --example <name>`):
+`example_Bezier`, `example_BSpline`, `example_surface`, `example_intersection`, `example_cs_intersection`, `example_sp_intersection`, `example_ss_intersection`, `example_loft_surface`, `example_offset_on_surface`, `example_offset_on_surface_from_plane`, `example_extend_curve`.
+
+**Note:** The examples use [pyplot-fortran](https://github.com/jacobwilliams/pyplot-fortran) for visualization, which is automatically fetched by fpm as a dev-dependency. No manual installation is required.
+
+### Build with CMake (fallback)
+
+CMake is a backup for setups where fpm is not available:
 
 ```sh
 cmake --preset debug
 cmake --build --preset examples-debug
 ```
 
-For a release build, use:
-
-```sh
-cmake --preset release
-cmake --build --preset examples-release
-```
-
-For Intel oneAPI `ifx`, use:
-
-```sh
-cmake --preset ifx-debug
-cmake --build --preset examples-ifx-debug
-```
-
-and
+For a release build, use `release` / `examples-release`. For Intel oneAPI `ifx`, use `ifx-debug` / `examples-ifx-debug` or `ifx-release` / `examples-ifx-release`:
 
 ```sh
 cmake --preset ifx-release
 cmake --build --preset examples-ifx-release
 ```
 
-### Build with Fortran Package Manager (fpm)
-
-An alternative build system using the Fortran Package Manager (fpm) is also available. This provides a simpler, more portable build experience.
-
-#### GNU/Linux with gfortran (default)
-
-Build the library:
-```sh
-fpm build
-```
-
-Build and run examples:
-```sh
-fpm run --example example_Bezier
-fpm run --example example_BSpline
-fpm run --example example_surface
-fpm run --example example_intersection
-fpm run --example example_blend_curve
-fpm run --example example_cs_intersection
-```
-
-For a release build with optimizations:
-```sh
-fpm build --profile release
-fpm run --example example_Bezier --profile release
-```
-
-#### GNU/Linux with Intel ifx
-
-Use the `ifx-linux` profile:
-```sh
-fpm build --profile release --flag "-compiler ifx"
-fpm run --example example_Bezier --profile ifx-linux
-```
-
-#### Windows with Intel ifx
-
-Use the `ifx-windows` profile:
-```sh
-fpm build --profile ifx-windows
-fpm run --example example_Bezier --profile ifx-windows
-```
-
-For debug builds on Windows:
-```sh
-fpm build --profile debug --compiler ifx
-fpm run --example example_Bezier --profile debug
-```
-
-**Note:** The examples use [pyplot-fortran](https://github.com/jacobwilliams/pyplot-fortran) for visualization, which is automatically fetched by fpm as a dev-dependency. No manual installation is required.
+**Note:** pyplot-fortran is downloaded automatically at configure time (`FetchContent`, requires git and network access). For offline builds use a local checkout: `cmake --preset release -DFETCHCONTENT_SOURCE_DIR_PYPLOT_FORTRAN=/path/to/pyplot-fortran`.
 
 
 ### Work with VSCode
@@ -145,6 +111,10 @@ A [Code::Blocks](https://cbfortran.sourceforge.io/) project file for building th
 
 ## Documentation
 The source code is documented with Doxygen. The documentation can be build with Doxygen with [doxyfile](./docs/doxyfile).
+The HTML documentation can also be generated with [FORD](https://github.com/Fortran-FOSS-Programmers/ford) from the repository root (output in `docs/html`):
+```sh
+ford ford.md
+```
 
 ## Disclaimer
 The project icon as well as commits starting 2026 were created with help of AI.

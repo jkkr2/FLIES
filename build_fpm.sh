@@ -1,68 +1,38 @@
 #!/bin/bash
-# Build script for FLIES using fpm
-# Usage: ./build_fpm.sh [compiler] [profile]
+# fpm wrapper for GNU/Linux and macOS; the only place where compiler flags are defined for fpm.
+# Usage: ./build_fpm.sh [compiler] [profile] [fpm command and arguments]
 # Example: ./build_fpm.sh gfortran release
-#          ./build_fpm.sh ifx debug
+#          ./build_fpm.sh ifx debug run --example example_Bezier
 
-set -e  # Exit on error
+set -e
 
 COMPILER=${1:-gfortran}
 PROFILE=${2:-release}
+shift $(( $# < 2 ? $# : 2 ))
+[ $# -eq 0 ] && set -- build
 
-echo "=========================================="
-echo "Building FLIES with fpm"
-echo "Compiler: $COMPILER"
-echo "Profile: $PROFILE"
-echo "=========================================="
-
-# Detect OS
-if [[ "$OSTYPE" == "linux-gnu"* ]]; then
-    OS="linux"
-elif [[ "$OSTYPE" == "darwin"* ]]; then
-    OS="macos"
-elif [[ "$OSTYPE" == "msys" || "$OSTYPE" == "win32" ]]; then
-    OS="windows"
-else
-    OS="unknown"
-fi
-
-echo "Detected OS: $OS"
-echo
-
-# Build based on compiler and OS
-if [ "$COMPILER" == "gfortran" ]; then
-    echo "Building with gfortran..."
-    fpm build --profile $PROFILE
-elif [ "$COMPILER" == "ifx" ]; then
-    if [ "$OS" == "linux" ] || [ "$OS" == "macos" ]; then
-        echo "Building with ifx on $OS..."
-        if [ "$PROFILE" == "release" ]; then
-            fpm build --profile ifx-linux
-        else
-            fpm build --profile debug --compiler ifx
-        fi
-    elif [ "$OS" == "windows" ]; then
-        echo "Building with ifx on Windows..."
-        fpm build --profile ifx-windows
-    else
-        echo "Error: Unsupported OS for ifx: $OS"
+case "$COMPILER" in
+    gfortran)
+        FLAGS="-ffree-line-length-none -Wrealloc-lhs"
+        LINK_ARGS=()
+        ;;
+    ifx)
+        FLAGS="-extend-source -assume realloc_lhs"
+        LINK_ARGS=(--link-flag "-qmkl")
+        ;;
+    *)
+        echo "Error: Unknown compiler: $COMPILER (supported: gfortran, ifx)"
         exit 1
-    fi
-else
-    echo "Error: Unknown compiler: $COMPILER"
-    echo "Supported compilers: gfortran, ifx"
-    exit 1
-fi
+        ;;
+esac
 
-echo
-echo "=========================================="
-echo "Build completed successfully!"
-echo "=========================================="
-echo
-echo "To run examples:"
-echo "  fpm run --example example_Bezier --profile $PROFILE"
-echo "  fpm run --example example_BSpline --profile $PROFILE"
-echo "  fpm run --example example_surface --profile $PROFILE"
-echo "  fpm run --example example_intersection --profile $PROFILE"
-echo "  fpm run --example example_blend_curve --profile $PROFILE"
-echo "  fpm run --example example_cs_intersection --profile $PROFILE"
+case "$PROFILE" in
+    debug|release) ;;
+    *)
+        echo "Error: Unknown profile: $PROFILE (supported: debug, release)"
+        exit 1
+        ;;
+esac
+
+echo "fpm $1 | compiler: $COMPILER | profile: $PROFILE"
+fpm "$1" --compiler "$COMPILER" --profile "$PROFILE" --flag "$FLAGS" "${LINK_ARGS[@]}" "${@:2}"

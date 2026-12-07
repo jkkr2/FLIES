@@ -62,12 +62,18 @@ elseif(CMAKE_Fortran_COMPILER_ID MATCHES "IntelLLVM|Intel" AND WIN32)
   message(STATUS "Linking FLIES against MKL (Intel oneAPI, Windows)")
 endif()
 
-# Create the pyplot-fortran library
-set(PYPLOT_SOURCES
-  pyplot-fortran/src/pyplot_module.f90
+# Fetch pyplot-fortran; use a local checkout with -DFETCHCONTENT_SOURCE_DIR_PYPLOT_FORTRAN=<path>
+include(FetchContent)
+FetchContent_Declare(pyplot_fortran
+  GIT_REPOSITORY https://github.com/jacobwilliams/pyplot-fortran.git
+  GIT_TAG        3.8.0
+  GIT_SHALLOW    TRUE
+  SOURCE_SUBDIR  _no_cmake  # upstream has no CMake build; only download
 )
+FetchContent_MakeAvailable(pyplot_fortran)
 
-add_library(pyplot ${PYPLOT_SOURCES})
+# Create the pyplot-fortran library
+add_library(pyplot ${pyplot_fortran_SOURCE_DIR}/src/pyplot_module.F90)
 target_include_directories(pyplot PUBLIC ${CMAKE_Fortran_MODULE_DIRECTORY})
 
 # Create per-example executables (link against FLIES and pyplot)
