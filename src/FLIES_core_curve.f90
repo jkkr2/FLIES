@@ -372,8 +372,8 @@ contains
   !!            search minimizes dist_sq directly; for a maximum it minimizes -dist_sq, which is
   !!            equivalent to maximizing dist_sq.
   !!
-  !!         The approach is inspired by the SISL library strategy of global sampling followed by
-  !!         local interval refinement, and works for both rational and non-rational curves.
+  !!         The approach combines global sampling with local interval refinement,
+  !!         and works for both rational and non-rational curves.
   !!@author  Johannes Rieke
   !!@version 0.1
   !!@date    21.05.2026
@@ -1752,7 +1752,7 @@ contains
   !####################################################################################################
   !>@brief   Extend a B-spline curve at the start or end by a given absolute length while
   !!         maintaining exact tangent direction at the endpoint.
-  !!@details This implementation is inspired by SISL's s1714/s1715 routines and uses direct
+  !!@details This implementation uses direct
   !!         control point extrapolation without re-sampling, preserving the original curve exactly.
   !!         The algorithm:
   !!         1. Adds a conservative number of control points (degree+1 to 2*degree+1) based on extension length

@@ -102,7 +102,7 @@ module FLIES_core_inters_cp
   !>@brief Estimate an adaptive subdivision count for curve-plane sampling.
   !!
   !! The estimate is based on physical curve length plus a discrete curvature proxy,
-  !! which is closer to the step-control philosophy used by SISL/OCC than a purely
+  !! which adapts better to the local geometry than a purely
   !! fixed parameter-space subdivision count.
   !####################################################################################################
   function estimate_curve_plane_subdivisions(curve, base_num_subdiv, geom_tol) result(num_subdiv)

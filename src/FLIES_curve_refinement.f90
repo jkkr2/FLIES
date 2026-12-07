@@ -9,7 +9,6 @@
 !!
 !!         Inspired by algorithms from:
 !!         - Piegl & Tiller, "The NURBS Book" (1997), Chapter 5
-!!         - SISL library functions (s1940, s1943, s1750)
 !!
 !!@author Johannes Rieke
 !####################################################################################################
@@ -36,7 +35,7 @@ contains
   !!         identical knot vectors. The unified knot vector is the union of all unique knots
   !!         from all input curves.
   !!
-  !!         Algorithm (similar to SISL's s1940):
+  !!         Algorithm:
   !!         1. Collect all unique knots from all curves
   !!         2. Sort and merge into unified knot vector
   !!         3. Insert missing knots into each curve

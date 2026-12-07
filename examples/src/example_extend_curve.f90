@@ -1,6 +1,6 @@
 !####################################################################################################
-!>@brief Example program demonstrating the extend method for B-spline curves using SISL-inspired
-!!       algorithm. This example creates a simple cubic B-spline curve and extends it at both ends
+!>@brief Example program demonstrating the extend method for B-spline curves using direct
+!!       control point extrapolation. This example creates a simple cubic B-spline curve and extends it at both ends
 !!       WITHOUT re-sampling (preserves original curve exactly).
 !!@author Johannes Rieke
 !!@date   09.01.2025
@@ -31,7 +31,7 @@ program example_extend_curve
   curve_points(:,5) = [4.0_rk,  0.0_rk,  2.0_rk]
 
   write(*,'(A)') '============================================================'
-  write(*,'(A)') 'B-spline Curve Extension Example (SISL-Inspired Algorithm)'
+  write(*,'(A)') 'B-spline Curve Extension Example'
   write(*,'(A)') '============================================================'
   write(*,*)
 
@@ -65,7 +65,7 @@ program example_extend_curve
   ! ========================================================================
   write(*,'(A)') '------------------------------------------------------------'
   write(*,'(A,F6.2,A)') 'Extending curve at START by ', extend_length, ' units...'
-  write(*,'(A)') '(Using SISL-inspired algorithm - NO re-sampling)'
+  write(*,'(A)') '(Using control point extrapolation - NO re-sampling)'
   write(*,'(A)') '------------------------------------------------------------'
   extended_at_start = original_curve%extend(extend_length=extend_length, &
                                             extend_at_start=.true.)
@@ -169,7 +169,7 @@ program example_extend_curve
   write(*,'(A)') 'Example completed successfully!'
   write(*,'(A)') '============================================================'
   write(*,*)
-  write(*,'(A)') 'Key takeaway: The SISL-inspired algorithm preserves the'
+  write(*,'(A)') 'Key takeaway: The extension algorithm preserves the'
   write(*,'(A)') 'original curve EXACTLY (no re-sampling error) while'
   write(*,'(A)') 'maintaining C1 continuity at the connection point.'
 

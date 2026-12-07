@@ -13,10 +13,6 @@
 !! - Surface approximation with control over smoothness vs. accuracy
 !! - Deviation analysis between input curves and approximated surface
 !!
-!! Inspired by:
-!! - SISL's s1630(): Surface interpolation/approximation from curves
-!! - OpenCascade's GeomAPI_PointsToBSplineSurface
-!!
 !! The resulting surface represents a simplified turbine or propeller blade with
 !! smooth approximation that minimizes deviation from the input curves.
 !####################################################################################################

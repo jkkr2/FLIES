@@ -13,8 +13,6 @@ The B-spline and NURBS theory is based on following literature:
 
 * 'The NURBS Book' from Piegl and Tiller [Piegl1997].
 * 'Shape Interrogation for Computer Aided Design and Manufacturing' from Patrikalakis and Maekawa [[Patrikalakis2001]](http://deslab.mit.edu/DesignLab/tmaekawa/book/mathe.pdf).
-* [DT_NURBS](http://www.sai.msu.su/sal/B/0/DT_NURBS.html), The David Taylor Non-Uniform Rational B-Spline Geometry Subroutine Library, US Naval Surface Warfare Center.
-* [SISL](https://github.com/SINTEF-Geometry/SISL) The SINTEF Spline Library.
 * 'Aspects of Intersection Algorithms and Approximation', Tor Dokken, 1997, University of Oslo, [[Dokken1997]](https://www.sintef.no/globalassets/upload/ikt/9011/geometri/gaia-ii/ph_d_dokken_1997.pdf)
 * 'Parameterization Method on B-Spline Curve' H. Haron et. al. 2012 [Haron2012].
 
@@ -112,7 +110,7 @@ ford ford.md
 ```
 ## Provenance
 
-FLIES is an independent implementation. It was written from the published theory and does not contain, translate or derive from the source code of SISL or DT_NURBS or any other b-spline based code.
+FLIES is an independent implementation. It was written from the published theory and does not contain, translate or derive from the source code of SISL, OpenCASCADE or DT_NURBS or any other b-spline based code.
 
 ## Acknowledgements
 
@@ -126,7 +124,7 @@ FLIES builds on the work of the open-source community. Many thanks to the develo
 - [LAPACK](https://www.netlib.org/lapack/) and [OpenBLAS](https://www.openblas.net/), used for linear algebra
 
 This list is not exhaustive. Thanks also to all other open-source projects and their
-maintainers that BOBCAT 2D relies on, directly or indirectly. Each is distributed under
+maintainers that FLIES relies on, directly or indirectly. Each is distributed under
 its own license; please refer to the respective project for details.
 
 ## Use of AI assistance

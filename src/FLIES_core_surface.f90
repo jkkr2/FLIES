@@ -1561,7 +1561,7 @@ contains
   !!
   !! Uses the convex hull property of B-splines: the surface is entirely contained within the
   !! convex hull of its control points. The AABB of the control net therefore strictly contains
-  !! the surface. This is the same approach used by SINTEF SISL and OpenCASCADE for efficient
+  !! the surface. This enables efficient
   !! bounding-box pre-filtering in intersection algorithms.
   !!
   !! Optionally, a sub-patch can be queried by supplying parameter bounds (u_lo, u_hi, v_lo, v_hi).

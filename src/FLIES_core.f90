@@ -7,7 +7,6 @@
 !!<ul>
 !!<li> 'The NURBS Book' from Piegl and Tiller @cite Piegl1997.</li>
 !!<li> 'Shape Interrogation for Computer Aided Design and Manufacturing' from Patrikalakis and Maekawa @cite Patrikalakis2001.</li>
-!!<li> 'DT_NURBS' US Naval Surface Warfare Center.</li>
 !!<li> 'Parameterization Method on B-Spline Curve' H. Haron et. al. 2012 @cite Haron2012.</li>
 !!</ul>
 !!
@@ -133,8 +132,6 @@ contains
   !!         - First (degree+1) knots = 0.0
   !!         - Last (degree+1) knots = 1.0
   !!         - Interior knots uniformly spaced
-  !!
-  !!         inspired by SISL's s1713() and OpenCascade's BSplCLib::BuildKnots().
   !!
   !!@author Johannes Rieke
   !####################################################################################################

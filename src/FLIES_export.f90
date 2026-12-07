@@ -1,13 +1,11 @@
 !####################################################################################################
-!>@brief This module supplies subroutines converting and writing DT_NURBS entities into <BR>
+!>@brief This module supplies subroutines converting and writing b-spline entities into <BR>
 !!<ul>
 !!<li>ANSI IGES v5.3 format (ASCII),</li>
-!!<li>OpenCascade BREP ASCII format (curves work, surfaces not)</li>
+!!<li>BREP ASCII format (curves work, surfaces not)</li>
 !!</ul>
 !!<b>Theory</b> <BR> <ul>
 !! <li> Initial Graphics Exchange Specification - IGES 5.3, US Product Data Association 1996 </li>
-!! <li> http://www.opencascade.com/doc/occt-6.7.0/overview/html/occt_brep_format.html </li>
-!! <li> DT_NURBS Reference Manual, 2003 </li>
 !!</ul>
 !>@author  Johannes Rieke
 !!@version 0.1
@@ -1012,8 +1010,6 @@ module FLIES_export
 
   !####################################################################################################
   !>@brief Converts a b-spline entity in 3D space into the BREP format.
-  !!       https://dev.opencascade.org/doc/occt-6.7.0/overview/html/occt_brep_format.html
-  !!       https://dev.opencascade.org/doc/overview/html/specification__brep_format.html
   !!@author  J.Rieke
   !!@version 0.1
   !!@date    05.03.2021
@@ -1142,7 +1138,7 @@ module FLIES_export
     write(uio,'("Triangulations",i8)') 0
     write(uio,'(" ")')
 !
-!    !>4.0 write BREP information for vertices and edges (very unclear for what reason OpenCascade needs these information...)
+!    !>4.0 write BREP information for vertices and edges (very unclear for what reason a BREP reader needs these information...)
 !    write(uio,'("TShapes ",i0)') num_curves*3+2
 !    write(uio,'("Ve")')
 !    write(uio,'( ES12.4)') 1.0e-7_rk
