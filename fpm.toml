@@ -24,7 +24,6 @@ implicit-external = false
 source-form = "free"
 
 [dependencies]
-openmp = "*"
 
 [dev-dependencies]
 # pyplot-fortran for visualization in examples
@@ -33,8 +32,6 @@ pyplot-fortran = { git = "https://github.com/jacobwilliams/pyplot-fortran.git", 
 # Library configuration
 [library]
 source-dir = "src"
-include-dir = "include"
-build-script = ""
 
 # Example executables
 [[example]]

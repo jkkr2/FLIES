@@ -52,6 +52,25 @@ if(CMAKE_Fortran_COMPILER_ID MATCHES "GNU")
   find_package(LAPACK)
   if(LAPACK_FOUND)
     target_link_libraries(FLIES PUBLIC ${LAPACK_LIBRARIES})
+  elseif(WIN32)
+    set(OPENBLAS_ROOT "$ENV{OPENBLAS_ROOT}")
+    if(OPENBLAS_ROOT)
+      find_library(OPENBLAS_LIBRARY
+        NAMES openblas libopenblas
+        PATHS
+          "${OPENBLAS_ROOT}/lib"
+          "${OPENBLAS_ROOT}/bin"
+        NO_DEFAULT_PATH
+      )
+      if(OPENBLAS_LIBRARY)
+        target_link_libraries(FLIES PUBLIC ${OPENBLAS_LIBRARY})
+        message(STATUS "LAPACK not found via CMake; linking FLIES against OpenBLAS from OPENBLAS_ROOT")
+      else()
+        message(WARNING "LAPACK not found and OpenBLAS library was not found under OPENBLAS_ROOT; linking without LAPACK")
+      endif()
+    else()
+      message(WARNING "LAPACK not found and OPENBLAS_ROOT is not set; linking without LAPACK")
+    endif()
   else()
     message(WARNING "LAPACK not found; linking without LAPACK")
   endif()
@@ -83,13 +102,16 @@ set(EXAMPLE_HELPERS
   examples/src/plot_base_functions.f90
 )
 
+add_library(example_helpers ${EXAMPLE_HELPERS})
+target_include_directories(example_helpers PUBLIC ${CMAKE_Fortran_MODULE_DIRECTORY})
+target_link_libraries(example_helpers PUBLIC FLIES pyplot)
+
 # Create standalone example_Bezier executable
 add_executable(example_Bezier
   examples/src/example_Bezier.f90
-  ${EXAMPLE_HELPERS}
 )
-target_link_libraries(example_Bezier PRIVATE FLIES pyplot)
-add_dependencies(example_Bezier FLIES pyplot)
+target_link_libraries(example_Bezier PRIVATE example_helpers)
+add_dependencies(example_Bezier example_helpers)
 set_target_properties(example_Bezier PROPERTIES
   RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
 )
@@ -98,10 +120,9 @@ install(TARGETS example_Bezier DESTINATION bin)
 # Create standalone example_BSpline executable
 add_executable(example_BSpline
   examples/src/example_BSpline.f90
-  ${EXAMPLE_HELPERS}
 )
-target_link_libraries(example_BSpline PRIVATE FLIES pyplot)
-add_dependencies(example_BSpline FLIES pyplot)
+target_link_libraries(example_BSpline PRIVATE example_helpers)
+add_dependencies(example_BSpline example_helpers)
 set_target_properties(example_BSpline PROPERTIES
   RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
 )
@@ -110,10 +131,9 @@ install(TARGETS example_BSpline DESTINATION bin)
 # Create standalone example_surface executable
 add_executable(example_surface
   examples/src/example_surface.f90
-  ${EXAMPLE_HELPERS}
 )
-target_link_libraries(example_surface PRIVATE FLIES pyplot)
-add_dependencies(example_surface FLIES pyplot)
+target_link_libraries(example_surface PRIVATE example_helpers)
+add_dependencies(example_surface example_helpers)
 set_target_properties(example_surface PROPERTIES
   RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
 )
@@ -122,10 +142,9 @@ install(TARGETS example_surface DESTINATION bin)
 # Create standalone example_intersection executable
 add_executable(example_intersection
   examples/src/example_intersection.f90
-  ${EXAMPLE_HELPERS}
 )
-target_link_libraries(example_intersection PRIVATE FLIES pyplot)
-add_dependencies(example_intersection FLIES pyplot)
+target_link_libraries(example_intersection PRIVATE example_helpers)
+add_dependencies(example_intersection example_helpers)
 set_target_properties(example_intersection PROPERTIES
   RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
 )
@@ -134,10 +153,9 @@ install(TARGETS example_intersection DESTINATION bin)
 # Create standalone example_cs_intersection executable
 add_executable(example_cs_intersection
   examples/src/example_cs_intersection.f90
-  ${EXAMPLE_HELPERS}
 )
-target_link_libraries(example_cs_intersection PRIVATE FLIES pyplot)
-add_dependencies(example_cs_intersection FLIES pyplot)
+target_link_libraries(example_cs_intersection PRIVATE example_helpers)
+add_dependencies(example_cs_intersection example_helpers)
 set_target_properties(example_cs_intersection PROPERTIES
   RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
 )
@@ -146,10 +164,9 @@ install(TARGETS example_cs_intersection DESTINATION bin)
 # Create standalone example_loft_surface executable
 add_executable(example_loft_surface
   examples/src/example_loft_surface.f90
-  ${EXAMPLE_HELPERS}
 )
-target_link_libraries(example_loft_surface PRIVATE FLIES pyplot)
-add_dependencies(example_loft_surface FLIES pyplot)
+target_link_libraries(example_loft_surface PRIVATE example_helpers)
+add_dependencies(example_loft_surface example_helpers)
 set_target_properties(example_loft_surface PROPERTIES
   RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
 )
@@ -158,10 +175,9 @@ install(TARGETS example_loft_surface DESTINATION bin)
 # Create standalone example_sp_intersection executable
 add_executable(example_sp_intersection
   examples/src/example_sp_intersection.f90
-  ${EXAMPLE_HELPERS}
 )
-target_link_libraries(example_sp_intersection PRIVATE FLIES pyplot)
-add_dependencies(example_sp_intersection FLIES pyplot)
+target_link_libraries(example_sp_intersection PRIVATE example_helpers)
+add_dependencies(example_sp_intersection example_helpers)
 set_target_properties(example_sp_intersection PROPERTIES
   RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
 )
@@ -170,10 +186,9 @@ install(TARGETS example_sp_intersection DESTINATION bin)
 # Create standalone example_ss_intersection executable
 add_executable(example_ss_intersection
   examples/src/example_ss_intersection.f90
-  ${EXAMPLE_HELPERS}
 )
-target_link_libraries(example_ss_intersection PRIVATE FLIES pyplot)
-add_dependencies(example_ss_intersection FLIES pyplot)
+target_link_libraries(example_ss_intersection PRIVATE example_helpers)
+add_dependencies(example_ss_intersection example_helpers)
 set_target_properties(example_ss_intersection PROPERTIES
   RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
 )

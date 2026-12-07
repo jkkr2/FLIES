@@ -129,7 +129,8 @@ program example_offset_on_surface_from_plane
     n_curves              = n_intersect,     &
     status                = status,          &
     consider_plane_bounds = .true.,          &
-    inter_comp            = inter_comp)
+    inter_comp            = inter_comp,      &
+    collocation           = .true.  )
   call export_to_iges(ref_curves(1), 'blade_surface_ref_curve_SSb')
   call export_to_iges(ref_curves(2), 'blade_surface_ref_curve_PSb')
 
@@ -137,13 +138,19 @@ program example_offset_on_surface_from_plane
   ! Calculate the offset line from the reference uv-trace on the surface
   ! ============================================================================================
   offset = 0.1_rk
-  offset_curve = blade_surface%create_offset_line_from_uv(inter_comp(1)%uv, offset)
+  call blade_surface%create_offset_line_from_uv(inter_comp(1)%uv, offset, offset_curve, inter_params)
   call export_to_iges(offset_curve, 'blade_surface_offset_curve_SS_TE')
-  offset_curve = blade_surface%create_offset_line_from_uv(inter_comp(1)%uv,-offset)
+
+  deallocate(inter_params)
+  call blade_surface%create_offset_line_from_uv(inter_comp(1)%uv,-offset, offset_curve, inter_params)
   call export_to_iges(offset_curve, 'blade_surface_offset_curve_SS_LE')
-  offset_curve = blade_surface%create_offset_line_from_uv(inter_comp(2)%uv,-offset)
+
+  deallocate(inter_params)
+  call blade_surface%create_offset_line_from_uv(inter_comp(2)%uv,-offset, offset_curve, inter_params)
   call export_to_iges(offset_curve, 'blade_surface_offset_curve_PS_TE')
-  offset_curve = blade_surface%create_offset_line_from_uv(inter_comp(2)%uv, offset)
+
+  deallocate(inter_params)
+  call blade_surface%create_offset_line_from_uv(inter_comp(2)%uv, offset, offset_curve, inter_params)
   call export_to_iges(offset_curve, 'blade_surface_offset_curve_PS_LE')
 
 

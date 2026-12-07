@@ -775,13 +775,12 @@ contains
 
     do iv = 1, this%order(2)
       do iu = 1, this%order(1)
-        associate(cp => this%c_points(1:this%dimension, &
-                                      kidx_u-this%order(1)+iu, &
-                                      kidx_v-this%order(2)+iv))
-          deriv_uu = deriv_uu + Der2BasU(iu) * BasV(iv)   * cp
-          deriv_uv = deriv_uv + DerBasU(iu)  * DerBasV(iv) * cp
-          deriv_vv = deriv_vv + BasU(iu)     * Der2BasV(iv) * cp
-        end associate
+        deriv_uu(:) = deriv_uu(:) + Der2BasU(iu) * BasV(iv) * &
+                      this%c_points(:, kidx_u-this%order(1)+iu, kidx_v-this%order(2)+iv)
+        deriv_uv(:) = deriv_uv(:) + DerBasU(iu) * DerBasV(iv) * &
+                      this%c_points(:, kidx_u-this%order(1)+iu, kidx_v-this%order(2)+iv)
+        deriv_vv(:) = deriv_vv(:) + BasU(iu) * Der2BasV(iv) * &
+                      this%c_points(:, kidx_u-this%order(1)+iu, kidx_v-this%order(2)+iv)
       end do
     end do
 
@@ -2222,19 +2221,21 @@ contains
   !!         in u-direction. Positive `offset` follows increasing surface-u, negative `offset`
   !!         decreasing surface-u.
   !####################################################################################################
-  function create_surface_offset_line_from_uv(this, par_surface, offset, &
-                                              curve_degree, method, tolerance, geom_tol, &
-                                              max_iterations) result(offset_curve)
+  subroutine create_surface_offset_line_from_uv(this, par_surface, offset, &
+                                                offset_curve, offset_par_surface, &
+                                                curve_degree, method, tolerance, geom_tol, &
+                                                max_iterations)
     implicit none
-    class(b_spline_surface), intent(in)           :: this             !< input surface
-    real(rk)               , intent(in)           :: par_surface(:,:) !< surface parameters of the reference intersection trace, shape (2,n)
-    real(rk)               , intent(in)           :: offset           !< signed offset distance, with positive sign mapped to increasing surface-u direction
-    integer                , intent(in), optional :: curve_degree     !< degree of returned B-spline curve
-    character(len=*)       , intent(in), optional :: method           !< parameterization method for curve fitting
-    real(rk)               , intent(in), optional :: tolerance        !< Newton convergence tolerance
-    real(rk)               , intent(in), optional :: geom_tol         !< geometric residual tolerance to the shifted plane
-    integer                , intent(in), optional :: max_iterations   !< maximum Newton iterations per point
-    type(b_spline_curve)                          :: offset_curve     !< created offset curve
+    class(b_spline_surface), intent(in)           :: this                    !< input surface
+    real(rk)               , intent(in)           :: par_surface(:,:)        !< surface parameters of the reference intersection trace, shape (2,n)
+    real(rk)               , intent(in)           :: offset                  !< signed offset distance, with positive sign mapped to increasing surface-u direction
+    type(b_spline_curve)   , intent(out)          :: offset_curve            !< created offset curve
+    real(rk), allocatable  , intent(out)          :: offset_par_surface(:,:) !< evaluated surface parameters of the offset curve, shape (2,n)
+    integer                , intent(in), optional :: curve_degree            !< degree of returned B-spline curve
+    character(len=*)       , intent(in), optional :: method                  !< parameterization method for curve fitting
+    real(rk)               , intent(in), optional :: tolerance               !< Newton convergence tolerance
+    real(rk)               , intent(in), optional :: geom_tol                !< geometric residual tolerance to the shifted plane
+    integer                , intent(in), optional :: max_iterations          !< maximum Newton iterations per point
 
     logical                      :: move_positive
     integer                      :: degree_out
@@ -2243,14 +2244,14 @@ contains
     integer                      :: sample_count
     real(rk)                     :: bbox_max(3)
     real(rk)                     :: bbox_min(3)
+    real(rk)                     :: fit_tol
     real(rk)                     :: scale
     real(rk)                     :: solve_tol
     real(rk)                     :: target_length
+    real(rk), allocatable        :: fixed_v_samples(:)
+    real(rk), allocatable        :: unique_u(:)
     real(rk), allocatable        :: offset_points(:,:)
     real(rk), allocatable        :: reference_u_samples(:)
-    real(rk), allocatable        :: unique_u(:)
-    real(rk), allocatable        :: u_samples(:)
-    real(rk), allocatable        :: v_samples(:)
     real(rk), allocatable        :: rw_u(:,:)
     character(len=32)            :: param_method
 
@@ -2277,9 +2278,10 @@ contains
     scale = max(norm2(bbox_max-bbox_min), 1.0_rk)
 
     solve_tol = max(1.0e-8_rk*scale, 1.0e2_rk*eps)
+    fit_tol = 1.0e-4_rk*scale
     if (present(tolerance)) solve_tol = tolerance
-    if (present(geom_tol)) solve_tol = geom_tol
-    if (solve_tol <= 0.0_rk) then
+    if (present(geom_tol)) fit_tol = geom_tol
+    if (solve_tol <= 0.0_rk .or. fit_tol <= 0.0_rk) then
       write(*,'("create_offset_line_from_uv: tolerance must be positive! Abort!")')
       read(*,*)
       stop
@@ -2309,22 +2311,25 @@ contains
     if (present(method)) param_method = method
 
     allocate(reference_u_samples(sample_count))
-    allocate(v_samples(sample_count))
+    allocate(fixed_v_samples(sample_count))
     reference_u_samples = max(0.0_rk, min(1.0_rk, par_surface(1,:)))
-    v_samples = max(0.0_rk, min(1.0_rk, par_surface(2,:)))
+    fixed_v_samples     = max(0.0_rk, min(1.0_rk, par_surface(2,:)))
+
+    allocate(offset_par_surface(2, sample_count))
+    offset_par_surface(1,:) = reference_u_samples
+    offset_par_surface(2,:) = fixed_v_samples
 
     if (abs(offset) <= solve_tol) then
       allocate(offset_points(this%dimension, sample_count))
-!$omp parallel do default(none) private(i) shared(sample_count,offset_points,reference_u_samples,v_samples,this)
+      !$omp parallel do default(none) private(i) shared(this,sample_count,offset_points,reference_u_samples,fixed_v_samples)
       do i = 1, sample_count
-        offset_points(:,i) = this%evaluate(reference_u_samples(i), v_samples(i))
+        offset_points(:,i) = this%evaluate(reference_u_samples(i), fixed_v_samples(i))
       end do
-!$omp end parallel do
+      !$omp end parallel do
       call offset_curve%create(degree_out, offset_points, rational=.false., method=trim(param_method))
-
-      deallocate(reference_u_samples)
-      deallocate(v_samples)
       deallocate(offset_points)
+      deallocate(reference_u_samples)
+      deallocate(fixed_v_samples)
       return
     end if
 
@@ -2333,32 +2338,37 @@ contains
 
     call build_offset_line_u_cache(this, unique_u, rw_u)
 
-    allocate(u_samples(sample_count))
-
-!$omp parallel do default(none) private(i) &
-!$omp shared(sample_count,reference_u_samples,u_samples,v_samples,this,target_length,move_positive,iter_limit,solve_tol,unique_u,rw_u)
+    !$omp parallel do default(none) private(i) &
+    !$omp shared(this,sample_count,offset_par_surface,reference_u_samples,fixed_v_samples,target_length,move_positive,iter_limit,solve_tol,unique_u,rw_u)
     do i = 1, sample_count
-      u_samples(i) = solve_u_offset_parameter(this, v_samples(i), reference_u_samples(i), target_length, &
-                                              move_positive, iter_limit, solve_tol, unique_u, rw_u)
+      offset_par_surface(1,i) = solve_u_offset_parameter(this, &
+                                                         fixed_v_samples(i), &
+                                                         reference_u_samples(i), &
+                                                         target_length, &
+                                                         move_positive, &
+                                                         iter_limit, &
+                                                         solve_tol, &
+                                                         unique_u, &
+                                                         rw_u)
     end do
-!$omp end parallel do
+    !$omp end parallel do
+    offset_par_surface(2,:) = fixed_v_samples
 
     allocate(offset_points(this%dimension, sample_count))
-!$omp parallel do default(none) private(i) shared(sample_count,offset_points,u_samples,v_samples,this)
+    !$omp parallel do default(none) private(i) shared(this,sample_count,offset_points,offset_par_surface)
     do i = 1, sample_count
-      offset_points(:,i) = this%evaluate(u_samples(i), v_samples(i))
+      offset_points(:,i) = this%evaluate(offset_par_surface(1,i), offset_par_surface(2,i))
     end do
-!$omp end parallel do
+    !$omp end parallel do
     call offset_curve%create(degree_out, offset_points, rational=.false., method=trim(param_method))
 
-    deallocate(reference_u_samples)
-    deallocate(u_samples)
-    deallocate(v_samples)
     deallocate(offset_points)
+    deallocate(reference_u_samples)
+    deallocate(fixed_v_samples)
     deallocate(unique_u)
     deallocate(rw_u)
 
-  end function create_surface_offset_line_from_uv
+  end subroutine create_surface_offset_line_from_uv
 
 
   !####################################################################################################

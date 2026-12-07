@@ -15,6 +15,7 @@
 module FLIES_core_inters_sp
   use FLIES_precision        , only: rk, eps
   use FLIES_aux_math         , only: cross_norm
+  use FLIES_aux_solve        , only: solve_linear_equation
   use FLIES_core_curve       , only: b_spline_curve
   use FLIES_core_surface     , only: b_spline_surface, b_spline_plane
   use FLIES_core_inters_cp   , only: intersect_curve_plane
@@ -23,6 +24,7 @@ module FLIES_core_inters_sp
   private
 
   public :: intersect_surface_plane
+  public :: refine_surface_plane_curve_collocation
   public :: polyline_component_t
 
   type :: interval_list_t
@@ -58,13 +60,17 @@ contains
   !! - `2`: the complete surface is contained in the plane within tolerance
   !! - `3`: at least one local patch is contained in the plane; returned curves exclude overlap regions
   !!
+  !! Optional inputs:
+  !! - `collocation=.true.` applies the parameter-space collocation refinement to each final
+  !!   component before the returned 3D curve is created.
+  !!
   !! Optional outputs:
   !! - `inter_comp(1:n_curves)` stores the final refined polyline components, including
   !!   Cartesian points and surface `(u,v)` samples for each returned curve.
   !##################################################################################################
   subroutine intersect_surface_plane(surface, plane, inter_curves, n_curves, status, &
                                      tolerance, max_iterations, num_subdivisions, geom_tol, &
-                                     consider_plane_bounds, &
+                                     consider_plane_bounds, collocation, &
                                      inter_comp)
     implicit none
     type(b_spline_surface),                            intent(in)  :: surface            !< Input B-spline surface.
@@ -77,6 +83,7 @@ contains
     integer, optional,                                 intent(in)  :: num_subdivisions   !< Optional base sampling resolution per patch direction.
     real(rk), optional,                                intent(in)  :: geom_tol           !< Optional geometric on-plane tolerance.
     logical, optional,                                 intent(in)  :: consider_plane_bounds !< Optional flag to clip the result to the finite `plane` patch.
+    logical, optional,                                 intent(in)  :: collocation        !< Optional flag to collocation-refine the final parameter-space curve.
     type(polyline_component_t), allocatable, optional, intent(out) :: inter_comp(:)      !< Final refined polyline components for each returned curve on surface.
 
     integer, parameter :: CURVE_DEGREE = 3
@@ -85,11 +92,12 @@ contains
     type(polyline_component_t), allocatable :: all_components(:)
     type(polyline_component_t)          :: comp
     type(b_spline_surface)              :: patch
-    real(rk)                            :: tol, gtol, patch_maxabs
+    type(b_spline_curve)                :: curve_uv, refined_curve_uv
+    real(rk)                            :: tol, gtol, patch_maxabs, base_curve_residual, refined_curve_residual
     integer                             :: max_iter, base_num_subdiv
-    integer                             :: iu, iv, n_local, i, n_active
+    integer                             :: iu, iv, n_local, i, n_active, collocation_status
     logical                             :: any_patch_overlap
-    logical                             :: limit_to_plane_bounds
+    logical                             :: limit_to_plane_bounds, use_collocation
     logical                             :: appended
     real(rk)                            :: u_lo, u_hi, v_lo, v_hi
     type(polyline_component_t), allocatable :: local_components(:)
@@ -105,6 +113,8 @@ contains
     if (present(num_subdivisions)) base_num_subdiv = num_subdivisions
     limit_to_plane_bounds = .false.
     if (present(consider_plane_bounds)) limit_to_plane_bounds = consider_plane_bounds
+    use_collocation = .false.
+    if (present(collocation)) use_collocation = collocation
 
     n_curves = 0
     status = 1
@@ -181,6 +191,16 @@ contains
     n_active = 0
     do i = 1, size(all_components)
       if (.not. all_components(i)%active) cycle
+      if (use_collocation) then
+        call create_uv_curve_from_component(all_components(i), CURVE_DEGREE, curve_uv)
+        call refine_surface_plane_curve_collocation(surface, plane, curve_uv, refined_curve_uv, collocation_status, &
+                                                    tolerance=tol, geom_tol=gtol, max_iterations=max_iter)
+        call evaluate_surface_plane_curve_uv_residual(surface, plane, curve_uv, base_curve_residual)
+        call evaluate_surface_plane_curve_uv_residual(surface, plane, refined_curve_uv, refined_curve_residual)
+        if (collocation_status == 0 .and. refined_curve_residual <= max(gtol, base_curve_residual)) then
+          call resample_component_from_curve_uv(surface, refined_curve_uv, all_components(i))
+        end if
+      end if
       n_active = n_active + 1
       call create_curve_from_component(all_components(i), CURVE_DEGREE, inter_curves(n_active))
       appended = .true.
@@ -234,6 +254,95 @@ contains
       call curve%create(degree, comp%pts, method='chord_length')
     end if
   end subroutine create_curve_from_component
+
+  !##################################################################################################
+  !>@brief Create a 2D parameter-space B-spline curve from one traced polyline component.
+  !##################################################################################################
+  subroutine create_uv_curve_from_component(comp, degree_max, curve_uv)
+    implicit none
+    type(polyline_component_t), intent(in)  :: comp        !< Input ordered polyline component.
+    integer,                    intent(in)  :: degree_max  !< Maximum spline degree to use for interpolation.
+    type(b_spline_curve),       intent(out) :: curve_uv    !< Created FLIES B-spline curve in surface parameter space.
+
+    integer               :: degree
+    real(rk)              :: deg_uv(2, 2)
+
+    if (comp%n <= 0) then
+      deg_uv = 0.0_rk
+      call curve_uv%create(1, deg_uv)
+    else if (comp%n == 1) then
+      deg_uv(:,1) = comp%uv(:,1)
+      deg_uv(:,2) = comp%uv(:,1)
+      call curve_uv%create(1, deg_uv)
+    else
+      degree = min(degree_max, comp%n - 1)
+      call curve_uv%create(degree, comp%uv, method='chord_length')
+    end if
+  end subroutine create_uv_curve_from_component
+
+  !##################################################################################################
+  !>@brief Resample one component from a parameter-space curve and update its Cartesian points.
+  !##################################################################################################
+  subroutine resample_component_from_curve_uv(surface, curve_uv, comp)
+    implicit none
+    type(b_spline_surface),     intent(in)    :: surface    !< Input surface used to map `(u,v)` to Cartesian points.
+    type(b_spline_curve),       intent(in)    :: curve_uv   !< Refined 2D parameter-space curve.
+    type(polyline_component_t), intent(inout) :: comp       !< Component overwritten by resampled `(u,v)` and points.
+
+    integer :: i
+    real(rk), allocatable :: sample_t(:), pts_new(:,:), uv_new(:,:)
+
+    if (comp%n <= 0) return
+
+    call build_component_chord_params(comp, sample_t)
+    allocate(pts_new(3, comp%n))
+    allocate(uv_new(2, comp%n))
+
+    do i = 1, comp%n
+      uv_new(:, i) = curve_uv%evaluate(sample_t(i))
+      uv_new(:, i) = max(0.0_rk, min(1.0_rk, uv_new(:, i)))
+      pts_new(:, i) = surface%evaluate(uv_new(1, i), uv_new(2, i))
+    end do
+
+    comp%uv  = uv_new
+    comp%pts = pts_new
+  end subroutine resample_component_from_curve_uv
+
+  !##################################################################################################
+  !>@brief Sample a parameter-space curve on the surface and report the maximum plane residual.
+  !##################################################################################################
+  subroutine evaluate_surface_plane_curve_uv_residual(surface, plane, curve_uv, max_residual)
+    implicit none
+    type(b_spline_surface), intent(in)  :: surface        !< Input surface used to map `(u,v)` to Cartesian points.
+    type(b_spline_plane),   intent(in)  :: plane          !< Reference plane.
+    type(b_spline_curve),   intent(in)  :: curve_uv       !< Parameter-space curve to validate.
+    real(rk),               intent(out) :: max_residual   !< Maximum absolute plane residual over the samples.
+
+    integer, parameter :: NUM_VALIDATE_SAMPLES = 33
+
+    integer  :: i
+    real(rk) :: nvec(3), pref(3), t, uv(2), pt(3), residual
+
+    max_residual = huge(1.0_rk)
+    if (curve_uv%dimension /= 2) return
+
+    nvec = plane%normal()
+    pref = plane%reference_point()
+    max_residual = 0.0_rk
+
+    do i = 1, NUM_VALIDATE_SAMPLES
+      if (NUM_VALIDATE_SAMPLES == 1) then
+        t = 0.0_rk
+      else
+        t = real(i - 1, rk) / real(NUM_VALIDATE_SAMPLES - 1, rk)
+      end if
+      uv = curve_uv%evaluate(t)
+      uv = max(0.0_rk, min(1.0_rk, uv))
+      pt = surface%evaluate(uv(1), uv(2))
+      residual = abs(dot_product(nvec, pt - pref))
+      max_residual = max(max_residual, residual)
+    end do
+  end subroutine evaluate_surface_plane_curve_uv_residual
 
   !##################################################################################################
   !>@brief Build normalized chord-length parameters for one polyline component.
@@ -2160,5 +2269,255 @@ contains
       allocate(comp_offsets(0), comp_counts(0), order_idx(0))
     end if
   end subroutine extract_surface_plane_component_orders
+
+  !##################################################################################################
+  !>@brief Refine a 2D parameter-space curve onto the surface-plane intersection by collocation.
+  !!
+  !! This helper mirrors the fixed-knot part of `D2CNTR` in a FLIES-compatible way. The input curve
+  !! is assumed to be a spline in parameter space,
+  !!
+  !! $$C(t) = (u(t), v(t))$$
+  !!
+  !! and its interior control points are adjusted so that, at collocation sites,
+  !!
+  !! $$g(u(t), v(t)) = 0$$
+  !!
+  !! together with the gauge condition
+  !!
+  !! $$C'(t) \cdot C''(t) = 0.$$
+  !!
+  !! Unlike the original `D2CNTR`, this helper keeps the knot vector fixed and does not perform
+  !! adaptive knot insertion.
+  !##################################################################################################
+  subroutine refine_surface_plane_curve_collocation(surface, plane, curve_uv, refined_curve_uv, status, &
+                                                    tolerance, geom_tol, max_iterations, regularization)
+    implicit none
+    type(b_spline_surface), intent(in)  :: surface             !< Surface whose parameter space is used by the contour curve.
+    type(b_spline_plane),   intent(in)  :: plane               !< Cutting plane that defines the scalar contour residual.
+    type(b_spline_curve),   intent(in)  :: curve_uv            !< Input 2D parameter-space spline curve to refine.
+    type(b_spline_curve),   intent(out) :: refined_curve_uv    !< Refined 2D parameter-space spline curve.
+    integer,                intent(out) :: status              !< Status code: 0 success, 1 stalled, negative for invalid input or solve failure.
+    real(rk), optional,     intent(in)  :: tolerance           !< Optional convergence tolerance for control-point updates.
+    real(rk), optional,     intent(in)  :: geom_tol            !< Optional geometric contour tolerance for the residual.
+    integer,  optional,     intent(in)  :: max_iterations      !< Optional maximum number of collocation/Newton iterations.
+    real(rk), optional,     intent(in)  :: regularization      !< Optional diagonal regularization added to the linear system.
+
+    integer :: n_free, max_iter, sys_size, info, i, j, line_iter
+    real(rk) :: tol, gtol, reg, step, obj_old, obj_new, max_resid, max_delta
+    real(rk), allocatable :: t_coll(:), amat(:,:), rhs(:), trial_cp(:,:), base_cp(:,:)
+    type(b_spline_curve) :: trial_curve
+    logical :: accepted
+
+    tol = 1.0e-10_rk
+    gtol = 1.0e-6_rk
+    reg = 1.0e-10_rk
+    max_iter = 8
+
+    if (present(tolerance))      tol = tolerance
+    if (present(geom_tol))       gtol = geom_tol
+    if (present(regularization)) reg = regularization
+    if (present(max_iterations)) max_iter = max_iterations
+
+    refined_curve_uv = curve_uv
+    status = 0
+
+    if (curve_uv%dimension /= 2) then
+      status = -1
+      return
+    end if
+    if (curve_uv%rational) then
+      status = -2
+      return
+    end if
+
+    n_free = curve_uv%num_cpoints - 2
+    if (n_free <= 0) return
+
+    call compute_curve_collocation_parameters(curve_uv, t_coll)
+    sys_size = 2 * n_free
+    allocate(amat(sys_size, sys_size), rhs(sys_size), trial_cp(size(curve_uv%c_points,1), curve_uv%num_cpoints), &
+             base_cp(size(curve_uv%c_points,1), curve_uv%num_cpoints))
+
+    do i = 1, max_iter
+      call evaluate_surface_plane_curve_collocation_objective(surface, plane, refined_curve_uv, t_coll, obj_old, max_resid)
+      if (max_resid <= gtol) exit
+
+      call assemble_surface_plane_curve_collocation_system(surface, plane, refined_curve_uv, t_coll, reg, amat, rhs)
+      call solve_linear_equation(amat, b1=rhs, err=info)
+      if (info /= 0) then
+        status = -3
+        return
+      end if
+
+      base_cp = refined_curve_uv%c_points
+      accepted = .false.
+      step = 1.0_rk
+      do line_iter = 1, 8
+        trial_cp = base_cp
+        do j = 1, n_free
+          trial_cp(1, j+1) = max(0.0_rk, min(1.0_rk, base_cp(1, j+1) + step * rhs(j)))
+          trial_cp(2, j+1) = max(0.0_rk, min(1.0_rk, base_cp(2, j+1) + step * rhs(n_free + j)))
+        end do
+        trial_curve = refined_curve_uv
+        trial_curve%c_points = trial_cp
+        call evaluate_surface_plane_curve_collocation_objective(surface, plane, trial_curve, t_coll, obj_new, max_resid)
+        if (obj_new <= obj_old) then
+          refined_curve_uv = trial_curve
+          accepted = .true.
+          exit
+        end if
+        step = 0.5_rk * step
+      end do
+
+      if (.not. accepted) then
+        status = 1
+        exit
+      end if
+
+      max_delta = 0.0_rk
+      do j = 1, n_free
+        max_delta = max(max_delta, abs(step * rhs(j)))
+        max_delta = max(max_delta, abs(step * rhs(n_free + j)))
+      end do
+      if (max_delta <= tol .or. max_resid <= gtol) exit
+    end do
+  end subroutine refine_surface_plane_curve_collocation
+
+  !##################################################################################################
+  !>@brief Compute collocation parameters from the interior Greville abscissae of a curve.
+  !##################################################################################################
+  subroutine compute_curve_collocation_parameters(curve, t_coll)
+    use FLIES_core, only: get_greville_from_knot_vector
+    implicit none
+    type(b_spline_curve),  intent(in)  :: curve        !< Input curve defining the parameterization and knot vector.
+    real(rk), allocatable, intent(out) :: t_coll(:)    !< Returned collocation parameters for the free interior coefficients.
+
+    real(rk), allocatable :: greville(:)
+
+    greville = get_greville_from_knot_vector(curve%degree, curve%num_cpoints, curve%knot_vector)
+    allocate(t_coll(curve%num_cpoints - 2))
+    t_coll = max(eps, min(1.0_rk - eps, greville(2:curve%num_cpoints-1)))
+  end subroutine compute_curve_collocation_parameters
+
+  !##################################################################################################
+  !>@brief Assemble the dense collocation system for one fixed-knot surface-plane refinement step.
+  !##################################################################################################
+  subroutine assemble_surface_plane_curve_collocation_system(surface, plane, curve_uv, t_coll, reg, amat, rhs)
+    use FLIES_core                , only: find_knot_span
+    use FLIES_core_basis_functions, only: BasisFunctionAllFO, BasisFunctionDerAllFO, BasisFunctionDer2AllFO
+    implicit none
+    type(b_spline_surface), intent(in)    :: surface      !< Surface used to evaluate the scalar contour residual.
+    type(b_spline_plane),   intent(in)    :: plane        !< Plane that defines the contour residual.
+    type(b_spline_curve),   intent(in)    :: curve_uv     !< Current parameter-space contour curve.
+    real(rk),               intent(in)    :: t_coll(:)    !< Collocation parameter values.
+    real(rk),               intent(in)    :: reg          !< Diagonal regularization for the linear system.
+    real(rk),               intent(out)   :: amat(:,:)    !< Dense collocation matrix.
+    real(rk),               intent(out)   :: rhs(:)       !< Right-hand side of the linearized system.
+
+    integer :: n_free, i, l, span, idx, jfree, row_f, row_g
+    integer :: first_idx
+    real(rk) :: nvec(3), pref(3), uv(2), pt(3), su(3), sv(3), suu(3), suv(3), svv(3)
+    real(rk) :: grad(2), c1(2), c2(2), fval, gauge
+    real(rk), allocatable :: bas(:), dbas(:), d2bas(:)
+
+    n_free = curve_uv%num_cpoints - 2
+    amat = 0.0_rk
+    rhs  = 0.0_rk
+    nvec = plane%normal()
+    pref = plane%reference_point()
+
+    do i = 1, n_free
+      span  = find_knot_span(t_coll(i), curve_uv%degree, curve_uv%knot_vector)
+      bas   = BasisFunctionAllFO(curve_uv%degree, curve_uv%knot_vector, span, t_coll(i))
+      dbas  = BasisFunctionDerAllFO(curve_uv%degree, curve_uv%knot_vector, span, t_coll(i))
+      d2bas = BasisFunctionDer2AllFO(curve_uv%degree, curve_uv%knot_vector, span, t_coll(i))
+      first_idx = span - curve_uv%degree
+
+      uv = curve_uv%evaluate(t_coll(i))
+      uv = max(0.0_rk, min(1.0_rk, uv))
+      pt = surface%evaluate(uv(1), uv(2))
+      call surface%evaluate_derivs(uv(1), uv(2), su, sv)
+      call surface%evaluate_second_derivs(uv(1), uv(2), suu, suv, svv)
+      grad(1) = dot_product(nvec, su)
+      grad(2) = dot_product(nvec, sv)
+      fval = dot_product(nvec, pt - pref)
+
+      c1 = 0.0_rk
+      c2 = 0.0_rk
+      do l = 1, size(bas)
+        idx = first_idx + l - 1
+        if (idx < 1 .or. idx > curve_uv%num_cpoints) cycle
+        c1 = c1 + dbas(l) * curve_uv%c_points(1:2, idx)
+        c2 = c2 + d2bas(l) * curve_uv%c_points(1:2, idx)
+      end do
+      gauge = dot_product(c1, c2)
+
+      row_f = 2*i - 1
+      row_g = 2*i
+      rhs(row_f) = -fval
+      rhs(row_g) = -gauge
+
+      do l = 1, size(bas)
+        idx = first_idx + l - 1
+        if (idx <= 1 .or. idx >= curve_uv%num_cpoints) cycle
+        jfree = idx - 1
+        amat(row_f, jfree) = amat(row_f, jfree) + grad(1) * bas(l)
+        amat(row_f, n_free + jfree) = amat(row_f, n_free + jfree) + grad(2) * bas(l)
+        amat(row_g, jfree) = amat(row_g, jfree) + dbas(l) * c2(1) + c1(1) * d2bas(l)
+        amat(row_g, n_free + jfree) = amat(row_g, n_free + jfree) + dbas(l) * c2(2) + c1(2) * d2bas(l)
+      end do
+    end do
+
+    do i = 1, size(rhs)
+      amat(i, i) = amat(i, i) + reg
+    end do
+  end subroutine assemble_surface_plane_curve_collocation_system
+
+  !##################################################################################################
+  !>@brief Evaluate the collocation objective for a parameter-space contour curve.
+  !##################################################################################################
+  subroutine evaluate_surface_plane_curve_collocation_objective(surface, plane, curve_uv, t_coll, objective, max_residual)
+    use FLIES_core                , only: find_knot_span
+    use FLIES_core_basis_functions, only: BasisFunctionAllFO, BasisFunctionDerAllFO, BasisFunctionDer2AllFO
+    implicit none
+    type(b_spline_surface), intent(in)  :: surface         !< Surface used for contour evaluation.
+    type(b_spline_plane),   intent(in)  :: plane           !< Plane used for contour evaluation.
+    type(b_spline_curve),   intent(in)  :: curve_uv        !< Current parameter-space contour curve.
+    real(rk),               intent(in)  :: t_coll(:)       !< Collocation parameter values.
+    real(rk),               intent(out) :: objective       !< Sum-of-squares objective over collocation and gauge residuals.
+    real(rk),               intent(out) :: max_residual    !< Maximum absolute scalar residual over the collocation sites.
+
+    integer :: i, span, idx, l
+    real(rk) :: nvec(3), pref(3), uv(2), pt(3), c1(2), c2(2), fval, gauge, penalty
+    real(rk), allocatable :: dbas(:), d2bas(:)
+
+    objective = 0.0_rk
+    max_residual = 0.0_rk
+    nvec = plane%normal()
+    pref = plane%reference_point()
+
+    do i = 1, size(t_coll)
+      uv = curve_uv%evaluate(t_coll(i))
+      penalty = sum((max(0.0_rk, -uv) + max(0.0_rk, uv - 1.0_rk))**2)
+      uv = max(0.0_rk, min(1.0_rk, uv))
+      pt = surface%evaluate(uv(1), uv(2))
+      fval = dot_product(nvec, pt - pref)
+      max_residual = max(max_residual, abs(fval))
+
+      span  = find_knot_span(t_coll(i), curve_uv%degree, curve_uv%knot_vector)
+      dbas  = BasisFunctionDerAllFO(curve_uv%degree, curve_uv%knot_vector, span, t_coll(i))
+      d2bas = BasisFunctionDer2AllFO(curve_uv%degree, curve_uv%knot_vector, span, t_coll(i))
+      c1 = 0.0_rk
+      c2 = 0.0_rk
+      do l = 1, size(dbas)
+        idx = span - curve_uv%degree + l - 1
+        if (idx < 1 .or. idx > curve_uv%num_cpoints) cycle
+        c1 = c1 + dbas(l) * curve_uv%c_points(1:2, idx)
+        c2 = c2 + d2bas(l) * curve_uv%c_points(1:2, idx)
+      end do
+      gauge = dot_product(c1, c2)
+      objective = objective + fval*fval + gauge*gauge + penalty
+    end do
+  end subroutine evaluate_surface_plane_curve_collocation_objective
 
 end module FLIES_core_inters_sp
