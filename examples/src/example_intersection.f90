@@ -11,6 +11,7 @@
 !####################################################################################################
 program example_intersection
   use FLIES_precision         , only: rk
+  use example_data            , only: example_output_dir
   use FLIES_core_fitting      , only: b_spline_interpolation
   use FLIES_core_curve        , only: b_spline_curve
   use FLIES_core_surface      , only: b_spline_plane
@@ -123,11 +124,11 @@ program example_intersection
   end if
 
   write(*,'(" - Exporting results to IGES format...")')
-  call export_to_iges_curve([curve], 'intersection_example_curve')
-  call export_to_iges_surface([plane], 'intersection_example_plane')
+  call export_to_iges_curve([curve], example_output_dir//'intersection_example_curve')
+  call export_to_iges_surface([plane], example_output_dir//'intersection_example_plane')
 
   write(*,'(" - Exporting discrete curve points to VTK format...")')
-  call export_curve_points_to_vtk(curve, 'intersection_example_curve_discrete', 100)
+  call export_curve_points_to_vtk(curve, example_output_dir//'intersection_example_curve_discrete', 100)
 
   write(*,*)
   write(*,'(A)') '========================================='

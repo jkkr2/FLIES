@@ -77,6 +77,8 @@ Available examples (`fpm run --example <name>`):
 
 **Note:** The examples use [pyplot-fortran](https://github.com/jacobwilliams/pyplot-fortran) for visualization, which is automatically fetched by fpm as a dev-dependency. No manual installation is required.
 
+All example output files (IGES, VTK, plots, Python scripts) are written to the `output/` folder in the directory from which the example is started, so run the examples from the repository root.
+
 ### Build with CMake (fallback)
 
 CMake is a backup for setups where fpm is not available:

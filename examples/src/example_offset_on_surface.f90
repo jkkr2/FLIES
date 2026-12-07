@@ -6,7 +6,7 @@ program example_offset_on_surface
   use FLIES_core_surface   , only: b_spline_surface
   use FLIES_loft_curves    , only: loft_curves_to_surface, create_trailing_edge_surface
   use FLIES_export         , only: export_to_iges
-  use example_data         , only: generate_naca_airfoil, transform_airfoil
+  use example_data         , only: generate_naca_airfoil, transform_airfoil, example_output_dir
   implicit none
 
 
@@ -101,7 +101,7 @@ program example_offset_on_surface
   ! create an offset line
   offset = 0.3_rk
   TE_line_offset = blade_surface%create_offset_line(offset, 0.4_rk)
-  call export_to_iges(TE_line_offset, 'blade_surface_offset_line')
+  call export_to_iges(TE_line_offset, example_output_dir//'blade_surface_offset_line')
 
 
 end program example_offset_on_surface

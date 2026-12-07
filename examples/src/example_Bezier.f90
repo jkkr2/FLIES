@@ -4,7 +4,7 @@
 !####################################################################################################
 program example_Bezier
   use FLIES_precision, only : rk
-  use example_data, only : get_example_data, parse_common_args, print_example_help
+  use example_data, only : get_example_data, parse_common_args, print_example_help, example_output_dir
   use FLIES_core_Bezier, only : Bezier_curve
   use pyplot_module, only : pyplot
   use ISO_FORTRAN_ENV, only : ERROR_UNIT, OUTPUT_UNIT
@@ -141,6 +141,6 @@ program example_Bezier
   else
     call plt%add_plot(res_deriv(1,1:2),res_deriv(2,1:2),label='1st derivative'  ,linestyle='k-o',markersize=0,linewidth=2)
   end if
-  call plt%showfig(pyfile='example_Bezier.py')
+  call plt%showfig(pyfile=example_output_dir//'example_Bezier.py')
 
 end program example_Bezier

@@ -22,7 +22,7 @@
 !####################################################################################################
 program example_sp_intersection
   use FLIES_precision         , only: rk
-  use example_data            , only: get_example_data
+  use example_data            , only: get_example_data, example_output_dir
   use FLIES_core_curve        , only: b_spline_curve
   use FLIES_core_surface      , only: b_spline_surface, b_spline_plane
   use FLIES_core_inters_sp    , only: intersect_surface_plane, polyline_component_t
@@ -227,17 +227,17 @@ program example_sp_intersection
   write(*,'(A)') 'Step 6: Exporting geometry...'
 
   ! Export surface and plane together as an IGES surface file
-  call export_to_iges(my_surface, 'sp_intersection_surface')
-  call export_to_iges(my_plane_tmp, 'sp_intersection_plane')
+  call export_to_iges(my_surface, example_output_dir//'sp_intersection_surface')
+  call export_to_iges(my_plane_tmp, example_output_dir//'sp_intersection_plane')
   write(*,'(A)') '  - Surface + plane exported to sp_intersection_geometry.iges'
 
   ! Export intersection curve as IGES
   if (status == 0 .and. n_intersect >= 2) then
-    call export_to_iges_curve([inter_curve], 'sp_intersection_curve')
+    call export_to_iges_curve([inter_curve], example_output_dir//'sp_intersection_curve')
     write(*,'(A)') '  - Intersection curve exported to sp_intersection_curve.iges'
 
     ! Export sampled curve points as VTK
-    call export_curve_points_to_vtk(inter_curve, 'sp_intersection_curve_discrete', 200)
+    call export_curve_points_to_vtk(inter_curve, example_output_dir//'sp_intersection_curve_discrete', 200)
     write(*,'(A)') '  - Intersection curve (discrete) exported to sp_intersection_curve_discrete.vtk'
   end if
 

@@ -3,11 +3,14 @@ module example_data
   implicit none
 
   private
+  public :: example_output_dir
   public :: generate_naca_airfoil
   public :: transform_airfoil
   public :: get_example_data
   public :: print_example_help
   public :: parse_common_args
+
+  character(len=*), parameter :: example_output_dir = 'output/'  !< folder for all example output files; must exist
 
   interface get_example_data
     module procedure get_curve_example_data

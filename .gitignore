@@ -50,5 +50,9 @@ bin/
 *.vtu
 *.FCStd
 
+# Example output folder (kept via .gitkeep)
+output/*
+!output/.gitkeep
+
 # virtual Python environment
 .venv

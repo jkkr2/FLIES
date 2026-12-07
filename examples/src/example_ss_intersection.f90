@@ -28,7 +28,7 @@
 !####################################################################################################
 program example_ss_intersection
   use FLIES_precision         , only: rk
-  use example_data            , only: get_example_data
+  use example_data            , only: get_example_data, example_output_dir
   use FLIES_core_curve        , only: b_spline_curve
   use FLIES_core_surface      , only: b_spline_surface, b_spline_plane
   use FLIES_core_inters_ss    , only: intersect_surface_surface
@@ -393,22 +393,22 @@ program example_ss_intersection
   allocate(srf_array(2))
   srf_array(1) = surf1
   srf_array(2) = surf2
-  call export_to_iges_surface(srf_array, 'ss_intersection_geometry')
+  call export_to_iges_surface(srf_array, example_output_dir//'ss_intersection_geometry')
   write(*,'(A)') '  - Both surfaces exported to ss_intersection_geometry.iges'
 
   if (status_ss == 0 .and. n_ss >= 2) then
-    call export_to_iges_curve([ss_curve], 'ss_intersection_curve')
+    call export_to_iges_curve([ss_curve], example_output_dir//'ss_intersection_curve')
     write(*,'(A)') '  - SSI intersection curve exported to ss_intersection_curve.iges'
 
-    call export_curve_points_to_vtk(ss_curve, 'ss_intersection_curve_discrete', 200)
+    call export_curve_points_to_vtk(ss_curve, example_output_dir//'ss_intersection_curve_discrete', 200)
     write(*,'(A)') '  - SSI curve (discrete) exported to ss_intersection_curve_discrete.vtk'
   end if
 
   if (status_sp == 0 .and. n_sp >= 2) then
-    call export_to_iges_curve([sp_curve], 'ss_intersection_curve_spi_reference')
+    call export_to_iges_curve([sp_curve], example_output_dir//'ss_intersection_curve_spi_reference')
     write(*,'(A)') '  - SPI reference curve exported to ss_intersection_curve_spi_reference.iges'
 
-    call export_curve_points_to_vtk(sp_curve, 'ss_intersection_curve_spi_reference_discrete', 200)
+    call export_curve_points_to_vtk(sp_curve, example_output_dir//'ss_intersection_curve_spi_reference_discrete', 200)
     write(*,'(A)') '  - SPI reference curve (discrete) exported to ss_intersection_curve_spi_reference_discrete.vtk'
   end if
 

@@ -20,6 +20,7 @@ module mod_plot_base_functions
   subroutine plot_base_functions(order,knot_vector,basis_functions)
     use FLIES_precision, only: rk
     use FLIES_core_basis_functions, only : bas_func_t
+    use example_data, only : example_output_dir
     use pyplot_module
 
     ! parameter
@@ -54,7 +55,7 @@ module mod_plot_base_functions
     ! ### use python plotter for visualization
     do i = 1, order
       write(t_order,'(i0.2)') i
-      filename = 'basis_func_order_'//t_order//'.png'
+      filename = example_output_dir//'basis_func_order_'//t_order//'.png'
       call plt%initialize(grid=.true.,xlabel='x dim',figsize=[15,10],&
                          title=trim(title)//' '//t_order,legend=.true.,axis_equal=.true.)
       do j = order-(i-1), num_knots-order
@@ -82,6 +83,7 @@ module mod_plot_base_functions
   subroutine plot_base_functions_der(order,kth_deriv,knot_vector,basis_functions)
     use FLIES_precision, only: rk
     use FLIES_core_basis_functions, only : bas_func_t
+    use example_data, only : example_output_dir
     use pyplot_module
 
     ! parameter
@@ -119,7 +121,7 @@ module mod_plot_base_functions
     do i = 1, kth_deriv+1
       write(t_deriv,'(i0.2)') i-1
       write(t_order,'(i0.2)') order
-      filename = 'basis_func_deriv_'//t_deriv//'.png'
+      filename = example_output_dir//'basis_func_deriv_'//t_deriv//'.png'
       call plt%initialize(grid=.true.,xlabel='x dim',figsize=[15,10],&
                          title=trim(title)//' '//t_order//' derivative '//t_deriv,legend=.true.,axis_equal=.true.)
       do j = 1, num_knots-order

@@ -4,7 +4,7 @@
 !####################################################################################################
 program example_surface
   use FLIES_precision, only: rk
-  use example_data          , only : get_example_data
+  use example_data          , only : get_example_data, example_output_dir
   use FLIES_core_curve      , only : b_spline_curve
   use FLIES_core_surface    , only : b_spline_surface, b_spline_plane
   use FLIES_export          , only : export_to_iges_curve, export_to_iges_surface
@@ -68,10 +68,10 @@ program example_surface
   !
   !> Export the curves and surfaces to IGES format for visualization in CAD software.
   !  All surfaces are now class(b_spline_surface), so array constructor works
-  call export_to_iges_curve([my_u_curve, curve_1, curve_2], 'my_test_curves')
+  call export_to_iges_curve([my_u_curve, curve_1, curve_2], example_output_dir//'my_test_curves')
   allocate(surface_array(4))
   surface_array = [my_surface, surface_left, surface_right, my_datum_plane]
-  call export_to_iges_surface(surface_array, 'my_test_surface')
+  call export_to_iges_surface(surface_array, example_output_dir//'my_test_surface')
 
   !
   !> Evaluate the surface at a given parameter pair and evaluate multiple points at once.

@@ -4,7 +4,7 @@
 !####################################################################################################
 program example_BSpline
   use FLIES_precision, only : rk
-  use example_data, only : get_example_data, parse_common_args, print_example_help
+  use example_data, only : get_example_data, parse_common_args, print_example_help, example_output_dir
   use FLIES_core_curve, only : b_spline_curve
   use FLIES_core_basis_functions, only : bas_func_t, calc_all_basis_functions, calc_all_basis_functions_der
   use FLIES_core_fitting, only : b_spline_interpolation
@@ -152,7 +152,7 @@ program example_BSpline
     call plt1%add_3d_plot(res_pts (1,:), res_pts (2,:), res_pts (3,:), label='3D', linestyle='r-x', markersize=0, linewidth=1)
     call plt1%add_3d_plot(res_pts2(1,:), res_pts2(2,:), res_pts2(3,:), label='points chord length',linestyle='c-x',markersize=0,linewidth=1)
   end if
-  call plt1%showfig(pyfile='example_BSpline.py')
+  call plt1%showfig(pyfile=example_output_dir//'example_BSpline.py')
 
   ! test arclength
   arclength = bspline_crv(1)%arclength()
@@ -163,7 +163,7 @@ program example_BSpline
   !---------------------------------------------------------------------------------
   ! export to IGES and BREP
   !---------------------------------------------------------------------------------
-  call export_to_iges_curve(bspline_crv,'./example_curve_iges')
+  call export_to_iges_curve(bspline_crv,example_output_dir//'example_curve_iges')
   !call export_to_brep_curve(bspline_crv,'./example_curve_brep')
 
   ! Clean up
