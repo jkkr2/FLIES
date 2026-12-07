@@ -4,9 +4,10 @@
 
 **FLIES** *Fortran Library for Interpolating and Evaluating Splines*
 
-A lightweight, pure Fortran, object based, open source spline library without any further dependencies.
-It is written in modern Fortran (Fortran 2003/2008) and has the goal to provide an easy-to-use objects
-with high level interfaces.
+A lightweight, pure Fortran, object based, open source spline library for
+operations on B-spline based shapes as e.g. wings or rotor blades.
+It is written in modern Fortran (Fortran 2003/2008) and has the goal to provide easy-to-use 
+classes with high level interfaces.
 
 The B-spline and NURBS theory is based on following literature:
 
@@ -17,9 +18,9 @@ The B-spline and NURBS theory is based on following literature:
 * 'Aspects of Intersection Algorithms and Approximation', Tor Dokken, 1997, University of Oslo, [[Dokken1997]](https://www.sintef.no/globalassets/upload/ikt/9011/geometri/gaia-ii/ph_d_dokken_1997.pdf)
 * 'Parameterization Method on B-Spline Curve' H. Haron et. al. 2012 [Haron2012].
 
-The aim of the code is to provide basic B-spline functionalities, which are typically used to create
-lifting surfaces as wings or rotor blades. Thus, it concentrates on interpolation of 2D airfoil shapes,
-provided as discrete points and their blending to a lifting surface. Extraction of curves and
+The aim of the code is to provide basic B-spline functionalities, which are typically used to create lifting 
+surfaces as wings or rotor blades. Thus, it concentrates on interpolation of 2D airfoil shapes, provided as 
+discrete points and their blending to a lifting surface. Extraction of curves and
 intersections of the surface with planes to derive geometries for further usage is the major purpose.
 It is explicitly not the aim to create a general purpose CAD kernal as OpenCASCADE.
 
@@ -37,7 +38,7 @@ cd FLIES
 
 ### Prerequesites
 
-To build the FLIES library you need a Fortran 2008 or newer compliant compiler. Currently, GNU Fortran 15 is tested and used mainly on GNU/Linux OS. Older versions (of GCC Fortran 10) might work, too. 
+To build the FLIES library you need a Fortran 2008 or newer compliant compiler. Currently, GNU Fortran 16 is tested and used mainly on GNU/Linux OS. Older versions (of GCC Fortran 10) might work, too. 
 Recent Intel Fortran ifx compiler (e.g. OneAPI 2025 and 2026) are working fine on Windows OS.
 
 Further, the [Fortran Package Manager (fpm)](https://fpm.fortran-lang.org/) is the primary build system. CMake is provided as a fallback for setups where fpm is not an option.
@@ -98,18 +99,10 @@ cmake --build --preset examples-ifx-release
 **Note:** pyplot-fortran is downloaded automatically at configure time (`FetchContent`, requires git and network access). For offline builds use a local checkout: `cmake --preset release -DFETCHCONTENT_SOURCE_DIR_PYPLOT_FORTRAN=/path/to/pyplot-fortran`.
 
 
-### Work with VSCode
-
-[VSCode](https://github.com/microsoft/vscode) project files for are provided in the repository.
-
-
-### Work with Code::Blocks
-
-A [Code::Blocks](https://cbfortran.sourceforge.io/) project file for building the basis library and the driver example was provided in the repository, but is not used anymore. Code::Blocks with the Fortran extension was a very powerful solution, but is not working out of the box on many GNU/Linux distros.
-
 ## Examples
 
 - [Example of a b-spline interpolation](EX_HARON.md)
+- The description of more examples can be found in the documentation.
 
 ## Documentation
 The source code is documented with Doxygen. The documentation can be build with Doxygen with [doxyfile](./docs/doxyfile).
@@ -117,9 +110,31 @@ The HTML documentation can also be generated with [FORD](https://github.com/Fort
 ```sh
 ford ford.md
 ```
+## Provenance
 
-## Disclaimer
-The project icon as well as commits starting 2026 were created with help of AI.
+FLIES is an independent implementation. It was written from the published theory and does not contain, translate or derive from the source code of SISL or DT_NURBS or any other b-spline based code.
+
+## Acknowledgements
+
+FLIES builds on the work of the open-source community. Many thanks to the developers of:
+
+- [gfortran](https://gcc.gnu.org/fortran/) / GCC, the Fortran compiler
+- The [Fortran-lang](https://fortran-lang.org) community
+- [fpm](https://fpm.fortran-lang.org), the Fortran Package Manager used to build and test
+- [FORD](https://github.com/Fortran-FOSS-Programmers/ford), used to generate the API documentation
+- [pyplot-fortran](https://github.com/jacobwilliams/pyplot-fortran), used to read generate 2D plots
+- [LAPACK](https://www.netlib.org/lapack/) and [OpenBLAS](https://www.openblas.net/), used for linear algebra
+
+This list is not exhaustive. Thanks also to all other open-source projects and their
+maintainers that BOBCAT 2D relies on, directly or indirectly. Each is distributed under
+its own license; please refer to the respective project for details.
+
+## Use of AI assistance
+
+Parts of this code, tests and documentation were created with the help of AI coding
+assistants (GitHub Copilot, with large language models). All AI-generated content was
+reviewed, tested and is the responsibility of the author. Correctness is verified by the
+test suite and by the verification cases listed in [Build](#build).
 
 ## License
 The FLIES source code and related files and documentation are distributed under a permissive free software license (BSD-style). For details look into [LICENSE](LICENSE).
