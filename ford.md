@@ -31,7 +31,5 @@ wings or rotor blades: interpolation of 2D airfoil shapes, their blending to a l
 extraction of curves and intersections of the surface with planes. It is explicitly not intended as a
 general purpose CAD kernel.
 
-![Data set one of Haron](|media|/Haron2012_data_set_01.png)
-
 See the [Guides](|page|/index.html) for theory and usage, and the source repository on
 [GitHub](https://github.com/jkkr2/FLIES) for build instructions.
