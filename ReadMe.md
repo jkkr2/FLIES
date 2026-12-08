@@ -73,7 +73,7 @@ build_fpm.bat ifx debug run --example example_Bezier
 Both scripts take `[compiler] [profile] [fpm command and arguments]` with the defaults `gfortran`, `release` and `build`. Supported compilers are `gfortran` and `ifx`, supported profiles are `debug` and `release`. On Windows, `ifx` requires an initialized oneAPI environment (`setvars.bat`).
 
 Available examples (`fpm run --example <name>`):
-`example_Bezier`, `example_BSpline`, `example_surface`, `example_intersection`, `example_cs_intersection`, `example_sp_intersection`, `example_ss_intersection`, `example_loft_surface`, `example_offset_on_surface`, `example_offset_on_surface_from_plane`, `example_extend_curve`.
+`example_Bezier`, `example_BSpline`, `example_BSpline_minimal`, `example_surface`, `example_intersection`, `example_cs_intersection`, `example_sp_intersection`, `example_ss_intersection`, `example_loft_surface`, `example_offset_on_surface`, `example_offset_on_surface_from_plane`, `example_extend_curve`.
 
 **Note:** The examples use [pyplot-fortran](https://github.com/jacobwilliams/pyplot-fortran) for visualization, which is automatically fetched by fpm as a dev-dependency. No manual installation is required.
 
@@ -100,8 +100,55 @@ cmake --build --preset examples-ifx-release
 
 ## Examples
 
-- [Example of a b-spline interpolation](./docs/guides/Theory/EX_HARON.md)
+### Minimal B-spline interpolation
+
+The following program ([examples/src/example_BSpline_minimal.f90](examples/src/example_BSpline_minimal.f90)) interpolates six 2D points with a cubic B-spline and evaluates the curve. It needs only the FLIES library (`fpm run --example example_BSpline_minimal`).
+
+```fortran
+program example_BSpline_minimal
+  use FLIES_precision, only : rk
+  use FLIES_core_fitting, only : b_spline_interpolation
+  implicit none
+
+  integer, parameter           :: degree = 3
+  integer, parameter           :: nres   = 11
+  integer                      :: i
+  real(rk)                     :: para
+  real(rk)                     :: points(2,6)   !< index 1 -> coordinate, index 2 -> point
+  real(rk), allocatable        :: res_pts(:,:)
+  type(b_spline_interpolation) :: crv
+
+  points = reshape([0.0_rk, 0.0_rk, &
+                    1.0_rk, 1.0_rk, &
+                    2.0_rk, 1.5_rk, &
+                    3.0_rk, 1.0_rk, &
+                    4.0_rk, 1.0_rk, &
+                    5.0_rk, 0.0_rk], shape(points))
+
+  !> global interpolation, centripetal parameterization (default)
+  call crv%interpolate(points, degree)
+
+  write(*,'("Order            : ", I0)') crv%order
+  write(*,'("Control points   : ", I0)') size(crv%c_points, dim=2)
+  write(*,'("Knot vector      : ", *(F6.3))') crv%knot_vector
+
+  !> evaluate curve at equidistant parameters in [0,1]
+  allocate(res_pts(2,nres))
+  do i = 1, nres
+    para = real(i-1, rk)/real(nres-1, rk)
+    res_pts(:,i) = crv%evaluate(para)
+    write(*,'("  u = ", F5.2, "  ->  (", F8.4, ",", F8.4, ")")') para, res_pts(:,i)
+  end do
+
+end program example_BSpline_minimal
+```
+
+### Further examples
+
+- [Example of a B-spline interpolation](./docs/guides/Theory/EX_HARON.md)
 - The description of more examples can be found in the documentation.
+
+
 
 ## Documentation
 The source code is documented with Doxygen. The documentation can be build with Doxygen with [doxyfile](./docs/doxyfile).

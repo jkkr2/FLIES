@@ -128,6 +128,16 @@ set_target_properties(example_BSpline PROPERTIES
 )
 install(TARGETS example_BSpline DESTINATION bin)
 
+# Create standalone example_BSpline_minimal executable (library only)
+add_executable(example_BSpline_minimal
+  examples/src/example_BSpline_minimal.f90
+)
+target_link_libraries(example_BSpline_minimal PRIVATE FLIES)
+set_target_properties(example_BSpline_minimal PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
+)
+install(TARGETS example_BSpline_minimal DESTINATION bin)
+
 # Create standalone example_surface executable
 add_executable(example_surface
   examples/src/example_surface.f90

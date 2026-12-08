@@ -45,6 +45,11 @@ source-dir = "examples/src"
 main = "example_BSpline.f90"
 
 [[example]]
+name = "example_BSpline_minimal"
+source-dir = "examples/src"
+main = "example_BSpline_minimal.f90"
+
+[[example]]
 name = "example_surface"
 source-dir = "examples/src"
 main = "example_surface.f90"
