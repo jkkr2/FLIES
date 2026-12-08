@@ -1,7 +1,7 @@
 !####################################################################################################
-!>@brief Alternate surface-plane intersection following the patch-based D2PSXT workflow.
+!>@brief Alternate surface-plane intersection following a patch-based workflow.
 !!
-!! This module mirrors the high-level D2PSXT strategy on top of the FLIES object model:
+!! This module mirrors a high-level strategy on top of the FLIES object model:
 !!
 !! 1. coefficient-level scalarization test against the plane
 !! 2. global overlap detection
@@ -527,7 +527,7 @@ contains
   !##################################################################################################
   !>@brief Evaluate the maximum absolute plane residual on the surface control net.
   !!
-  !! This is the coefficient-level scalarization test analogous to the D2PSXT containment check.
+  !! This is the coefficient-level scalarization test analogous to the geometric residual evaluation.
   !! For rational surfaces the homogeneous weight is included so the test remains conservative.
   !##################################################################################################
   subroutine plane_residual_control_maxabs(surface, plane, maxabs_coeff)
@@ -1808,7 +1808,7 @@ contains
   !##################################################################################################
   !>@brief Refine one surface-plane seed with a minimum-norm Newton step in `(u,v)`.
   !!
-  !! For the scalar residual `f(u,v)=n·(S(u,v)-p0)`, the update uses the pseudo-inverse step based on
+  !! For the scalar residual `f(u,v)=nï¿½(S(u,v)-p0)`, the update uses the pseudo-inverse step based on
   !! `f_u` and `f_v`, together with short backtracking to ensure residual reduction.
   !##################################################################################################
   subroutine refine_surface_plane_seed_alt(surface, p_normal, p_ref, u_curr, v_curr, tol, gtol, max_iter, converged)
@@ -2273,7 +2273,7 @@ contains
   !##################################################################################################
   !>@brief Refine a 2D parameter-space curve onto the surface-plane intersection by collocation.
   !!
-  !! This helper mirrors the fixed-knot part of `D2CNTR` in a FLIES-compatible way. The input curve
+  !! This helper works with the fixed-knot part in a FLIES-compatible way. The input curve
   !! is assumed to be a spline in parameter space,
   !!
   !! $$C(t) = (u(t), v(t))$$
@@ -2286,7 +2286,7 @@ contains
   !!
   !! $$C'(t) \cdot C''(t) = 0.$$
   !!
-  !! Unlike the original `D2CNTR`, this helper keeps the knot vector fixed and does not perform
+  !! This helper keeps the knot vector fixed and does not perform
   !! adaptive knot insertion.
   !##################################################################################################
   subroutine refine_surface_plane_curve_collocation(surface, plane, curve_uv, refined_curve_uv, status, &

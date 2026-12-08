@@ -11,10 +11,11 @@ classes with high level interfaces.
 
 The B-spline and NURBS theory is based on following literature:
 
-* 'The NURBS Book' from Piegl and Tiller [Piegl1997].
-* 'Shape Interrogation for Computer Aided Design and Manufacturing' from Patrikalakis and Maekawa [[Patrikalakis2001]](http://deslab.mit.edu/DesignLab/tmaekawa/book/mathe.pdf).
-* 'Aspects of Intersection Algorithms and Approximation', Tor Dokken, 1997, University of Oslo, [[Dokken1997]](https://www.sintef.no/globalassets/upload/ikt/9011/geometri/gaia-ii/ph_d_dokken_1997.pdf)
-* 'Parameterization Method on B-Spline Curve' H. Haron et. al. 2012 [Haron2012].
+* [deBoor2001] de Boor, C. (2001). *A Practical Guide to Splines*, revised ed. Applied Mathematical Sciences, vol. 27. Springer, New York.
+* [Piegl1997] Piegl, L., Tiller, W. (1997). *The NURBS Book*, 2nd ed. Springer, Berlin, Heidelberg.
+* [Patrikalakis2002] Patrikalakis, N. M., Maekawa, T. (2002). *Shape Interrogation for Computer Aided Design and Manufacturing*. Springer, Berlin, Heidelberg. [Online version](http://deslab.mit.edu/DesignLab/tmaekawa/book/mathe.pdf).
+* [Dokken1997] Dokken, T. (1997). *Aspects of Intersection Algorithms and Approximation*. Dr. Scient. thesis, University of Oslo. [PDF](https://www.sintef.no/globalassets/upload/ikt/9011/geometri/gaia-ii/ph_d_dokken_1997.pdf)
+* [Haron2012] Haron, H., Rehman, A., Adi, D. I. S., Lim, S. P., Saba, T. (2012). Parameterization method on B-spline curve. *Mathematical Problems in Engineering*, 2012, Article ID 640472. [doi:10.1155/2012/640472](https://doi.org/10.1155/2012/640472)
 
 The aim of the code is to provide basic B-spline functionalities, which are typically used to create lifting 
 surfaces as wings or rotor blades. Thus, it concentrates on interpolation of 2D airfoil shapes, provided as 
@@ -22,8 +23,6 @@ discrete points and their blending to a lifting surface. Extraction of curves an
 intersections of the surface with planes to derive geometries for further usage is the major purpose.
 It is explicitly not the aim to create a general purpose CAD kernal as OpenCASCADE.
 
-Below a simple example as provided in Haron2012 is depicted:
-<img src="./docs/pics/Haron2012_data_set_01.png" alt="Data set one of Haron" width="600" />
 
 ## Getting started
 
@@ -36,10 +35,12 @@ cd FLIES
 
 ### Prerequesites
 
-To build the FLIES library you need a Fortran 2008 or newer compliant compiler. Currently, GNU Fortran 16 is tested and used mainly on GNU/Linux OS. Older versions (of GCC Fortran 10) might work, too. 
+To build the FLIES library you need a Fortran 2008 or newer compliant compiler. Currently, GNU Fortran 16 
+is tested and used mainly on GNU/Linux OS. Older versions (of GCC Fortran 10) might work, too. 
 Recent Intel Fortran ifx compiler (e.g. OneAPI 2025 and 2026) are working fine on Windows OS.
 
-Further, the [Fortran Package Manager (fpm)](https://fpm.fortran-lang.org/) is the primary build system. CMake is provided as a fallback for setups where fpm is not an option.
+Further, the [Fortran Package Manager (fpm)](https://fpm.fortran-lang.org/) is the primary build 
+system. CMake is provided as a fallback for setups where fpm is not an option.
 The banded solvers require LAPACK (OpenBLAS with `gfortran`, MKL with `ifx`).
 
   * [GNU Fortran (`gfortran`)](https://gcc.gnu.org/fortran/)
@@ -99,7 +100,7 @@ cmake --build --preset examples-ifx-release
 
 ## Examples
 
-- [Example of a b-spline interpolation](EX_HARON.md)
+- [Example of a b-spline interpolation](./docs/guides/Theory/EX_HARON.md)
 - The description of more examples can be found in the documentation.
 
 ## Documentation

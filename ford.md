@@ -23,9 +23,10 @@ md_extensions: markdown.extensions.toc
 
 **FLIES** *Fortran Library for Interpolating and Evaluating Splines*
 
-A lightweight, pure Fortran, object based, open source spline library for
-operations on B-spline based shapes as e.g. wings or rotor blades.
-It is written in modern Fortran (Fortran 2003/2008) and has the goal to provide easy-to-use classes with high level interfaces.
+A lightweight, pure Fortran, object based, open source spline library for operations 
+on B-spline based shapes as e.g. wings or rotor blades.
+It is written in modern Fortran (Fortran 2003/2008) and has the goal to provide 
+easy-to-use classes with high level interfaces.
 
 The aim is to provide basic B-spline functionality typically used to create lifting surfaces such as
 wings or rotor blades: interpolation of 2D airfoil shapes, their blending to a lifting surface, and the

@@ -29,7 +29,7 @@ module FLIES_core_curve
 
     contains
     procedure, pass(this)          :: initialize => initialize_b_spline_curve                    !< initializes the b-spline class with basic data. Curve version.
-    procedure, pass(this), public  :: destroy   => destroy_b_spline_curve                        !< deallocates all allocatable components and resets scalar members to defaults
+    procedure, pass(this), public  :: destroy    => destroy_b_spline_curve                       !< deallocates all allocatable components and resets scalar members to defaults
 
     procedure, pass(this), public  :: approximate_cpoints => approximate_curve_control_points    !< approximate curve with different number of control points
     procedure, pass(this), public  :: build_set_linear_equations                                 !< set up the system of linear equation to calculate the control points
@@ -37,21 +37,21 @@ module FLIES_core_curve
     procedure, pass(this), public  :: create_knots_cubic => create_knots_from_curve_points_cubic !< creates the knot vector for cubic curves from the curve point list and optional end derivatives
     procedure, pass(this), public  :: calculate_control_points                                   !< calculate the control points
     procedure, pass(this), public  :: calculate_control_points_cubic                             !< calculate the control points for cubic curves
-    procedure, pass(this), public  :: create                => create_b_spline_curve             !< wrapper: initialize, create_knots and calculate_control_points
+    procedure, pass(this), public  :: create => create_b_spline_curve                            !< nitialize, create_knots and calculate_control_points
 
     procedure, pass(this), public  :: arclength                                                  !< get the arclength of the curve
-    procedure, pass(this), public  :: compute_bbox  => compute_curve_bbox                        !< compute axis-aligned bounding box of the curve
+    procedure, pass(this), public  :: compute_bbox => compute_curve_bbox                         !< compute axis-aligned bounding box of the curve
     procedure, pass(this), public  :: evaluate_deriv => eval_curve_deriv                         !< evaluates the 1st derivative of the curve at a given parameter value
     procedure, pass(this), public  :: find_knot_span_index                                       !< find the corresponding knot span to a give parameter value
     procedure, pass(this), public  :: get_greville                                               !< get the Greville abscissae
-    procedure, pass(this), public  :: is_open       => check_if_curve_open                       !< returns .true. if start and end points are not coincident
+    procedure, pass(this), public  :: is_open => check_if_curve_open                             !< returns .true. if start and end points are not coincident
     procedure, pass(this), public  :: smallest_distance => find_smallest_distance_to_point       !< minimum distance of a point to the curve and corresponding parameter
     procedure, pass(this), public  :: maximum_distance => find_maximum_distance_to_point         !< maximum distance of a point to the curve and corresponding parameter
 
-    procedure, pass(this), public  :: extend    => extend_b_spline_curve                         !< extend the curve at start or end by a given length while maintaining slope
+    procedure, pass(this), public  :: extend => extend_b_spline_curve                            !< extend the curve at start or end by a given length while maintaining slope
     procedure, pass(this), public  :: insert_knot => insert_knot_b_spline_curve                  !< insert a knot r times into the curve
     procedure, pass(this), public  :: remove_knot => remove_knot_b_spline_curve                  !< remove a knot r times from the curve
-    procedure, pass(this), public  :: reverse   => reverse_b_spline_curve                        !< returns a copy with the parameterisation direction reversed; geometry is identical
+    procedure, pass(this), public  :: reverse => reverse_b_spline_curve                          !< returns a copy with the parameterisation direction reversed; geometry is identical
     procedure, pass(this), public  :: split => split_b_spline_curve                              !< split the curve into two sections at a parameter
     procedure, pass(this), public  :: transform => transform_b_spline_curve                      !< returns a transformed copy of the curve
 

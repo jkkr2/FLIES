@@ -463,6 +463,6 @@ The new `intersect_surface_plane` can be summarized as:
 7. optionally clip the merged result to the finite plane patch
 8. convert each final polyline component into a B-spline curve
 
-This organization makes the algorithm better aligned with a patchwise D2PSXT-style workflow
+This organization makes the algorithm better aligned with a patchwise workflow
 while still reusing the existing FLIES evaluation, splitting, and curve-plane intersection
 infrastructure.

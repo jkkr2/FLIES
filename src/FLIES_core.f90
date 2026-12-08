@@ -1,34 +1,3 @@
-!
-!####################################################################################################
-!>@mainpage FLIES - Fortran Library for Interpolating and Evaluating Splines
-!!@section Purpose
-!!KISS library in pure Fortran for B-Spline generation and interaction. <br>
-!! Based on
-!!<ul>
-!!<li> 'The NURBS Book' from Piegl and Tiller @cite Piegl1997.</li>
-!!<li> 'Shape Interrogation for Computer Aided Design and Manufacturing' from Patrikalakis and Maekawa @cite Patrikalakis2001.</li>
-!!<li> 'Parameterization Method on B-Spline Curve' H. Haron et. al. 2012 @cite Haron2012.</li>
-!!</ul>
-!!
-!!
-!!\section example_one Example of a b-spline interpolation
-!!According to data set one from Haron (@cite Haron2012)
-!!
-!!\htmlonly <style>div.image img[src="Haron2012_data_set_01.png"]{width:1000px;}</style> \endhtmlonly
-!!@image html "Haron2012_data_set_01.png" "Data set one of Haron" width=400px
-!!\htmlonly <style>div.image img[src="basis_func_order_01.png"]{width:1000px;}</style> \endhtmlonly
-!!@image html "basis_func_order_01.png" "Data set one of Haron: non-vanishing basis function of order 1"
-!!\htmlonly <style>div.image img[src="basis_func_order_02.png"]{width:1000px;}</style> \endhtmlonly
-!!@image html "basis_func_order_02.png" "Data set one of Haron: non-vanishing basis function of order 2"
-!!\htmlonly <style>div.image img[src="basis_func_order_03.png"]{width:1000px;}</style> \endhtmlonly
-!!@image html "basis_func_order_03.png" "Data set one of Haron: non-vanishing basis function of order 3"
-!!\htmlonly <style>div.image img[src="basis_func_order_04.png"]{width:1000px;}</style> \endhtmlonly
-!!@image html "basis_func_order_04.png" "Data set one of Haron: non-vanishing basis function of order 4"
-!!
-!<@ref todo
-!####################################################################################################
-
-
 ! #############################################################################
 !###############################################################################
 !###############################################################################
