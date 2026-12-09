@@ -70,8 +70,22 @@ The `example_surface` demonstrates how to create a B-spline surface from an ijk-
 grid of input points.
 
 ## B-spline Surface Lofting
-The example `example_loft_surface` demonstrates how to create a B-spline surface 
-by lofting through a set of B-spline curves.
+The example [[example_loft_surface.f90(file)]] creates a blade-like surface by lofting through multiple
+B-spline curves derived from NACA airfoil profiles. Unlike blending which interpolates
+exactly, lofting uses least-squares approximation for smooth surface fitting.
+
+**Demonstrates**:
+
+- Generation of NACA 0012 (symmetric) and NACA 2412 (cambered) airfoil points
+- Scaling and positioning airfoils at different span locations
+- Creating B-spline curves from airfoil coordinates
+- Automatic curve harmonization
+- Surface approximation with control over smoothness vs. accuracy
+- Deviation analysis between input curves and approximated surface
+
+As output option an IGES file is generated in `output` directory.
+
+<img src="|media|/example_loft_surface.png" alt="Lofted NACA airfoil sections" width="600" />
 
 ## B-spline Curve - Plane intersection
 The `example_intersection` demonstrates how to compute the intersection between 
