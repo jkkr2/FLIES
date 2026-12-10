@@ -45,7 +45,10 @@ set(FLIES_SOURCES
 )
 
 add_library(FLIES ${FLIES_SOURCES})
-target_include_directories(FLIES PUBLIC ${CMAKE_Fortran_MODULE_DIRECTORY})
+target_include_directories(FLIES PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_Fortran_MODULE_DIRECTORY}>
+  $<INSTALL_INTERFACE:include>
+)
 
 # Link LAPACK / MKL depending on compiler
 if(CMAKE_Fortran_COMPILER_ID MATCHES "GNU")
@@ -149,17 +152,6 @@ set_target_properties(example_surface PROPERTIES
 )
 install(TARGETS example_surface DESTINATION bin)
 
-# Create standalone example_intersection executable
-add_executable(example_intersection
-  examples/src/example_intersection.f90
-)
-target_link_libraries(example_intersection PRIVATE example_helpers)
-add_dependencies(example_intersection example_helpers)
-set_target_properties(example_intersection PROPERTIES
-  RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
-)
-install(TARGETS example_intersection DESTINATION bin)
-
 # Create standalone example_cs_intersection executable
 add_executable(example_cs_intersection
   examples/src/example_cs_intersection.f90
@@ -204,16 +196,56 @@ set_target_properties(example_ss_intersection PROPERTIES
 )
 install(TARGETS example_ss_intersection DESTINATION bin)
 
+# Create standalone example_cp_intersection executable
+add_executable(example_cp_intersection
+  examples/src/example_cp_intersection.f90
+)
+target_link_libraries(example_cp_intersection PRIVATE example_helpers)
+add_dependencies(example_cp_intersection example_helpers)
+set_target_properties(example_cp_intersection PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
+)
+install(TARGETS example_cp_intersection DESTINATION bin)
+
+# Create standalone example_offset_on_surface executable
+add_executable(example_offset_on_surface
+  examples/src/example_offset_on_surface.f90
+)
+target_link_libraries(example_offset_on_surface PRIVATE example_helpers)
+add_dependencies(example_offset_on_surface example_helpers)
+set_target_properties(example_offset_on_surface PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
+)
+install(TARGETS example_offset_on_surface DESTINATION bin)
+
+# Create standalone example_offset_on_surface_from_plane executable
+add_executable(example_offset_on_surface_from_plane
+  examples/src/example_offset_on_surface_from_plane.f90
+)
+target_link_libraries(example_offset_on_surface_from_plane PRIVATE example_helpers)
+add_dependencies(example_offset_on_surface_from_plane example_helpers)
+set_target_properties(example_offset_on_surface_from_plane PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
+)
+install(TARGETS example_offset_on_surface_from_plane DESTINATION bin)
+
+# Create standalone example_extend_curve executable
+add_executable(example_extend_curve
+  examples/src/example_extend_curve.f90
+)
+target_link_libraries(example_extend_curve PRIVATE example_helpers)
+add_dependencies(example_extend_curve example_helpers)
+set_target_properties(example_extend_curve PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
+)
+install(TARGETS example_extend_curve DESTINATION bin)
+
 # Optional: Install FLIES library
 install(TARGETS FLIES
   LIBRARY DESTINATION lib
   ARCHIVE DESTINATION lib
 )
-
-# Optional: Create a custom 'clean' target
-if(UNIX)
-  add_custom_target(distclean
-    COMMAND ${CMAKE_COMMAND} -P ${CMAKE_BINARY_DIR}/cmake_uninstall.cmake
-    COMMAND ${CMAKE_MAKE_PROGRAM} clean
-  )
-endif()
+install(DIRECTORY ${CMAKE_Fortran_MODULE_DIRECTORY}/
+  DESTINATION include
+  FILES_MATCHING PATTERN "flies_*.mod"
+)

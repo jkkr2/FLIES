@@ -86,12 +86,16 @@
       "targets": [
         "example_Bezier",
         "example_BSpline",
+        "example_BSpline_minimal",
         "example_surface",
-        "example_intersection",
+        "example_cp_intersection",
         "example_cs_intersection",
-        "example_loft_surface",
         "example_sp_intersection",
-        "example_ss_intersection"
+        "example_ss_intersection",
+        "example_loft_surface",
+        "example_offset_on_surface",
+        "example_offset_on_surface_from_plane",
+        "example_extend_curve"
       ]
     },
     {
@@ -101,12 +105,16 @@
       "targets": [
         "example_Bezier",
         "example_BSpline",
+        "example_BSpline_minimal",
         "example_surface",
-        "example_intersection",
+        "example_cp_intersection",
         "example_cs_intersection",
-        "example_loft_surface",
         "example_sp_intersection",
-        "example_ss_intersection"
+        "example_ss_intersection",
+        "example_loft_surface",
+        "example_offset_on_surface",
+        "example_offset_on_surface_from_plane",
+        "example_extend_curve"
       ]
     },
     {
@@ -116,12 +124,16 @@
       "targets": [
         "example_Bezier",
         "example_BSpline",
+        "example_BSpline_minimal",
         "example_surface",
-        "example_intersection",
+        "example_cp_intersection",
         "example_cs_intersection",
-        "example_loft_surface",
         "example_sp_intersection",
-        "example_ss_intersection"
+        "example_ss_intersection",
+        "example_loft_surface",
+        "example_offset_on_surface",
+        "example_offset_on_surface_from_plane",
+        "example_extend_curve"
       ]
     },
     {
@@ -131,12 +143,16 @@
       "targets": [
         "example_Bezier",
         "example_BSpline",
+        "example_BSpline_minimal",
         "example_surface",
-        "example_intersection",
+        "example_cp_intersection",
         "example_cs_intersection",
-        "example_loft_surface",
         "example_sp_intersection",
-        "example_ss_intersection"
+        "example_ss_intersection",
+        "example_loft_surface",
+        "example_offset_on_surface",
+        "example_offset_on_surface_from_plane",
+        "example_extend_curve"
       ]
     },
     {
@@ -146,12 +162,16 @@
       "targets": [
         "example_Bezier",
         "example_BSpline",
+        "example_BSpline_minimal",
         "example_surface",
-        "example_intersection",
+        "example_cp_intersection",
         "example_cs_intersection",
-        "example_loft_surface",
         "example_sp_intersection",
-        "example_ss_intersection"
+        "example_ss_intersection",
+        "example_loft_surface",
+        "example_offset_on_surface",
+        "example_offset_on_surface_from_plane",
+        "example_extend_curve"
       ]
     },
     {
@@ -161,12 +181,16 @@
       "targets": [
         "example_Bezier",
         "example_BSpline",
+        "example_BSpline_minimal",
         "example_surface",
-        "example_intersection",
+        "example_cp_intersection",
         "example_cs_intersection",
-        "example_loft_surface",
         "example_sp_intersection",
-        "example_ss_intersection"
+        "example_ss_intersection",
+        "example_loft_surface",
+        "example_offset_on_surface",
+        "example_offset_on_surface_from_plane",
+        "example_extend_curve"
       ]
     }
   ]

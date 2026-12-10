@@ -73,7 +73,7 @@ build_fpm.bat ifx debug run --example example_Bezier
 Both scripts take `[compiler] [profile] [fpm command and arguments]` with the defaults `gfortran`, `release` and `build`. Supported compilers are `gfortran` and `ifx`, supported profiles are `debug` and `release`. On Windows, `ifx` requires an initialized oneAPI environment (`setvars.bat`).
 
 Available examples (`fpm run --example <name>`):
-`example_Bezier`, `example_BSpline`, `example_BSpline_minimal`, `example_surface`, `example_intersection`, `example_cs_intersection`, `example_sp_intersection`, `example_ss_intersection`, `example_loft_surface`, `example_offset_on_surface`, `example_offset_on_surface_from_plane`, `example_extend_curve`.
+`example_Bezier`, `example_BSpline`, `example_BSpline_minimal`, `example_surface`, `example_cp_intersection`, `example_cs_intersection`, `example_sp_intersection`, `example_ss_intersection`, `example_loft_surface`, `example_offset_on_surface`, `example_offset_on_surface_from_plane`, `example_extend_curve`.
 
 **Note:** The examples use [pyplot-fortran](https://github.com/jacobwilliams/pyplot-fortran) for visualization, which is automatically fetched by fpm as a dev-dependency. No manual installation is required.
 

@@ -10,7 +10,7 @@
   "python-envs.terminal.autoActivationType": "shellStartup",
   "terminal.integrated.enablePersistentSessions": false,
   "cmake.configurePreset": "debug",
-  "cmake.buildPreset": "debug",
+  "cmake.buildPreset": "examples-debug",
   "cmake.sourceDirectory": "${workspaceFolder}",
   "cmake.configureOnOpen": false,
   "cmake.generator": "Unix Makefiles"
