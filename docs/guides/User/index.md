@@ -71,8 +71,13 @@ centripetal parameterization is demonstrated.
 <img src="|media|/example_BSpline.png" alt="B-spline interpolation" width="600" />
 
 ## B-spline Surface Approximation
-The `example_surface` demonstrates how to create a B-spline surface from an ijk-ordered 
-grid of input points.
+The example [[example_surface.f90(file)]] demonstrates how to create a B-spline surface 
+from an ijk-ordered grid of input points. The generated surface is written out as an
+IGES file, which can be read into an arbitrary viewer e.g. FreeCAD.
+
+This example also demonstrate, how to split a surface at provided parameter u or v.
+
+<img src="|media|/example_surface.png" alt="B-spline interpolation" width="600" />
 
 ## B-spline Surface Lofting
 The example [[example_loft_surface.f90(file)]] creates a blade-like surface by lofting through multiple
@@ -93,8 +98,13 @@ As output option an IGES file is generated in `output` directory.
 <img src="|media|/example_loft_surface.png" alt="Lofted NACA airfoil sections" width="600" />
 
 ## B-spline Curve - Plane intersection
-The `example_intersection` demonstrates how to compute the intersection between 
-a B-spline curve and plane.
+The example [[example_cp_intersection.f90(file)]] demonstrates how to compute 
+the intersection between a B-spline curve and plane.
+
+As output option an IGES file is generated in `output` directory.
+
+<img src="|media|/example_cp_intersection.png" alt="Intersection curve and plane" width="600" />
+
 
 ## B-spline Curve - Surface Intersection
 The `example_cs_intersection` demonstrates how to compute the intersection 

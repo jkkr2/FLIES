@@ -124,11 +124,11 @@ program example_intersection
   end if
 
   write(*,'(" - Exporting results to IGES format...")')
-  call export_to_iges_curve([curve], example_output_dir//'intersection_example_curve')
-  call export_to_iges_surface([plane], example_output_dir//'intersection_example_plane')
+  call export_to_iges_curve([curve], example_output_dir//'example_cp_intersection_curve')
+  call export_to_iges_surface([plane], example_output_dir//'example_cp_intersection_plane')
 
   write(*,'(" - Exporting discrete curve points to VTK format...")')
-  call export_curve_points_to_vtk(curve, example_output_dir//'intersection_example_curve_discrete', 100)
+  call export_curve_points_to_vtk(curve, example_output_dir//'example_cp_intersection_curve_discrete', 100)
 
   write(*,*)
   write(*,'(A)') '========================================='

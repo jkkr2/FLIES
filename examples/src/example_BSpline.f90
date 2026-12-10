@@ -40,7 +40,7 @@ program example_BSpline
   real(rk)                          :: arclength
 
   !> set defaults
-  example_data_id_opt = 1
+  example_data_id_opt = 4
   plot_basis_opt = .false.
 
   !> parse command line arguments

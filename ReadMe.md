@@ -145,7 +145,7 @@ end program example_BSpline_minimal
 
 ### Further examples
 
-- [Example of a B-spline interpolation](./docs/guides/Theory/EX_HARON.md)
+- [Example of a B-spline interpolation](./docs/readme/EX_HARON.md)
 - The description of more examples can be found in the documentation.
 
 

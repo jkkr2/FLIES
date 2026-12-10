@@ -55,9 +55,9 @@ source-dir = "examples/src"
 main = "example_surface.f90"
 
 [[example]]
-name = "example_intersection"
+name = "example_cp_intersection"
 source-dir = "examples/src"
-main = "example_intersection.f90"
+main = "example_cp_intersection.f90"
 
 [[example]]
 name = "example_cs_intersection"
