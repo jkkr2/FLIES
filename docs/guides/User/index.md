@@ -107,13 +107,26 @@ As output option an IGES file is generated in `output` directory.
 
 
 ## B-spline Curve - Surface Intersection
-The `example_cs_intersection` demonstrates how to compute the intersection 
-between a B-spline curve and surface.
+The example [[example_cs_intersection.f90(file)]] demonstrates how to compute the 
+intersection points between a B-spline curve and a surface. A helix-like interpolated 
+curve is intersected with a wavy B-spline surface using a Newton-Raphson method.
+For each intersection the curve parameter, the surface parameters (u,v), the coordinates 
+and the distance between the curve and surface point are reported.
 
-## B-spline Plan - Surface Intersection
-The `example_sp_intersection` demonstrates how to compute the intersection 
-between a B-spline plane and surface.
+## B-spline Plane - Surface Intersection
+The example [[example_sp_intersection.f90(file)]] demonstrates how to compute the 
+intersection curve between a B-spline surface and a tilted datum plane. The result 
+is a fitted B-spline curve, which is verified against both the plane and the surface 
+within the geometric tolerance.
+
+As output option IGES files of the geometry and a VTK file of the intersection 
+points are generated in `output` directory.
 
 ## B-spline Surface - Surface Intersection
-The `example_ss_intersection` demonstrates how to compute the intersection 
-between two B-spline surfaces.
+The example [[example_ss_intersection.f90(file)]] demonstrates how to compute the 
+intersection curve between two B-spline surfaces. As second surface a flat bilinear 
+patch is used, so that the result can be cross-validated against the plane - surface 
+intersection of the previous example.
+
+As output option IGES files of the geometry and a VTK file of the intersection 
+points are generated in `output` directory.
