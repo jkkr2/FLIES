@@ -58,12 +58,17 @@ The data for the examples are provided in [[example_data.f90(file)]] module, whi
 the necessary input points and parameters for each example.
 
 ## Bezier Curve
-The `example_Bezier` demonstrates how to create and manipulate Bezier curves using 
+The example [[example_Bezier.f90(file)]] demonstrates how to create and manipulate Bezier curves using 
 the FLIES library.
 
-## B-spline Curve Approximation
-The `example_BSpline` demonstrates how to approximate a B-spline curve from a set 
-of control points.
+<img src="|media|/example_Bezier.png" alt="Bezier curve interpolation" width="600" />
+
+## B-spline Curve Interpolation
+The example [[example_BSpline.f90(file)]] demonstrates how to create an interpolating 
+B-spline curve from a set of given points. Chord length parameterization as well as
+centripetal parameterization is demonstrated.
+
+<img src="|media|/example_BSpline.png" alt="B-spline interpolation" width="600" />
 
 ## B-spline Surface Approximation
 The `example_surface` demonstrates how to create a B-spline surface from an ijk-ordered 

@@ -151,14 +151,16 @@ end program example_BSpline_minimal
 
 
 ## Documentation
-The source code is documented with Doxygen. The documentation can be build with Doxygen with [doxyfile](./docs/doxyfile).
-The HTML documentation can also be generated with [FORD](https://github.com/Fortran-FOSS-Programmers/ford) from the repository root (output in `docs/html`):
+The HTML documentation can also be generated with [FORD](https://github.com/Fortran-FOSS-Programmers/ford) 
+from the repository root (output in `docs/html`):
+
 ```sh
 ford ford.md
 ```
 ## Provenance
 
-FLIES is an independent implementation. It was written from the published theory and does not contain, translate or derive from the source code of SISL, OpenCASCADE or DT_NURBS or any other b-spline based code.
+FLIES is an independent implementation. It was written from the published theory and does not contain, 
+translate or derive from the source code of any other B-spline based code.
 
 ## Acknowledgements
 
@@ -168,8 +170,8 @@ FLIES builds on the work of the open-source community. Many thanks to the develo
 - The [Fortran-lang](https://fortran-lang.org) community
 - [fpm](https://fpm.fortran-lang.org), the Fortran Package Manager used to build and test
 - [FORD](https://github.com/Fortran-FOSS-Programmers/ford), used to generate the API documentation
-- [pyplot-fortran](https://github.com/jacobwilliams/pyplot-fortran), used to read generate 2D plots
 - [LAPACK](https://www.netlib.org/lapack/) and [OpenBLAS](https://www.openblas.net/), used for linear algebra
+- [pyplot-fortran](https://github.com/jacobwilliams/pyplot-fortran), used to generate 2D plots
 
 This list is not exhaustive. Thanks also to all other open-source projects and their
 maintainers that FLIES relies on, directly or indirectly. Each is distributed under
@@ -180,7 +182,7 @@ its own license; please refer to the respective project for details.
 Parts of this code, tests and documentation were created with the help of AI coding
 assistants (GitHub Copilot, with large language models). All AI-generated content was
 reviewed, tested and is the responsibility of the author. Correctness is verified by the
-test suite and by the verification cases listed in [Build](#build).
+example cases listed in [examples](#examples).
 
 ## License
 The FLIES source code and related files and documentation are distributed under a permissive free software license (BSD-style). For details look into [LICENSE](LICENSE).

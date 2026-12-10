@@ -6,6 +6,7 @@ program example_Bezier
   use FLIES_precision, only : rk
   use example_data, only : get_example_data, parse_common_args, print_example_help, example_output_dir
   use FLIES_core_Bezier, only : Bezier_curve
+  use FLIES_parameterize, only : parameterize_curve_points
   use pyplot_module, only : pyplot
   use ISO_FORTRAN_ENV, only : ERROR_UNIT, OUTPUT_UNIT
   implicit none
@@ -24,7 +25,8 @@ program example_Bezier
   type(pyplot)                      :: plt
   real(rk)                          :: deriv_s(3)
   real(rk)                          :: deriv_e(3)
-  real(rk)                          :: factor
+  real(rk), allocatable             :: para_list(:)
+  integer                           :: npts
   logical                           :: calc_deriv_opt    !< Option to calculate derivatives
   logical                           :: threeD            !< flag for 3D data
   integer                           :: example_id_opt    !< Option for example ID
@@ -34,7 +36,7 @@ program example_Bezier
   logical                           :: handled
 
   ! Default values for command line options
-  example_id_opt = 1
+  example_id_opt = 8
   calc_deriv_opt = .true. ! Default to calculate derivatives
 
   ! Parse command line arguments
@@ -93,9 +95,11 @@ program example_Bezier
 
   !----------------------------------------------------------------------------------------
   if(calc_deriv_opt) then
-    factor = real(myCurve%degree,rk)
-    deriv_s = factor * (curve_points(:,2) - curve_points(:,1))
-    deriv_e = factor * (curve_points(:,size(curve_points,dim=2)) - curve_points(:,size(curve_points,dim=2)-1))
+    ! dC/dt estimate must match the parameterization used for the interpolation
+    npts      = size(curve_points,dim=2)
+    para_list = parameterize_curve_points(curve_points, 'centripetal')
+    deriv_s   = (curve_points(:,2) - curve_points(:,1)) / (para_list(2) - para_list(1))
+    deriv_e   = (curve_points(:,npts) - curve_points(:,npts-1)) / (para_list(npts) - para_list(npts-1))
   end if
 
   !> Perform global interpolation and calculate the control points
